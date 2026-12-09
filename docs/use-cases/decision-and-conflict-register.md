@@ -4,12 +4,12 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `decision-and-conflict-register.md` |
-| Package | Use Case Design Package (Accounts and Authentication) v1.1 |
-| Version | 1.1 |
-| Status | **Pending Review** |
+| Package | Use Case Design Package (Accounts and Authentication) v1.3 |
+| Version | 1.3 |
+| Status | **Approved** by the project owner on 10 December 2026 |
 | Date | 9 December 2026 |
 | Contents | 60 design decisions, 20 owner answers of 9 December 2026, 11 conflicts (all resolved), 19 question IDs (all answered) |
-| Scope | The decision record for this phase. No implementation. The database and architecture packages were updated to v1.2 to carry the answers recorded here |
+| Scope | The decision record for this phase. No implementation. The database package was updated to v1.2 and the architecture package to v1.3 to carry the answers recorded here |
 
 ## 1. How to read this register
 
@@ -384,4 +384,4 @@ Questions Q-01 to Q-10 are the numbered batch sent to the project owner during t
 | 7 | A recommendation is given for every item | Passed. Ten conflicts and fifteen questions all carry one |
 | 8 | Every applied answer names the artifact that carries it | Passed. Section 2.2 names the table, column, constraint or document for each of the twenty answers, and `decision-change-map.md` lists every edit made outside `docs/use-cases/`, including the database and architecture revisions and the committed baseline |
 
-**Document status: Pending Review. Package status: Pending Review.**
+**Document status: Approved. Package status: Approved by the project owner on 10 December 2026.**
