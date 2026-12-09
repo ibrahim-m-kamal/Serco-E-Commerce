@@ -207,7 +207,7 @@ These are the conflicts. Each has a full record in `decision-and-conflict-regist
 | Immediate invalidation of access tokens after a password change or forced sign out | C-06, resolved | `account.token_version`. UC-AA-06, UC-AA-12 and UC-AA-19 trace to it |
 | Session list with last used time and device information | C-04, resolved | `session.last_used_at` and `session.device_label`. UC-AA-08 traces to both |
 | 1 day idle and 7 day absolute session limits | C-05, resolved | `session.idle_expires_at` and `session.absolute_expires_at`, held by their check constraints. UC-AA-07 traces to both |
-| Email change verification and self service password reset | C-08, resolved | `account_token` with its two purposes, plus the SMTP dependency. UC-AA-13 and UC-AA-20 trace to it |
+| Email change verification and self service password reset | C-08, resolved | `account_token` with its purposes, plus the SMTP dependency. UC-AA-13 and UC-AA-20 trace to it |
 
 ## 7. Proposed identifier scheme
 
