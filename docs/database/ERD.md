@@ -662,3 +662,4 @@ npx --yes @mermaid-js/mermaid-cli@10.9.1 -i ERD.mmd -o ERD.png -b white -s 4
 The version is pinned deliberately. Mermaid CLI 12.x renders the same source with a different default theme and a different entity layout, so the published image would change shape and colour for a one-word type correction; 10.9.1 reproduces the diagram as it has been reviewed. The `-w` width flag is not used: it was removed in 12.x, and the scale flag alone sets the output size here.
 
 Any change to the diagram must be made in the Mermaid block first, then the PNG regenerated, so the two cannot drift apart.
+
