@@ -35,13 +35,15 @@ The constraints come from the project, not from a preference for one library.
 | Format | A signed JWT (HS256, server secret from the environment) | An opaque random string, 256 bits from a cryptographic source |
 | Where the browser keeps it | JavaScript memory, in the React application's state. Never `localStorage`, never `sessionStorage`, never a cookie | A `Secure`, `HttpOnly`, `SameSite=Lax` cookie, scoped to the refresh and sign-out paths |
 | Lifetime | 15 minutes | 7 days |
-| What it carries | The account id, the token version, issue and expiry times. No role, no email, no name | Nothing readable. Its meaning is entirely the row it hashes to |
+| What it carries | The account id, the session identifier (`sid`), the token version, issue and expiry times. No role, no email, no name | Nothing readable. Its meaning is entirely the row it hashes to |
 | Server-side storage | None. It is verified by signature and expiry | One `session` row per device plus one `refresh_token` row per issued token, holding the SHA-256 hash, the expiry and the revocation state |
 | How it is sent | `Authorization: Bearer <token>` on API requests | Automatically by the browser, only to the refresh and sign-out endpoints |
-| Revocation | Not revocable individually. It expires, and the account's token version invalidates every access token of that account at once | Revocable individually and by session, at any moment |
+| Revocation | Revocable through its session: every request checks the `sid` claim against the `session` row (section 17), so revoking a session stops its access tokens at once, even before they expire. The account's token version invalidates every access token of that account at once | Revocable individually and by session, at any moment |
 | What a database leak exposes | Nothing, because no access token is stored | Hashes only, which cannot be replayed |
 
 **Why the access token carries no role.** A role inside the token is a claim that stays true until the token expires, so a demoted administrator would keep administrator rights for up to 15 minutes. The permission classes in section 10 read `role`, `is_staff` and `is_superuser` from the `account` row on every request. That costs one primary-key read, and it means AD-08's rule (authorization is enforced in the API) holds without an exception.
+
+**Why the access token carries a session identifier.** The `sid` claim is what makes a revocation immediate. Without it an access token would stay usable until it expired, and the only lever would be the account-wide token version, which signs every device out at once. With it, one device can be ended while the others keep working, and section 17 turns that into four checks on every authenticated request: the signature and `exp`, the account's status, the existence of the session, and whether that session still belongs to the account, is unrevoked and inside its idle and absolute deadlines. The claim is an identifier, not an authority: it grants nothing, and the permission classes still read the role from the row.
 
 **Why the refresh token is opaque rather than a JWT.** A JWT refresh token invites the team to trust its claims instead of looking up its row, and the row is exactly what makes single use and reuse detection possible. An opaque random string cannot be used without a lookup, so the lookup cannot be forgotten.
 
@@ -53,7 +55,7 @@ The constraints come from the project, not from a preference for one library.
 
 1. The client posts the email and password to `POST /api/v1/auth/login/`.
 2. The service looks up the account by email, verifies the password with Django's hasher, and refuses if the account is inactive. A wrong email and a wrong password produce the same message and the same timing shape.
-3. The service creates a session: one `session` row holding the start time, the idle deadline of one day, the absolute deadline of seven days and the device description, then one `refresh_token` row in that session holding the hash of a fresh random token, and an access token signed with the account id and the current token version.
+3. The service creates a session: one `session` row holding the start time, the idle deadline of one day, the absolute deadline of seven days and the device description, then one `refresh_token` row in that session holding the hash of a fresh random token, and an access token signed with the account id, the new session's identifier and the current token version.
 4. The response body carries the access token and the account summary. The refresh token is set as a cookie and never appears in the body, so no script and no log sees it.
 5. A failed sign-in writes one `audit_log` row with `action = 'SIGN_IN_FAILED'` and `outcome = 'FAILURE'`, carrying the account id when it exists, the address, the IP and the reason. The password is never logged and never enters the audit row.
 
