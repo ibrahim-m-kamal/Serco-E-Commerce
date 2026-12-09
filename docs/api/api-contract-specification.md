@@ -19,11 +19,11 @@ This document turns the approved architectural endpoint map into a contract that
 
 **It is a contract, not an implementation.** No serializer, view, URL configuration or model is written here, and section 12 of `api-architecture.md` remains the description of the React application rather than code for it.
 
-**Package status is honest.** The package is `Pending Review`. Sixteen API design questions were raised, and the owner has decided all sixteen; each decision is applied in every document it touches, and section 14 records the decision and where it landed. One thing still stands between this package and implementation, and it is not a decision this phase may take on its own: `AQ-05` needs a database revision that is proposed in section 14.3 and approved nowhere. Nothing in this document claims a schema change is approved or implemented.
+**Package status is honest.** The package is `Pending Review`. Sixteen API design questions were raised, and the owner has decided all sixteen; each decision is applied in every document it touches, and section 14 records the decision and where it landed. The final review raised one more, `AQ-17`, a proposed database change the self-reactivation token depends on; it is open, and section 14.5 records it. One thing still stands between this package and implementation, and it is not a decision this phase may take on its own: `AQ-05` needs a database revision that is proposed in section 14.3 and approved nowhere. Nothing in this document claims a schema change is approved or implemented.
 
 | Part of the package | Status | Why |
 | --- | --- | --- |
-| Authentication and session endpoints | Specified, one dependency (`AQ-05`, `AQ-14`) | The reactivation shape is decided; the password-change gate waits on a schema revision, and the reactivation identity check is open |
+| Authentication and session endpoints | Specified, two schema dependencies (`AQ-05`, `AQ-17`) | The reactivation shape, its identity check (`AQ-04`, `AQ-14`) and its token lifetime (`AQ-16`) are decided; the password-change gate waits on the `AQ-05` revision and the reactivation token waits on the `AQ-17` revision, both proposed and unapproved |
 | Profile, address and business application endpoints | Specified, one deferral (`AQ-06`) | The legal-information change flow is deferred by decision, so legal fields are read-only |
 | Catalog and inventory endpoints | Specified | Fully determined by the approved documents |
 | Cart endpoints | Specified | The line-delete response is decided (`AQ-08`) |
@@ -454,7 +454,7 @@ Where the two approved documents list a different set of limits, this contract t
 
 ## 10. Field visibility
 
-`permission-matrix.md` section 10 assigns field-level visibility to this phase. The matrix is in `api-authentication-authorization.md` section 6, and the rule is the same everywhere: **an internal field is absent from a customer response, not null**. The fields affected are `admin_note`, `internal_note`, `failure_reason`, `idempotency_key`, `confirmed_by`, `cancelled_by`, `stock_committed_at`, `responded_by`, `reviewed_by` and the raw `user_agent`. `AQ-11` is decided: the seven internal fields the owner named are omitted from every customer-facing model, and the omission is enforced in the response models, not in the interface. A customer still needs to know why something failed, so two safe fields replace the internal ones where they help: `failure_code`, a closed machine-readable value, and `customer_message`, a server-rendered sentence intended for the customer. A stack trace, an internal exception message, an administrative note and a security-sensitive implementation detail appear in no response. The customer-facing cancellation, rejection and refund reasons stay visible because they are written for the customer.
+`permission-matrix.md` section 10 assigns field-level visibility to this phase. The matrix is in `api-authentication-authorization.md` section 6, and the rule is the same everywhere: **an internal field is absent from a customer response, not null**. Ten fields are affected. The seven the owner named in `AQ-11` are `admin_note`, `confirmed_by`, `reviewed_by`, `responded_by`, `failure_reason`, `idempotency_key` and `stock_committed_at`. Three more are treated the same way on the authority of other approved documents: `internal_note` (`api-architecture.md` section 9.8), `cancelled_by` (the same confidentiality rule that hides `confirmed_by`) and the raw `user_agent` (`NFR-AA-12`). `AQ-11` is decided: all ten are omitted from every customer-facing model, and the omission is enforced in the response models, not in the interface. A customer still needs to know why something failed, so two safe fields replace the internal ones where they help: `failure_code`, a closed machine-readable value, and `customer_message`, a server-rendered sentence intended for the customer. A stack trace, an internal exception message, an administrative note and a security-sensitive implementation detail appear in no response. The customer-facing cancellation, rejection and refund reasons stay visible because they are written for the customer.
 
 ## 11. Cross-document consistency review
 
@@ -479,7 +479,7 @@ The first draft of this package reported eleven defects in documents it could no
 
 | # | Finding | Where it was | Correction |
 | --- | --- | --- | --- |
-| F-1 | The endpoint map closed with "62 endpoints across nine modules" while its own table holds 73 rows and 80 method-and-path operations | `api-architecture.md` section 9, final line | The line now states 80 operations across nine modules, in 73 rows of which seven carry two methods, and names the contract's register as the record for the four additions that make 84 |
+| F-1 | The endpoint map closed with "62 endpoints across nine modules" while its own table holds 73 rows and 80 method-and-path operations | `api-architecture.md` section 9, final line | The line now states 80 operations across nine modules, in 73 rows of which 67 carry one method, five carry two and one carries three, and names the contract's register as the record for the four additions that make 84 |
 | F-2 | "Twenty four use cases" was stated in four places while the catalogue holds 25 | `accounts-authentication-use-case-specification.md` sections 4 and 9, `use-cases/README.md`, `traceability-matrix.md` section 7.4, `use-case-diagrams.md` | Every count now reads twenty five, and the catalogue, the diagram table and the traceability matrix agree |
 | F-3 | `UC-AA-16` A2 said reinstatement is administrative and never self-service, contradicting `UC-AA-25` | `accounts-authentication-use-case-specification.md` `UC-AA-16` A2 | A2 now separates the two paths: a voluntarily closed account is reactivated by its owner through `UC-AA-25`, and an administratively suspended account is reinstated by a Super Admin |
 | F-4 | The unresolved-decision table showed O10 to O14 as open, and O12 and O13 contradicted the answers A-16 and A-18 | `architecture-overview.md` section 12 | O12 now records "Answered as A-16" with the column marked proposed, and O13 records "Answered as A-18" with `audit.read` grantable and every read audited. O10, O11 and O14 remain genuinely open |
@@ -516,9 +516,9 @@ Every detail the approved documents left to the API contract, with what was deci
 
 ## 14. The API design questions, and what was decided
 
-Thirteen questions were raised with the first draft of this package. The owner has decided all thirteen, and each decision is applied in the endpoint it touches and in every document that depends on it. Two new questions remain open, and one decision, `AQ-05`, depends on a database revision that is proposed here and approved nowhere.
+Seventeen questions have been raised. Sixteen came from the first draft and its review passes, and the owner has decided all sixteen; each decision is applied in the endpoint it touches and in every document that depends on it, and none of that group remains open. The seventeenth, `AQ-17`, came from the final review and is open. Two database revisions are proposed here and approved nowhere: the one `AQ-05` depends on, and the one `AQ-17` is.
 
-### 14.1 The thirteen decisions
+### 14.1 The sixteen decisions
 
 | Question | Decision | Where it is applied |
 | --- | --- | --- |
@@ -535,17 +535,19 @@ Thirteen questions were raised with the first draft of this package. The owner h
 | `AQ-11` Customer-visible fields | The seven internal fields are omitted from customer-facing responses; `failure_code` and `customer_message` carry safe failure information; visibility is enforced in the response models, not the interface | Section 10, `api-data-models.md` DM-62 and DM-64, `api-authentication-authorization.md` section 6 |
 | `AQ-12` Audit range and revenue | 90 days is a maximum query range per request and nothing else: it is not a retention or deletion policy. Current-month net revenue is completed payments minus completed refunds, on completion timestamps, with month boundaries in the store's documented timezone, `Africa/Cairo` | API-081, API-069, `api-data-models.md` DM-80, `api-error-handling.md` |
 | `AQ-13` Permission catalogue | Five codes are added to the Admin baseline, all deniable, none reaching a Super Admin capability: `catalog.manage`, `quotations.manage`, `inventory.read`, `invoices.read`, `refunds.process` | `api-authentication-authorization.md` section 7 |
-| `AQ-14` Reactivation identity check | The password plus a short-lived single-use token emailed to the registered address and bound to the purpose `REACTIVATION`. No status changes before the token is verified and the caller confirms; `confirm = false` still changes nothing; no new table | API-015, `api-data-models.md` DM-13, `api-error-handling.md` `TOKEN_INVALID`, `api-authentication-authorization.md` sections 2 and 8 |
+| `AQ-14` Reactivation identity check | The password plus a short-lived single-use token emailed to the registered address and bound to the purpose `REACTIVATION`. No status changes before the token is verified and the caller confirms; `confirm = false` still changes nothing; no new table. The `REACTIVATION` purpose value needs the `AQ-17` database revision before the token can be stored, so until that revision is approved the flow is specified and not implementable | API-015, `api-data-models.md` DM-13, `api-error-handling.md` `TOKEN_INVALID`, `api-authentication-authorization.md` sections 2 and 8, section 14.5 |
 | `AQ-15` `refunds.request` | Removed from the catalogue and from every reference. `refunds.process` stays for the processing workflow, and no Admin-initiated request workflow is invented | `api-authentication-authorization.md` sections 7.1 and 7.2, this section |
 | `AQ-16` Token lifetime | One lifetime for every out-of-band account token: 15 minutes from issuance. No per-purpose TTL, single use, hashed, purpose bound, an expired token refused even if unused, and a replacement invalidating the previous token for the same account and purpose | API-008, API-010, API-015, `api-data-models.md` DM-13 and DM-15, `api-authentication-authorization.md` section 2, `api-error-handling.md` `TOKEN_INVALID` |
 
 **No decision reopened a resolved one.** `A-18` is preserved by `AQ-09`, the business-approval model is preserved by `AQ-03`, and the schema is untouched by all thirteen: where a decision needed storage the schema does not have, the need is recorded as a change request rather than assumed.
 
-### 14.2 No question remains open
+### 14.2 The one question that is open
 
-Every question this package raised is decided. `AQ-14`, the identity check for a self-reactivation, and `AQ-15`, the removal of `refunds.request`, were decided in the review pass, and `AQ-16` closed the one gap `AQ-14` left: the lifetime of a reactivation token.
+Sixteen of the seventeen questions are decided. `AQ-14`, the identity check for a self-reactivation, and `AQ-15`, the removal of `refunds.request`, were decided in the review pass, and `AQ-16` closed the one gap `AQ-14` left: the lifetime of a reactivation token.
 
-**The decision is one lifetime for every out-of-band account token: 15 minutes from issuance.** It applies to a password reset, an email change verification and a self-reactivation alike. There is no per-purpose TTL anywhere in the package. Every such token is single use, stored only as a hash, and bound to its purpose; an expired token is refused even if it was never used; and issuing a replacement for the same account and purpose invalidates the token already active. The design reuses the approved `account_token` row, so no table and no column is added. The access JWT's own 15-minute lifetime is a different mechanism and is unaffected.
+The seventeenth, `AQ-17`, is open. The approved schema's `ck_account_token_purpose` permits `PASSWORD_RESET` and `EMAIL_CHANGE` only, so the `REACTIVATION` token `AQ-14` requires cannot be stored until that constraint is changed. Section 14.5 records the request. It is a database revision, not a change to any approved decision.
+
+**The decision is one lifetime for every out-of-band account token: 15 minutes from issuance.** It applies to a password reset, an email change verification and a self-reactivation alike. There is no per-purpose TTL anywhere in the package. Every such token is single use, stored only as a hash, and bound to its purpose; an expired token is refused even if it was never used; and issuing a replacement for the same account and purpose invalidates the token already active. The design reuses the approved `account_token` row, so no table and no column is added; the third purpose value it needs is the `AQ-17` change request. The access JWT's own 15-minute lifetime is a different mechanism and is unaffected.
 
 ### 14.3 The database revision `AQ-05` depends on
 
@@ -567,16 +569,35 @@ Every question this package raised is decided. `AQ-14`, the identity check for a
 | Item | What is owed, and by whom |
 | --- | --- |
 | The legal company information change flow (`AQ-06`) | A future change request with two parts: a business-process approval for who reviews a legal change and what they see, and a database design for the request, its status and its reviewer. Nothing in this package creates a table, an endpoint or a permission for it, and `customers.legal.review` gates no endpoint until it exists |
-| The `UC-AA-16` A2 correction (finding F-3) | `accounts-authentication-use-case-specification.md` line 1083 should state that reinstatement of an administratively suspended account is an administrative action and that a voluntarily closed account is reactivated by its owner through `UC-AA-25`. The approved self-reactivation decision governs today; this is a correction to a source sentence, not an open business question |
-| The `UC-AA-21` correction (finding F-11) | `accounts-authentication-use-case-specification.md` `UC-AA-21` BR5 and E1 should state that the trail is read by a Super Admin and by an administrator holding the delegated `audit.read`, with every read audited, matching `A-18` |
+| The `UC-AA-16` A2 correction (finding F-3) | **Applied, not outstanding.** `accounts-authentication-use-case-specification.md` `UC-AA-16` A2 now separates the two paths: a voluntarily closed account is reactivated by its owner through `UC-AA-25` after identity verification, and reinstatement of an administratively suspended account is an administrative action by a Super Admin (`A-17`). It was a correction to a source sentence, never an open business question |
+| The `UC-AA-21` correction (finding F-11) | **Applied, not outstanding.** `accounts-authentication-use-case-specification.md` `UC-AA-21` BR5 and E1 now state that the trail is read by a Super Admin and by an administrator holding the delegated `audit.read`, with every read audited, matching `A-18` |
+
+### 14.5 The database revision `AQ-17` depends on
+
+`AQ-14` requires a self-reactivation token bound to the purpose `REACTIVATION`, and `AQ-16` fixes its lifetime at 15 minutes alongside every other out-of-band account token. The approved schema cannot store that purpose: `database-schema.md` section 3.27 documents `account_token.purpose` as `PASSWORD_RESET` or `EMAIL_CHANGE`, the check constraint `ck_account_token_purpose` is `purpose IN ('PASSWORD_RESET','EMAIL_CHANGE')`, and `A40` and `R11` both describe the table as serving those two purposes. This package records the revision; it does not apply it, and nothing here may be read as approval of it.
+
+| Item | Proposed change |
+| --- | --- |
+| Object | The check constraint `ck_account_token_purpose` on `account_token` |
+| Change | `purpose IN ('PASSWORD_RESET','EMAIL_CHANGE','REACTIVATION')`. No column, type, key or index changes |
+| Semantics | A third purpose, `REACTIVATION`, identifies a token issued by `API-015` for a voluntarily closed account. Its single-use, hash-only and expiry rules are identical to the other two |
+| Why it is needed | `AQ-14`, which requires the purpose, and `AQ-16`, which fixes its lifetime and common security policy. Without the change the token cannot be persisted |
+| ERD impact | None. No attribute, table or relation is added; only the permitted values of an existing constraint change |
+| Migration | Replace the constraint. No row is rewritten, and no existing token changes meaning, because no row can currently hold a third value |
+| Affected API behaviour | `API-015` with `confirm = true` cannot complete until the revision is applied. `API-008`, `API-010`, `API-011` and `API-009` are unaffected, since they use the two existing purposes |
+| Traceability | `AQ-14` (the requirement), `AQ-16` (the lifetime and security policy), `api-data-models.md` DM-13, `api-error-handling.md` `TOKEN_INVALID` |
+| Status | **Proposed. Not approved, not implemented.** Until it is approved, `REACTIVATION` is not a value the database accepts, the self-reactivation flow is specified and not implementable, and this document says so wherever the purpose appears |
+
+`AQ-05` and `AQ-17` are separate requests. Neither is approved, neither is implemented, and approving one does not approve the other.
 
 ## 15. What approval would mean, and what it does not mean
 
-Approving this package would mean: the 84 operations, their paths, actors, request and response models, state transitions, error codes and traceability are accepted as the contract the frontend and the backend build against, with the thirteen decisions in section 14.1 as part of it.
+Approving this package would mean: the 84 operations, their paths, actors, request and response models, state transitions, error codes and traceability are accepted as the contract the frontend and the backend build against, with the sixteen decisions in section 14.1 as part of it.
 
-It would not mean that the API is complete for a release. One thing stands between this package and implementation, and it is not a decision this phase can take:
+It would not mean that the API is complete for a release. Two things stand between this package and implementation, and neither is a decision this phase can take:
 
 - `AQ-05` needs the database revision in section 14.3 to be reviewed and approved on its own. Until then `must_change_password` is not returned and the password-change gate is not enforced, and the contract says so rather than pretending the requirement is served.
+- `AQ-17` needs the database revision in section 14.5 to be reviewed and approved on its own. Until then the reactivation token cannot be stored, so `API-015` with `confirm = true` is specified and not implementable, and the contract says so rather than describing `REACTIVATION` as a value the database already accepts.
 - The source corrections this phase was authorized to make are applied: the nine inconsistencies and the two use-case conflicts are corrected in their own documents, and the API package now cites the corrected text.
 
-**Document status: Pending Review. Package status: Pending Review**, until the schema revision is approved and the two open questions are answered.
+**Document status: Pending Review. Package status: Pending Review**, until both schema revisions are approved and `AQ-17` is decided.
