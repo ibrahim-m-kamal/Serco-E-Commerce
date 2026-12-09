@@ -8,7 +8,7 @@
 | Version | 1.1 |
 | Status | **Pending Review** |
 | Date | 9 December 2026 |
-| Source | `docs/database/ERD.md`, `docs/database/database-schema.md`, `docs/database/data-dictionary.md` (revision 4, 23 tables, 37 foreign keys) |
+| Source | `docs/database/ERD.md`, `docs/database/database-schema.md`, `docs/database/data-dictionary.md` (revision 5, 27 tables, 45 foreign keys) |
 | Rule | The database design is unchanged by this document. |
 
 ## 1. Purpose
@@ -55,8 +55,12 @@ A table with exactly one owner is not a formality. It is what lets a reader answ
 | 21 | `store_setting` | `store_settings` | The single settings row | `orders`, `quotations`, `billing` read values at document creation; `accounts` reads nothing | Values are copied onto documents and never read back by them |
 | 22 | `refresh_token` | `accounts` | A refresh token is a credential, and credentials are the accounts module's business. Issuing, rotating and revoking them is one rule set with one owner | `accounts` only. No other module reads the table or calls its rotation service | Holds hashes, never tokens. The access token is not stored anywhere |
 | 23 | `refund` | `billing` | A refund is a money operation against a payment, and the invoice and payment rules already live in billing | `orders` creates one refund per completed payment when a confirmed order is cancelled, by calling the billing service | Never touches the invoice amounts. The cumulative limit is enforced under a lock on the payment row |
+| 24 | `session` | `accounts` | A session is a credential: opening it, moving its deadlines and revoking it are the same rule set as the token pair it holds | `accounts` only. No other module reads the table | One row per device. Holds the device description and the two deadlines, never a token |
+| 25 | `audit_log` | `accounts` | Every module writes audit rows through one function, so the shape of a row and the rule that a credential never enters it are decided in one place | Every module calls `accounts.record_audit` inside its own transaction; no module reads another's rows directly | Append only. The application's database role holds `INSERT` and `SELECT` and no `UPDATE` or `DELETE` |
+| 26 | `admin_permission` | `accounts` | It changes what an account may do, which is the accounts module's subject, and the permission classes it feeds live there | Every administrative endpoint consults `accounts.effective_permissions`; no module reads the table directly | A grant or denial never changes a constraint or an invariant in another module |
+| 27 | `account_token` | `accounts` | A verification token is a credential for the account's own identity, and the flows it serves are account flows | `accounts` only | Holds a hash and, for an email change, the pending address. Never a raw token |
 
-**Counts.** 23 tables, nine modules, every table owned exactly once. `accounts` owns 4, `localization` 3, `products` 3, `inventory` 2, `cart` 2, `orders` 2, `quotations` 2, `billing` 4, `store_settings` 1.
+**Counts.** 27 tables, nine modules, every table owned exactly once. `accounts` owns 8, `localization` 3, `products` 3, `inventory` 2, `cart` 2, `orders` 2, `quotations` 2, `billing` 4, `store_settings` 1.
 
 ## 4. The mapping in the other direction
 
@@ -97,11 +101,11 @@ The architecture has two dependency graphs, and confusing them is the most commo
 | Graph | What an edge means | Direction | Shape |
 | --- | --- | --- | --- |
 | **Code graph** | Module A imports and calls module B | From the caller to the module it uses | Drawn in `system-diagrams.md`, Diagram 4. Acyclic by the rules in `backend-modules.md` section 7. |
-| **Data graph** | A row in table A references a row in table B | From the dependent row to the row it belongs to | The 37 foreign keys in `database-schema.md`. Also acyclic, following document lineage. |
+| **Data graph** | A row in table A references a row in table B | From the dependent row to the row it belongs to | The 45 foreign keys in `database-schema.md`. Also acyclic, following document lineage. |
 
 A module can be above another in one graph and below it in the other, and that is normal. `localization` is called by `products` (code), while `product_translation` references `product` (data). `billing` is called by `orders` (code), while `invoice` references `sales_order` (data). Neither arrangement is a cycle, because each graph is considered on its own.
 
-**The cross-module foreign keys, in full.** 23 of the 37 foreign keys cross a module boundary. The other 14 are internal to a module and are not listed.
+**The cross-module foreign keys, in full.** 23 of the 45 foreign keys cross a module boundary. The other 22 are internal to a module and are not listed.
 
 | Foreign key | From | To | Reads as |
 | --- | --- | --- | --- |
@@ -149,7 +153,7 @@ These were found while mapping the design. Two of them were text defects inside 
 | F3 | Section 11 of the requirements baseline still lists five open decisions that the database design has since answered: stock between order and confirmation, quotation conversion, how Super Admin is represented, cart and sessions, and e-invoicing. Two approved documents therefore disagree about what is still open. | `toolhub-requirements-v2.md` section 11 | Process risk: a reader may treat an answered question as open, or an open one as answered. | Update the baseline, or add a line to section 11 pointing at `database-schema.md` section 10 as the record of the answers. |
 | F4 | The database package labels its tables with nine module names, including `localization` and `settings`, while the requirements baseline confirms seven backend modules. | `ERD.md` section 2, `database-schema.md` section 1 | A reader cannot tell whether the two extra areas are modules or just groupings. | **Closed in v1.1.** The owner confirmed nine modules and named the ninth `store_settings`. The module name, the Django app and its app label are all `store_settings`; the table name is unchanged. |
 
-**What was checked and found consistent.** All 23 tables have exactly one owner. No table is unowned. No table has two owners. No foreign key is missing from the mapping. The ownership assignment introduces no new relationship, and no module owns a table whose rules it does not decide.
+**What was checked and found consistent.** All 27 tables have exactly one owner. No table is unowned. No table has two owners. No foreign key is missing from the mapping. The ownership assignment introduces no new relationship, and no module owns a table whose rules it does not decide.
 
 ## 9. What this mapping does not change
 

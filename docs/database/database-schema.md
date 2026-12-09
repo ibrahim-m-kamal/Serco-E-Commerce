@@ -4,13 +4,13 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | database-schema.md (authoritative schema specification) |
-| Design version | 1.1 |
-| Revision | 4, version 1.1: hybrid JWT authentication with refresh-token rotation and reuse detection, full and partial refunds as their own records, the four-value order payment status and five-value payment status, and the corrections to A9 and A26. Revision 3 covered quotation conversion, privilege escalation, cart ownership, e-invoicing out of scope, contact person and VAT at 14 percent; revision 2 covered stock reservation, seller details and the order lifecycle |
+| Design version | 1.2 |
+| Revision | 5, version 1.2: the session entity, the audit trail, per-administrator permissions, account status and token version, the account verification token, and business approval on the customer profile. Revision 4, version 1.1: hybrid JWT authentication with refresh-token rotation and reuse detection, full and partial refunds as their own records, the four-value order payment status and five-value payment status, and the corrections to A9 and A26. Revision 3 covered quotation conversion, privilege escalation, cart ownership, e-invoicing out of scope, contact person and VAT at 14 percent; revision 2 covered stock reservation, seller details and the order lifecycle |
 | Status | **Pending Review** |
 | Target database | PostgreSQL 16 |
 | ORM | Django ORM, custom User model in the first migration |
-| Tables | 23 |
-| Relationships | 37 foreign keys |
+| Tables | 27 |
+| Relationships | 43 foreign keys |
 
 > This document is the detailed specification. `ERD.md` shows the same model as a diagram, and `data-dictionary.md` explains every column in plain language. Where a precision, length, default or constraint is stated here, this document wins.
 
@@ -20,11 +20,13 @@ ToolHub stores one PostgreSQL database for the whole application. The tables are
 
 Three shapes repeat through the model.
 
-**Authentication state.** `refresh_token` holds one row per issued refresh token: a hash of the token, the family it belongs to, its expiry and its revocation. The access token is a short-lived JWT and is never stored, because it needs no server-side state.
+**Authentication state.** `session` holds one row per signed-in device: when the session started, when it was last used, its idle and absolute deadlines, the device it belongs to, and whether it is revoked and why. `refresh_token` holds one row per issued refresh token inside a session: a hash of the token, its place in the rotation chain, its expiry and its revocation. The access token is a short-lived JWT and is never stored, because it needs no server-side state.
 
 **Account and profile.** `account` holds everything needed to sign in. `customer_profile` holds what makes a customer a customer, including the company data a business account carries. An administrator has an account and no profile. Splitting them keeps authentication data in one place and lets the business rules for business accounts live on their own table.
 
 **Catalog text in translation rows.** `category`, `product` and `product_image` hold identity and structure. Every translatable string sits in `category_translation` or `product_translation`, one row per object per language. Nothing about the catalog is stored twice for Arabic and English.
+
+**The audit trail and per-account grants.** `audit_log` records every administrative action with the values before and after it, and `admin_permission` holds the per-administrator grants and denials that sit on top of the role baseline. Both hang off `account` and neither changes a business document.
 
 **Documents that copy what they need.** An order copies the shipping address, the shipping fee, the VAT rate and every product name and price it sells. An invoice copies its own financial breakdown and the billed party's details. The copies are deliberate: a document must still read correctly after the catalog, the settings or the customer's address book have changed.
 
@@ -53,8 +55,12 @@ Three shapes repeat through the model.
 | 19 | `quotation` | quotations | A request for quotation (RFQ): the customer's bulk request, the administrator's response with quoted prices, and the validity period of that response. |
 | 20 | `quotation_item` | quotations | One product line of an RFQ: the requested quantity, the product text at request time, and the unit price the administrator quoted for it. |
 | 21 | `store_setting` | store_settings | The single row of application-wide commercial settings: the VAT rate, the fixed shipping fee, the currency and the default language. |
-| 22 | `refresh_token` | accounts | One row per issued refresh token, holding its hash, its family, its expiry and its revocation state. It is what makes rotation, single use and reuse detection enforceable. The access token is never stored. |
+| 22 | `refresh_token` | accounts | One row per issued refresh token, holding its hash, its session, its expiry and its revocation state. It is what makes rotation, single use and reuse detection enforceable. The access token is never stored. |
 | 23 | `refund` | billing | One refund operation against a completed payment, full or partial, with its own status, requester, reason and idempotency key. |
+| 24 | `session` | accounts | One signed-in device: when it started, when it was last used, its idle and absolute deadlines, the device description, and its revocation state. It is what a customer sees in the session list and what a revocation ends. Refresh tokens belong to it. |
+| 25 | `audit_log` | accounts | One administrative action, with the actor, the action, the target, the outcome, the reason and the values before and after. Append only. It is the record every administrative decision is checked against. |
+| 26 | `admin_permission` | accounts | One per-administrator grant or denial, on top of the Admin role baseline. A `DENY` removes a baseline permission, an `ALLOW` adds one, and the catalogue of valid codes excludes every Super Admin capability. |
+| 27 | `account_token` | accounts | One single-use, purpose-bound verification token, for an email change or a password reset. Only its hash is stored. |
 
 ## 2. Conventions
 
@@ -68,13 +74,13 @@ Three shapes repeat through the model.
 
 **Enumerations.** Status and type columns are `VARCHAR` with a named `CHECK` constraint listing the allowed values. PostgreSQL `ENUM` types were rejected: adding a value to an enum type is a schema change with its own migration quirks, while a `CHECK` is a normal constraint. Django `TextChoices` will hold the same value lists in code, and a test will compare them against the constraint definitions so the two cannot drift.
 
-**Deletion policy.** `RESTRICT` is the default for anything a business document depends on. `CASCADE` appears only inside an owned aggregate: a translation dies with its object, a cart item with its cart, an order line with its order, an invoice line with its invoice. `SET NULL` appears where the reference is informational, such as which administrator confirmed an order. Accounts and products are deactivated with `is_active`, never deleted, once they own history.
+**Deletion policy.** `RESTRICT` is the default for anything a business document depends on. `CASCADE` appears only inside an owned aggregate: a translation dies with its object, a cart item with its cart, an order line with its order, an invoice line with its invoice. `SET NULL` appears where the reference is informational, such as which administrator confirmed an order. Accounts and products are deactivated, never deleted, once they own history: `account.status` since v1.2, `product.is_active` and `category.is_active` as before.
 
 **Nullability.** A column is nullable only when the absence of a value is itself meaningful: an order that has not been confirmed has no `confirmed_at`, a quotation that has not been quoted has no `quoted_total`, an individual customer has no company name. Empty strings are not used as a substitute for `NULL`.
 
 **Uniqueness.** Unique rules are written as named unique indexes, including partial ones (`UNIQUE (customer_id) WHERE is_default`), so a rule like "at most one primary image per product" is enforced by the database rather than by hope.
 
-**What is deliberately absent.** No `JSONB` column, because no requirement needs a schemaless blob. No array columns. No triggers or stored procedures in this phase: every multi-row rule is listed in section 4 with the transaction that enforces it. No audit table beyond `stock_movement`, because the requirements ask for stock integrity, not general auditing.
+**What is deliberately absent.** No `JSONB` column outside `audit_log`, because no other requirement needs a schemaless blob. The one exception is approved: `audit_log.previous_values` and `audit_log.new_values` hold a per-action value map whose shape differs by action, so a fixed column set cannot hold it and a serialised string could not be queried. No array columns. No triggers or stored procedures in this phase: every multi-row rule is listed in section 4 with the transaction that enforces it. No audit table beyond `stock_movement`, because the requirements ask for stock integrity, not general auditing.
 
 **Indexes.** Only indexes with a named query path behind them are created. Each table lists the reason next to its indexes, and section 5 maps every hot query to the index that serves it. Primary keys and unique constraints are indexed automatically; nothing else is added speculatively.
 
@@ -96,12 +102,13 @@ Three shapes repeat through the model.
 | `email` | `VARCHAR(254)` | No |  | NO | Yes |  | Login identifier and the only credential used to sign in. |
 | `password` | `VARCHAR(128)` | No |  | NO | No |  | Django password hash (PBKDF2 by default). Never a plaintext password. |
 | `first_name` | `VARCHAR(100)` | No |  | NO | No | `''` | Given name of the person behind the account. |
-| `last_name` | `VARCHAR(100)` | No |  | NO | No | `''` | Family name of the person behind the account. |
+| `last_name` | `VARCHAR(100)` | No |  | NO | No | `''` | Session name of the person behind the account. |
 | `phone` | `VARCHAR(20)` | No |  | YES | Yes |  | Contact phone number in international format. |
 | `role` | `VARCHAR(10)` | No |  | NO | No | `'CUSTOMER'` | Authorisation role of the account: CUSTOMER or ADMIN. |
 | `is_staff` | `BOOLEAN` | No |  | NO | No | `false` | Whether the account may use the administrative dashboard. |
 | `is_superuser` | `BOOLEAN` | No |  | NO | No | `false` | Super Admin elevation flag on an ADMIN account; may create other Admin accounts. |
-| `is_active` | `BOOLEAN` | No |  | NO | No | `true` | Whether the account may sign in. Deactivation replaces deletion. |
+| `status` | `VARCHAR(12)` | No |  | NO | No | `'ACTIVE'` | Account lifecycle state: `ACTIVE`, `SUSPENDED` or `DEACTIVATED`. Only an `ACTIVE` account may sign in or reach a protected endpoint. It replaces the `is_active` boolean of v1.1, which could not tell a temporary suspension from a permanent deactivation. |
+| `token_version` | `INTEGER` | No |  | NO | No | `0` | Raised whenever every access token already issued to this account must stop being accepted: a password change, a password reset, an email change, a forced sign-out, a suspension or a deactivation. The access token carries the version it was issued with, and a mismatch is a 401. |
 | `date_joined` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | When the account was created. |
 | `last_login` | `TIMESTAMPTZ` | No |  | YES | No |  | When the account last signed in successfully. |
 | `created_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Row creation timestamp (UTC). |
@@ -114,6 +121,8 @@ Three shapes repeat through the model.
 | `ck_account_role` | `role IN ('CUSTOMER','ADMIN')` | Only the two approved role values exist. |
 | `ck_account_role_staff` | `(role = 'ADMIN') = is_staff` | An ADMIN is always staff and a CUSTOMER is never staff. |
 | `ck_account_superuser_staff` | `NOT is_superuser OR is_staff` | Super Admin is an elevation on an Admin account, not a third role. |
+| `ck_account_status` | `status IN ('ACTIVE','SUSPENDED','DEACTIVATED')` | Only the three approved account states exist. |
+| `ck_account_token_version` | `token_version >= 0` | The version only ever moves forward, so a comparison against it cannot be satisfied by an older token. |
 
 **Indexes and unique constraints**
 
@@ -121,12 +130,15 @@ Three shapes repeat through the model.
 | --- | --- | --- |
 | `uq_account_email` | UNIQUE (email) | Login lookup and duplicate prevention. |
 | `uq_account_phone` | UNIQUE (phone) WHERE phone IS NOT NULL | One account per phone number, while allowing empty phone values. |
-| `ix_account_role_active` | (role, is_active) | Admin customer lists and dashboard counts filter on role and active state. |
+| `ix_account_role_status` | (role, status) | Admin customer lists and dashboard counts filter on role and account state. |
 
 **Implementation notes**
 
 - The table is named `account` because `user` is a reserved word in PostgreSQL.
-- Django's built-in Groups and Permissions tables are not part of this design; authorisation is role-based.
+- Django's built-in Groups and Permissions tables are still not part of this design. Authorisation is role-based, and the only per-account grants are the `admin_permission` rows added in v1.2, which the application's own permission classes read. Django's `auth` machinery is not used to evaluate them.
+- `status` is the single source of truth for whether an account may authenticate. There is no `is_active` column on `account`; a query that asks "may this account act" reads `status = 'ACTIVE'`.
+- `token_version` is what makes a password change, a password reset, an email change, a forced sign-out, a suspension or a deactivation reach access tokens that were already issued. The access token carries the version as a claim, and the permission layer compares it with the account row on every request. Without it, a token issued a moment before a password change would stay valid for its full fifteen minutes.
+- The three status values mean different things operationally, even though all three deny access: `SUSPENDED` is a reversible administrative hold, `DEACTIVATED` is the closure state a customer chooses or an administrator imposes, and both are recorded with a reason in `audit_log`. The allowed transitions are `ACTIVE` to `SUSPENDED`, `SUSPENDED` to `ACTIVE`, `ACTIVE` to `DEACTIVATED`, `SUSPENDED` to `DEACTIVATED` and `DEACTIVATED` to `ACTIVE` by an administrator only. The transitions are enforced in the service layer, not by a constraint, because a constraint can see a row's state but not the path it took.
 
 ### 3.2 `customer_profile`
 
@@ -147,6 +159,10 @@ Three shapes repeat through the model.
 | `contact_person_name` | `VARCHAR(150)` | No |  | YES | No |  | The person who buys on behalf of the company. |
 | `contact_person_phone` | `VARCHAR(20)` | No |  | YES | No |  | Direct phone number of the company's contact person. |
 | `contact_person_email` | `VARCHAR(254)` | No |  | YES | No |  | Email address of the company's contact person. |
+| `approval_status` | `VARCHAR(20)` | No |  | NO | No | `'NOT_REQUIRED'` | Business approval state: `NOT_REQUIRED`, `PENDING_REVIEW`, `APPROVED` or `REJECTED`. `NOT_REQUIRED` is the only value an individual customer can hold. It gates business privileges and never changes `account.role`. |
+| `reviewed_by_id` | `BIGINT` | No | `account.id` ON DELETE SET NULL | YES | No |  | Administrator who approved or rejected the application. Required once the status is `APPROVED` or `REJECTED`. |
+| `reviewed_at` | `TIMESTAMPTZ` | No |  | YES | No |  | When the decision was taken. Required once the status is `APPROVED` or `REJECTED`. |
+| `rejection_reason` | `TEXT` | No |  | YES | No |  | Why the application was rejected. Required when the status is `REJECTED`, so the customer can correct and resubmit. |
 | `preferred_language_code` | `VARCHAR(5)` | No | `language.code` ON DELETE RESTRICT | NO | No | `'ar'` | Interface and document language for this customer. |
 | `created_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Row creation timestamp (UTC). |
 | `updated_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Last modification timestamp (UTC). |
@@ -158,6 +174,10 @@ Three shapes repeat through the model.
 | `ck_customer_profile_type` | `customer_type IN ('INDIVIDUAL','BUSINESS')` | Only the two approved customer types exist. |
 | `ck_customer_profile_company_fields` | `(customer_type = 'BUSINESS' AND company_name IS NOT NULL AND tax_registration_number IS NOT NULL AND commercial_register_number IS NOT NULL AND contact_person_name IS NOT NULL) OR (customer_type = 'INDIVIDUAL' AND company_name IS NULL AND tax_registration_number IS NULL AND commercial_register_number IS NULL AND contact_person_name IS NULL AND contact_person_phone IS NULL AND contact_person_email IS NULL)` | Rule 21 enforced declaratively: company data exists for business accounts and is absent for individuals. |
 | `ck_customer_profile_contact_reachable` | `customer_type <> 'BUSINESS' OR contact_person_phone IS NOT NULL OR contact_person_email IS NOT NULL` | A business account's contact person can actually be reached: the name alone is not enough to confirm a bulk order. |
+| `ck_customer_profile_approval_status` | `approval_status IN ('NOT_REQUIRED','PENDING_REVIEW','APPROVED','REJECTED')` | Only the four approved approval states exist. |
+| `ck_customer_profile_approval_individual` | `approval_status = 'NOT_REQUIRED' OR customer_type = 'BUSINESS'` | An individual customer is never in a business review state, so approval cannot be attached to the wrong kind of profile. |
+| `ck_customer_profile_approval_decided` | `(approval_status IN ('APPROVED','REJECTED') AND reviewed_by_id IS NOT NULL AND reviewed_at IS NOT NULL) OR approval_status IN ('NOT_REQUIRED','PENDING_REVIEW')` | A decided application always records who decided it and when, which is what makes the decision auditable from the row itself. |
+| `ck_customer_profile_rejection_reason` | `approval_status <> 'REJECTED' OR rejection_reason IS NOT NULL` | A rejection always says why, because the customer has to know what to correct before resubmitting. |
 
 **Indexes and unique constraints**
 
@@ -165,15 +185,21 @@ Three shapes repeat through the model.
 | --- | --- | --- |
 | `uq_customer_profile_account` | UNIQUE (account_id) | Enforces the one-to-one relationship with account. |
 | `ix_customer_profile_type` | (customer_type) | Admin customer lists filter and count by customer type. |
+| `ix_customer_profile_approval` | (approval_status, updated_at DESC) | The business review queue: pending applications, oldest submission first once ordered, and counts by approval state. |
 
 **Referential actions**
 
 - `account_id` → `account.id`, ON DELETE CASCADE, ON UPDATE RESTRICT.
 - `preferred_language_code` → `language.code`, ON DELETE RESTRICT, ON UPDATE RESTRICT.
+- `reviewed_by_id` → `account.id`, ON DELETE SET NULL, ON UPDATE RESTRICT. The decision stays readable if the reviewing administrator's account is ever removed; accounts are deactivated rather than deleted, so this is a safety net.
 
 **Implementation notes**
 
 - A business account is still a single login; the company is described by this profile, not by extra user rows.
+- `approval_status` is a property of the profile, never of the account. A business customer holds `role = 'CUSTOMER'` in every approval state, and approval changes nothing about what the account may authenticate against.
+- A rejected business customer keeps `customer_type = 'BUSINESS'` and `approval_status = 'REJECTED'`. It is never converted into an individual customer; it keeps every ordinary customer right and none of the business ones.
+- A rejected application may be corrected and resubmitted: the service sets `approval_status` back to `PENDING_REVIEW` and clears `reviewed_by_id`, `reviewed_at` and `rejection_reason`. The earlier decision survives in `audit_log`, not in this row.
+- A rejected **upgrade** is different. When an individual customer requests a business upgrade and the request is refused, the profile returns to `customer_type = 'INDIVIDUAL'` with `approval_status = 'NOT_REQUIRED'` and the company fields cleared, because `ck_customer_profile_company_fields` forbids company data on an individual profile. A rejected registration stays a business profile; a rejected upgrade reverts.
 - The contact person's own phone number is not stored in v1.0; the account phone and the order shipping phone cover it.
 
 ### 3.3 `address`
@@ -1066,23 +1092,20 @@ Three shapes repeat through the model.
 
 **Module:** accounts
 
-**Purpose:** The server-side record of one issued refresh token: a hash of the token, the family it belongs to, its expiry and its revocation state.
+**Purpose:** The server-side record of one issued refresh token: a hash of the token, the session it belongs to, its position in that session's rotation chain, its expiry and its revocation state.
 
-**Why it exists:** Rotation, single-use refresh tokens and reuse detection cannot be enforced by a stateless token. Each issued token needs a row that can be marked used, linked to its successor, and revoked with its whole family.
+**Why it exists:** Rotation, single-use refresh tokens and reuse detection cannot be enforced by a stateless token. Each issued token needs a row that can be marked used, linked to its successor, and revoked together with the session that owns it.
 
 | Column | PostgreSQL Data Type | PK | FK | NULL | UNIQUE | DEFAULT | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `id` | `BIGINT` | Yes |  | NO | No |  | Internal surrogate key. |
-| `account_id` | `BIGINT` | No | `account.id` ON DELETE CASCADE | NO | No |  | Account this token was issued to. |
+| `session_id` | `BIGINT` | No | `session.id` ON DELETE CASCADE | NO | No |  | Session this token belongs to. One session is one device, and every token rotated inside it stays in the same session. |
 | `token_hash` | `CHAR(64)` | No |  | NO | Yes |  | Lower-case hexadecimal SHA-256 of the raw refresh token. The raw value is never stored. |
-| `family_id` | `UUID` | No |  | NO | No |  | Identifier shared by every token descended from one sign-in. Rotation keeps the family; a detected reuse revokes it. |
 | `issued_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | When this token was issued. |
 | `expires_at` | `TIMESTAMPTZ` | No |  | NO | No |  | Absolute expiry of this token. |
-| `revoked_at` | `TIMESTAMPTZ` | No |  | YES | No |  | When the token was revoked. NULL on the one live token of a family. |
+| `revoked_at` | `TIMESTAMPTZ` | No |  | YES | No |  | When the token was revoked. NULL on the one live token of a session. |
 | `revoked_reason` | `VARCHAR(30)` | No |  | YES | No |  | Why it was revoked. Required whenever `revoked_at` is set. |
 | `replaced_by_id` | `BIGINT` | No | `refresh_token.id` ON DELETE SET NULL | YES | Yes |  | The token issued in its place by rotation. Required when the reason is `ROTATED`, and unique, so a token is replaced at most once. |
-| `user_agent` | `VARCHAR(255)` | No |  | YES | No |  | Client user agent at issue time, for the session list and for audit. |
-| `ip_address` | `INET` | No |  | YES | No |  | Client address at issue time. Personal data, retained no longer than the token row. |
 | `created_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Row creation timestamp (UTC). |
 | `updated_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Last modification timestamp (UTC). |
 
@@ -1092,7 +1115,7 @@ Three shapes repeat through the model.
 | --- | --- | --- |
 | `ck_refresh_token_hash` | `token_hash ~ '^[0-9a-f]{64}$'` | The stored value is a SHA-256 hash, not a token and not a truncated one. |
 | `ck_refresh_token_expiry` | `expires_at > issued_at` | A token cannot expire before it was issued. |
-| `ck_refresh_token_revoked_reason` | `revoked_reason IN ('ROTATED','LOGOUT','REUSE_DETECTED','PASSWORD_CHANGED','ACCOUNT_DEACTIVATED','ADMIN_REVOKED','EXPIRED')` | Revocation has a closed set of reasons, so an audit query is possible. |
+| `ck_refresh_token_revoked_reason` | `revoked_reason IN ('ROTATED','LOGOUT','SESSION_REVOKED','REUSE_DETECTED','PASSWORD_CHANGED','PASSWORD_RESET','EMAIL_CHANGED','ACCOUNT_SUSPENDED','ACCOUNT_DEACTIVATED','ADMIN_REVOKED','IDLE_TIMEOUT','ABSOLUTE_TIMEOUT','EXPIRED')` | Revocation has a closed set of reasons, so an audit query is possible. The set grew in v1.2 because a session can now end for reasons a single token could not. |
 | `ck_refresh_token_revoked_complete` | `(revoked_at IS NULL AND revoked_reason IS NULL) OR (revoked_at IS NOT NULL AND revoked_reason IS NOT NULL)` | A revoked token says when and why; a live token says neither. |
 | `ck_refresh_token_rotated_replaced` | `revoked_reason IS DISTINCT FROM 'ROTATED' OR replaced_by_id IS NOT NULL` | A rotated token always points at its successor, which is what makes the chain auditable. |
 
@@ -1101,20 +1124,21 @@ Three shapes repeat through the model.
 | Name | Definition | Why it exists |
 | --- | --- | --- |
 | `uq_refresh_token_hash` | (token_hash) | The lookup on every refresh, and the guarantee that two rows cannot describe the same token. |
-| `ix_refresh_token_family` | (family_id) | Revoking a whole family when reuse is detected, and listing the sessions of one sign-in. |
-| `ix_refresh_token_account` | (account_id, expires_at) | "Sign out everywhere", and the cleanup of expired rows. |
+| `ix_refresh_token_session` | (session_id, expires_at) | Revoking every token of one session, and the cleanup of expired rows. |
 | `uq_refresh_token_replaced` | (replaced_by_id) WHERE replaced_by_id IS NOT NULL | A token is the successor of at most one token, so the rotation chain is a chain and not a tree. |
 
 **Referential actions**
 
-- `account_id` → `account.id`, ON DELETE CASCADE. Accounts are deactivated rather than deleted, so this is a safety net.
+- `session_id` → `session.id`, ON DELETE CASCADE. A session owns its tokens; deleting the session deletes its chain. Sessions are revoked rather than deleted while they matter, so this is a safety net.
 - `replaced_by_id` → `refresh_token.id`, ON DELETE SET NULL. Deleting an old row loses the link but never the live token.
 
 **Implementation notes**
 
-- One row per issued token, including every rotation. A family with twenty rotations is twenty rows: nineteen revoked with `ROTATED`, one live.
-- Reuse detection: a refresh request whose token row is already revoked is a reuse. The service revokes every row of that family with `REUSE_DETECTED` in one transaction and refuses the request. The legitimate holder is signed out too, which is the correct outcome, because the token was replayed.
-- Logout revokes the presented token and its whole family with `LOGOUT`. A password change revokes every family of that account with `PASSWORD_CHANGED`. Deactivating an account revokes every family with `ACCOUNT_DEACTIVATED`.
+- One row per issued token, including every rotation. A session with twenty rotations is twenty rows: nineteen revoked with `ROTATED`, one live.
+- The session is the session. v1.1 carried a bare `family_id` UUID with no row of its own, so there was no way to record when a sign-in started, when it was last used, or which device it belonged to. v1.2 replaces it with `session_id`, and the session row holds that state.
+- Reuse detection: a refresh request whose token row is already revoked, while its session is still live, is a reuse. The service revokes the session with `REUSE_DETECTED` in one transaction, which revokes every token row of it, and refuses the request. The legitimate holder of that device is signed out too, which is the correct outcome, because the token was replayed. The account's other sessions are untouched.
+- Logout revokes the presented token with `LOGOUT` and the session with the same reason. A password change, a password reset, an email change, a suspension or a deactivation revokes every session of the account, each with its own reason, and raises `account.token_version`.
+- `user_agent` and `ip_address` moved to `session` in v1.2: they describe a device, not a token, and storing them on every rotation row duplicated them twenty times per session.
 - The access token is never stored. It is a signed JWT with a short life, and the database holds nothing about it.
 - Cleanup deletes rows whose `expires_at` is older than the retention window. A deleted token cannot be presented, because the lookup by hash finds nothing and the request is refused.
 
@@ -1180,6 +1204,225 @@ Three shapes repeat through the model.
 - A refund does not return stock. Restocking is an `ADMIN_ADJUSTMENT` stock movement recorded separately, with its own reason.
 - Credit notes are out of scope for v1.1. If the company later needs one, the shape is a `credit_note` table referencing the invoice with its own number and lines, and the invoice stays untouched. That is a deferred design, not a missing one.
 
+### 3.24 `session`
+
+**Module:** accounts
+
+**Purpose:** One signed-in device. It records when the sign-in started, when the device last used the session, the two deadlines that end it, the device description a customer sees in their session list, and how and why it was revoked.
+
+**Why it exists:** v1.1 had no session row. A refresh token carried a bare `family_id`, so the system could revoke a session but could not answer "where am I signed in", could not apply an idle deadline separate from an absolute one, and could not end one device without ending them all. One session is one device, and the refresh tokens rotated inside it belong to it.
+
+| Column | PostgreSQL Data Type | PK | FK | NULL | UNIQUE | DEFAULT | Description |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `id` | `BIGINT` | Yes |  | NO | No |  | Internal surrogate key. |
+| `account_id` | `BIGINT` | No | `account.id` ON DELETE CASCADE | NO | No |  | Account this session belongs to. |
+| `started_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | When the sign-in that created this session happened. The absolute deadline is measured from here and never moves. |
+| `last_used_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | When a refresh last succeeded in this session. Updated on every rotation. |
+| `idle_expires_at` | `TIMESTAMPTZ` | No |  | NO | No |  | Deadline for inactivity: `last_used_at` plus one day at the time of the last refresh. It moves forward on each rotation. |
+| `absolute_expires_at` | `TIMESTAMPTZ` | No |  | NO | No |  | Deadline for the session's whole life: `started_at` plus seven days. Rotation never moves it. |
+| `device_label` | `VARCHAR(120)` | No |  | YES | No |  | Short human description derived from the user agent at sign-in, for example "Chrome on Windows". Shown in the session list; never trusted for anything. |
+| `user_agent` | `VARCHAR(255)` | No |  | YES | No |  | Raw client user agent at sign-in. |
+| `ip_address` | `INET` | No |  | YES | No |  | Client address at sign-in. Personal data, retained no longer than the session row. |
+| `revoked_at` | `TIMESTAMPTZ` | No |  | YES | No |  | When the session ended. NULL while the session is live. |
+| `revoked_reason` | `VARCHAR(30)` | No |  | YES | No |  | Why it ended. Required whenever `revoked_at` is set. |
+| `revoked_by_id` | `BIGINT` | No | `account.id` ON DELETE SET NULL | YES | No |  | Who ended it, when a person did: the customer from their session list, or an administrator. NULL when the system ended it on a deadline or on a reuse. |
+| `created_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Row creation timestamp (UTC). |
+| `updated_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Last modification timestamp (UTC). |
+
+**Check constraints**
+
+| Constraint | Expression | Purpose |
+| --- | --- | --- |
+| `ck_session_deadlines_ordered` | `idle_expires_at <= absolute_expires_at` | The inactivity deadline can never sit beyond the session's own end, so a busy device cannot extend a session past seven days. |
+| `ck_session_absolute_window` | `absolute_expires_at <= started_at + INTERVAL '7 days'` | The absolute life is seven days from sign-in, enforced in the row and not only in configuration. |
+| `ck_session_idle_window` | `idle_expires_at <= last_used_at + INTERVAL '1 day'` | The idle window is one day from the last refresh, enforced in the row. |
+| `ck_session_revoked_complete` | `(revoked_at IS NULL AND revoked_reason IS NULL) OR (revoked_at IS NOT NULL AND revoked_reason IS NOT NULL)` | A live session says neither, an ended session says both. |
+| `ck_session_revoked_reason` | `revoked_reason IN ('LOGOUT','LOGOUT_ALL','SESSION_REVOKED','REUSE_DETECTED','PASSWORD_CHANGED','PASSWORD_RESET','EMAIL_CHANGED','ACCOUNT_SUSPENDED','ACCOUNT_DEACTIVATED','ADMIN_REVOKED','IDLE_TIMEOUT','ABSOLUTE_TIMEOUT','EXPIRED')` | A closed set of reasons, so "why was this device signed out" is answerable. |
+| `ck_session_started_not_future` | `started_at <= created_at + INTERVAL '1 minute'` | The sign-in time is the row's own time, not a caller-supplied one. |
+
+**Indexes and unique constraints**
+
+| Name | Definition | Why it exists |
+| --- | --- | --- |
+| `ix_session_account_live` | (account_id, started_at DESC) WHERE revoked_at IS NULL | The session list a customer sees, and "sign out everywhere", which both work from live sessions of one account. |
+| `ix_session_deadline` | (absolute_expires_at, idle_expires_at) | The expiry sweep, which must find sessions whose idle or absolute deadline has passed without scanning the table. |
+
+**Referential actions**
+
+- `account_id` → `account.id`, ON DELETE CASCADE. Accounts are deactivated rather than deleted, so this is a safety net.
+- `revoked_by_id` → `account.id`, ON DELETE SET NULL. The session still reads as ended when the administrator who ended it is later deactivated.
+
+**Implementation notes**
+
+- One row per sign-in. Signing in on a second device creates a second session; nothing about the first one changes.
+- Both deadlines are stored as absolute instants rather than computed from configuration at read time. Changing `store_setting` cannot silently extend a session that is already in flight.
+- Rotation updates `last_used_at` and `idle_expires_at` and leaves `absolute_expires_at` alone. That is what "seven days from sign-in, however active" means, and the two check constraints hold it even if a service bug tries otherwise.
+- Reuse detection revokes this session only. The account's other devices keep working, because a replayed token says something about one device, not about the account.
+- A password change, a password reset, an email change, a suspension or a deactivation revokes every live session of the account and raises `account.token_version`.
+- The session list a customer sees reads `device_label`, `started_at`, `last_used_at` and `ip_address`. Revoking one from that list sets `revoked_by_id` to the customer's own account.
+- The sweep deletes sessions whose `absolute_expires_at` is older than the retention window, together with their tokens by cascade. A deleted session cannot be used, because the token lookup finds nothing.
+
+### 3.25 `audit_log`
+
+**Module:** accounts
+
+**Purpose:** One administrative action, recorded with its actor, its target, its outcome and the values before and after it.
+
+**Why it exists:** v1.1 recorded stock movements and nothing else. No table answered "who suspended this customer, when, and what did the record say before". Business approval, administrator permission changes, account status changes, resets and content edits all need that answer, and a log written by the application into a file does not survive a redeploy or a container.
+
+| Column | PostgreSQL Data Type | PK | FK | NULL | UNIQUE | DEFAULT | Description |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `id` | `BIGINT` | Yes |  | NO | No |  | Internal surrogate key. |
+| `actor_account_id` | `BIGINT` | No | `account.id` ON DELETE SET NULL | YES | No |  | Account that performed the action. NULL for a system action and for a failed sign-in against an address that matches no account. |
+| `actor_role` | `VARCHAR(20)` | No |  | YES | No |  | The actor's role as it was at the time. A snapshot, because the account may hold a different role later. |
+| `action` | `VARCHAR(60)` | No |  | NO | No |  | The action code, for example `CUSTOMER_SUSPENDED` or `PASSWORD_RESET_BY_ADMIN`. Upper case with underscores. |
+| `target_type` | `VARCHAR(30)` | No |  | NO | No |  | The kind of record acted on: `ACCOUNT`, `CUSTOMER_PROFILE`, `ADMIN_PERMISSION`, `SESSION`, `PRODUCT`, `CATEGORY`, `INVENTORY`, `SALES_ORDER`, `QUOTATION`, `PAYMENT`, `REFUND` or `STORE_SETTING`. |
+| `target_id` | `BIGINT` | No |  | YES | No |  | Primary key of the target row. NULL for an action that has no single row, such as a settings change or a failed sign-in. |
+| `target_label` | `VARCHAR(120)` | No |  | YES | No |  | Human-readable identification of the target at the time, for example the customer's email or the product's SKU. Copied so the row stays readable after the target changes. |
+| `outcome` | `VARCHAR(10)` | No |  | NO | No |  | `SUCCESS` or `FAILURE`. A refused attempt is recorded, not discarded. |
+| `reason` | `VARCHAR(500)` | No |  | YES | No |  | Why the action was taken, or why it was refused. Carried from the request when the caller supplied one. |
+| `previous_values` | `JSONB` | No |  | YES | No |  | The changed fields and their values before the action, as an object. NULL when nothing existed before, as on a create. |
+| `new_values` | `JSONB` | No |  | YES | No |  | The changed fields and their values after the action, as an object. NULL on a delete and on every failure. |
+| `ip_address` | `INET` | No |  | YES | No |  | Client address of the request that performed the action. |
+| `user_agent` | `VARCHAR(255)` | No |  | YES | No |  | Client user agent of that request. |
+| `request_id` | `UUID` | No |  | YES | No |  | Correlation identifier, so one request that writes several rows can be read as one event. |
+| `created_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | When the action happened. The row is append only and carries no `updated_at`. |
+
+**Check constraints**
+
+| Constraint | Expression | Purpose |
+| --- | --- | --- |
+| `ck_audit_log_action_format` | `action ~ '^[A-Z][A-Z0-9_]{2,59}$'` | Action codes follow one shape, so they group and filter predictably. The catalogue itself is defined in code and listed in the architecture document; it is deliberately not a database enum, see the notes. |
+| `ck_audit_log_target_type` | `target_type IN ('ACCOUNT','CUSTOMER_PROFILE','ADMIN_PERMISSION','SESSION','PRODUCT','CATEGORY','INVENTORY','SALES_ORDER','QUOTATION','PAYMENT','REFUND','STORE_SETTING')` | The set of record kinds is closed, because it mirrors the table list and changes only with a migration that adds a table. |
+| `ck_audit_log_outcome` | `outcome IN ('SUCCESS','FAILURE')` | Two outcomes, so a refused attempt and a completed action are distinguishable in one query. |
+| `ck_audit_log_values_object` | `(previous_values IS NULL OR jsonb_typeof(previous_values) = 'object') AND (new_values IS NULL OR jsonb_typeof(new_values) = 'object')` | The value maps are objects of field to value, never a scalar, an array or a serialised string. |
+| `ck_audit_log_failure_changed_nothing` | `outcome <> 'FAILURE' OR new_values IS NULL` | A failed action changed nothing, so it cannot claim values after it. |
+| `ck_audit_log_no_secrets` | `NOT (coalesce(previous_values,'{}'::jsonb) ?| ARRAY['password','password_hash','token','token_hash','raw_token','secret','api_key']) AND NOT (coalesce(new_values,'{}'::jsonb) ?| ARRAY['password','password_hash','token','token_hash','raw_token','secret','api_key'])` | A credential can never be written into the trail, whatever the service layer does. This is the database's half of "recorded without secrets". |
+
+**Indexes and unique constraints**
+
+| Name | Definition | Why it exists |
+| --- | --- | --- |
+| `ix_audit_log_actor` | (actor_account_id, created_at DESC) | "What did this administrator do", which is the first question after any incident. |
+| `ix_audit_log_target` | (target_type, target_id, created_at DESC) | The history of one record: one customer, one order, one permission. |
+| `ix_audit_log_action` | (action, created_at DESC) | Counts and lists by action, such as every rejection in a month. |
+| `ix_audit_log_failures` | (created_at DESC) WHERE outcome = 'FAILURE' | The refusal queue, which is read far more often than the whole table and is a small part of it. |
+
+**Referential actions**
+
+- `actor_account_id` → `account.id`, ON DELETE SET NULL. Accounts are deactivated rather than deleted, so a trail row keeps its actor in practice; this rule is the safety net that keeps the row when it cannot.
+
+**Implementation notes**
+
+- Append only. The application role holds `INSERT` and `SELECT` on this table and no `UPDATE` or `DELETE`. Retention and export run under the migration role.
+- A successful action is written in the same transaction as the change it records, so a committed change always has its row and a rolled-back change leaves none.
+- A refused action is written after its transaction rolls back, on its own connection, with `outcome = 'FAILURE'`. That is why `new_values` is constrained to NULL on a failure.
+- The value maps hold the changed fields only, not the whole row. A status change stores `{"status": "ACTIVE"}` and `{"status": "SUSPENDED"}`, not fourteen columns.
+- `action` is checked for shape but not against a closed list, unlike every other enum in this schema. The set of administrative actions grows with each phase, and a database enum would turn a missing catalogue entry into a failed administrative action at run time, which is worse than the small gain in query safety. The catalogue lives in one Python module, is listed in `docs/architecture/authentication-authorization.md`, and a test asserts that every code the services emit exists in the catalogue.
+- `previous_values` and `new_values` are the one approved exception to the no-`JSONB` convention recorded in section 2. The shape of the map differs by action, so a fixed column set cannot hold it, and a serialised string could not be queried or compared.
+- No password, hash, token or secret ever enters the maps. The check constraint enforces the obvious keys; the service layer never passes a credential field at all, and the test suite asserts it.
+
+### 3.26 `admin_permission`
+
+**Module:** accounts
+
+**Purpose:** One per-administrator grant or denial, layered on top of the Admin role baseline.
+
+**Why it exists:** v1.1 gave an administrator one role and no way to vary it. Two administrators were identical, so the only way to give one of them the refund queue was to give it to everybody. A `DENY` also makes it possible to remove one capability from one administrator without inventing a fourth role.
+
+| Column | PostgreSQL Data Type | PK | FK | NULL | UNIQUE | DEFAULT | Description |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `id` | `BIGINT` | Yes |  | NO | No |  | Internal surrogate key. |
+| `account_id` | `BIGINT` | No | `account.id` ON DELETE CASCADE | NO | No |  | The administrator this row applies to. Always an `ADMIN` account. |
+| `permission_code` | `VARCHAR(60)` | No |  | NO | No |  | Code of the capability, from the catalogue defined in code, for example `refund.approve`. Lower case with dots and underscores. |
+| `effect` | `VARCHAR(5)` | No |  | NO | No |  | `ALLOW` adds the capability beyond the role baseline. `DENY` removes a capability the baseline would otherwise give. |
+| `granted_by_id` | `BIGINT` | No | `account.id` ON DELETE SET NULL | YES | No |  | Super Admin who wrote the row. |
+| `reason` | `VARCHAR(500)` | No |  | YES | No |  | Why the grant or denial exists. |
+| `created_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Row creation timestamp (UTC). |
+| `updated_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Last modification timestamp (UTC). |
+
+**Check constraints**
+
+| Constraint | Expression | Purpose |
+| --- | --- | --- |
+| `ck_admin_permission_code_format` | `permission_code ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){0,2}$'` | Codes follow one shape: a resource, optionally followed by an action. |
+| `ck_admin_permission_effect` | `effect IN ('ALLOW','DENY')` | Two effects, so one row cannot mean both. |
+| `ck_admin_permission_not_self_grant` | `granted_by_id IS NULL OR granted_by_id <> account_id` | An administrator cannot write their own grant, which is the one-row version of privilege escalation. |
+
+**Indexes and unique constraints**
+
+| Name | Definition | Why it exists |
+| --- | --- | --- |
+| `uq_admin_permission_account_code` | (account_id, permission_code) | One row per administrator per capability, so `ALLOW` and `DENY` cannot both exist for the same code and the resolution order never has to be decided at read time. |
+| `ix_admin_permission_code` | (permission_code) | "Who holds this capability", which is the review question and the offboarding question. |
+
+**Referential actions**
+
+- `account_id` → `account.id`, ON DELETE CASCADE. A removed administrator's grants go with them.
+- `granted_by_id` → `account.id`, ON DELETE SET NULL. The grant survives the departure of the Super Admin who wrote it.
+
+**Implementation notes**
+
+- The effective permission set of an administrator is: the Admin role baseline, plus every `ALLOW` row, minus every `DENY` row. A `DENY` always wins over a baseline grant, and an `ALLOW` only ever adds.
+- Neither effect can bypass a control or an invariant. A `DENY` cannot be written for a capability that is not in the baseline and is not grantable, an `ALLOW` cannot reach a Super Admin capability, and no row can change what a constraint, a state machine or a server-side calculation requires. The permission layer decides which endpoints and service methods an administrator may call, and nothing else.
+- The catalogue excludes every Super Admin capability, so there is no code in it that could be granted to an ordinary administrator. A row against an account with `is_superuser = true` is refused by the service, because that account already holds everything.
+- Every write to this table writes an `audit_log` row with `action = 'ADMIN_PERMISSION_GRANTED'` or `ADMIN_PERMISSION_REVOKED` in the same transaction.
+- Only a Super Admin writes here. An administrator reading their own rows is allowed; writing is not.
+
+### 3.27 `account_token`
+
+**Module:** accounts
+
+**Purpose:** One single-use, purpose-bound verification token: a password reset link or an email change confirmation.
+
+**Why it exists:** v1.1 had no way to prove that the person following a link controls the mailbox. Forgot password is now in scope for every actor, and changing an email address needs the same proof. Both need a token that expires, works once, and cannot be used for the other purpose.
+
+| Column | PostgreSQL Data Type | PK | FK | NULL | UNIQUE | DEFAULT | Description |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `id` | `BIGINT` | Yes |  | NO | No |  | Internal surrogate key. |
+| `account_id` | `BIGINT` | No | `account.id` ON DELETE CASCADE | NO | No |  | Account the token was issued for. |
+| `purpose` | `VARCHAR(20)` | No |  | NO | No |  | `PASSWORD_RESET` or `EMAIL_CHANGE`. The confirmation endpoint refuses a token whose purpose does not match it. |
+| `token_hash` | `CHAR(64)` | No |  | NO | Yes |  | Lower-case hexadecimal SHA-256 of the raw token. The raw value exists only in the email. |
+| `payload` | `VARCHAR(254)` | No |  | YES | No |  | For `EMAIL_CHANGE`, the address the account would move to. It is not a secret, and holding it here means the confirmation does not depend on a value the client sends back. |
+| `expires_at` | `TIMESTAMPTZ` | No |  | NO | No |  | When the link stops working. One hour for a reset, twenty-four hours for an email change. |
+| `consumed_at` | `TIMESTAMPTZ` | No |  | YES | No |  | When the token was used. NULL while it is still usable. |
+| `requested_by_id` | `BIGINT` | No | `account.id` ON DELETE SET NULL | YES | No |  | The Super Admin who triggered an assisted reset. NULL for a request the account holder made themselves. |
+| `requested_ip` | `INET` | No |  | YES | No |  | Address the request came from, for the audit trail and for rate limiting. |
+| `created_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Row creation timestamp (UTC). |
+| `updated_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Last modification timestamp (UTC). |
+
+**Check constraints**
+
+| Constraint | Expression | Purpose |
+| --- | --- | --- |
+| `ck_account_token_hash` | `token_hash ~ '^[0-9a-f]{64}$'` | The stored value is a SHA-256 hash, not a token and not a truncated one. |
+| `ck_account_token_purpose` | `purpose IN ('PASSWORD_RESET','EMAIL_CHANGE')` | Two purposes only, so a link cannot be reused across flows. |
+| `ck_account_token_expiry` | `expires_at > created_at` | A token cannot expire before it was issued. |
+| `ck_account_token_short_lived` | `expires_at <= created_at + INTERVAL '24 hours'` | No token lives longer than a day, whatever the caller asks for. |
+| `ck_account_token_payload` | `purpose <> 'EMAIL_CHANGE' OR payload IS NOT NULL` | An email change token always carries the address it is confirming. |
+
+**Indexes and unique constraints**
+
+| Name | Definition | Why it exists |
+| --- | --- | --- |
+| `uq_account_token_hash` | (token_hash) | The lookup on confirmation, and the guarantee that two rows cannot describe the same token. |
+| `ix_account_token_account_purpose` | (account_id, purpose, created_at DESC) | Invalidating the account's earlier live token of the same purpose when a new one is issued, and the "recently requested" view for support. |
+| `ix_account_token_expiry` | (expires_at) | Cleanup of expired rows. |
+
+**Referential actions**
+
+- `account_id` → `account.id`, ON DELETE CASCADE. Accounts are deactivated rather than deleted, so this is a safety net.
+- `requested_by_id` → `account.id`, ON DELETE SET NULL. The token row survives the departure of the administrator who issued it, and `audit_log` still names the action.
+
+**Implementation notes**
+
+- The raw token is 32 random bytes from the operating system's generator, base64url-encoded, and appears only in the email. The database holds its SHA-256 hash.
+- Single use is enforced by a conditional update, not by a read-then-write: `UPDATE account_token SET consumed_at = now() WHERE id = ? AND consumed_at IS NULL`. A zero row count means another request won the race, and this one is refused. The same statement runs inside the transaction that performs the change, so a change and its token consumption commit together.
+- Issuing a token for a purpose invalidates the account's other live tokens of that purpose in the same transaction, so only the newest link works and an old one in an inbox stops being a way in.
+- Confirmation never trusts a value the client supplies. For an email change, the new address is read from `payload`, not from the request body.
+- The token row is deleted after the retention window, not on use. A consumed row is the evidence that the link worked.
+- Rate limiting is applied per account and per address at the endpoint, not by the table: a lockout column here would let an attacker lock a customer out of their own recovery.
+
 ## 4. Cross-table rules and how they are enforced
 
 Some of these rules are guaranteed by the database on their own. Others span several rows or tables, or describe a transition rather than a state, and cannot be guaranteed by a declarative constraint, no matter how it is written. For those, the table below names the transaction or service-layer rule that enforces them. A check constraint can compare columns inside one row; it cannot see another row, another table, a previous state or a concurrent transaction, so a design that claims otherwise is wrong. The reservation rules are exactly this kind of rule: `quantity_reserved <= quantity_on_hand` is a constraint, but "this order reserved once and releases once" is a set of indexes, locks and transaction boundaries.
@@ -1224,7 +1467,7 @@ Some of these rules are guaranteed by the database on their own. Others span sev
 | Only a completed refund moves money | `payment.refunded_amount` is incremented in the same transaction that sets the refund to `COMPLETED`, and in no other path. |
 | The order payment rollup matches its payments and refunds | Service layer: one function recomputes `sales_order.payment_status` from the completed payments and completed refunds after every change, in the same transaction. |
 | A refresh token is single use | `refresh_token.revoked_at` is set in the same transaction that issues its successor, and `uq_refresh_token_replaced` makes a second successor impossible. |
-| A reused refresh token ends its whole family | Service layer: every row with the same `family_id` is revoked with `REUSE_DETECTED` in one transaction, and the request is refused. |
+| A reused refresh token ends its session | Service layer: the session is revoked with `REUSE_DETECTED` in one transaction, which revokes every token row of it, and the request is refused. Other sessions of the account keep working. |
 | Access tokens are never stored | Design: no column exists for them, and the JWT is verified by signature rather than by lookup. |
 
 ### 4.1 Checkout transaction: reserve stock
@@ -1354,16 +1597,36 @@ Three guarantees follow. A refund cannot exceed what was paid, because step 3 ch
 
 The last refund of a payment is not a special case in the schema: it is the one whose amount brings `refunded_amount` to `amount`, which moves the status to `REFUNDED`.
 
-### 4.8 Refresh transaction: rotation, reuse detection and revocation
+### 4.8 Refresh transaction: rotation, reuse detection and session revocation
 
 1. Read the refresh token from the `HttpOnly` cookie. Hash it and look up `refresh_token` by `token_hash`. An unknown hash is a 401 with no further detail.
-2. If `revoked_at` is set, the token has already been used or revoked. This is a reuse: revoke every row with the same `family_id` with `REUSE_DETECTED` in one transaction, then refuse with 401. The whole session ends, including for whoever holds the newest token.
-3. If `expires_at` has passed, set `revoked_at` and `revoked_reason = 'EXPIRED'`, and refuse with 401.
-4. Load the account. Refuse if it is inactive, revoking the family with `ACCOUNT_DEACTIVATED`.
-5. Begin `transaction.atomic()`, insert the successor token with the same `family_id` and a new expiry, set the presented row to `revoked_reason = 'ROTATED'` with `replaced_by_id` pointing at the successor, and commit.
-6. Return a new access token and set the new refresh token as an `HttpOnly` cookie.
+2. Load the token's `session` row and the `account` row in the same query.
+3. If `session.revoked_at` is set, the device is already signed out. Refuse with 401 and write nothing.
+4. If the token row is revoked while its session is still live, this is a reuse. Revoke the session with `REUSE_DETECTED` in one transaction, which revokes every token row of it, and refuse with 401. Only this session ends; the account's other devices keep working.
+5. If `refresh_token.expires_at`, `session.idle_expires_at` or `session.absolute_expires_at` has passed, revoke the session with `EXPIRED`, `IDLE_TIMEOUT` or `ABSOLUTE_TIMEOUT` respectively, and refuse with 401. Each is checked, because the three deadlines mean different things and the audit trail should say which one ended the device.
+6. If `account.status <> 'ACTIVE'`, revoke the session with `ACCOUNT_SUSPENDED` or `ACCOUNT_DEACTIVATED` and refuse with 401.
+7. Begin `transaction.atomic()`. Insert the successor token in the same session with a new expiry, set the presented row to `revoked_reason = 'ROTATED'` with `replaced_by_id` pointing at the successor, set `session.last_used_at = now()` and `session.idle_expires_at = now() + INTERVAL '1 day'`, and commit. `session.absolute_expires_at` is not touched, which is why a session that keeps rotating still ends seven days after it started.
+8. Return a new access token carrying the account's current `token_version`, and set the new refresh token as an `HttpOnly` cookie.
 
-Two rotations racing with the same token is the reuse case: the second transaction finds the row already revoked and ends the family. That is the intended behaviour, because two holders of one refresh token is exactly the situation reuse detection exists for.
+Two rotations racing with the same token is the reuse case: the second transaction finds the row already revoked and ends that session. That is the intended behaviour, because two holders of one refresh token is exactly the situation reuse detection exists for. The frontend's single-flight rule, in `docs/architecture/authentication-authorization.md`, exists so that a normal browser never produces that race by firing two refreshes at once.
+
+### 4.9 Sign-in transaction: create the session
+
+1. Look up the account by lower-cased email. A missing account and a wrong password return the same 401, with the same message and the same timing.
+2. Refuse with the same 401 when `status <> 'ACTIVE'`. The response does not say whether the account exists, is suspended or was deactivated.
+3. Verify the password. On failure, write one `audit_log` row with `action = 'SIGN_IN_FAILED'` and `outcome = 'FAILURE'`, carrying `actor_account_id` when the address matched an account and `target_label` holding the address either way.
+4. Begin `transaction.atomic()`. Insert `session` with `started_at = now()`, `idle_expires_at = now() + INTERVAL '1 day'`, `absolute_expires_at = now() + INTERVAL '7 days'`, `device_label`, `user_agent` and `ip_address` from the request. Insert the first `refresh_token` in that session. Set `account.last_login = now()`. Write the `SIGN_IN_SUCCEEDED` audit row. Commit.
+5. Return the access token and set the refresh cookie.
+
+Two devices signing in at the same moment produce two sessions and cannot interfere, because the session id is generated inside each transaction.
+
+### 4.10 Password reset and email change transaction
+
+1. **Request.** Generate 32 random bytes, keep the raw value for the email only, and insert one `account_token` row with its SHA-256 hash, the `purpose`, `expires_at`, `requested_by_id` and `requested_ip`. In the same transaction, set `consumed_at` on the account's other live tokens of the same purpose, so only the newest link works. Write the `PASSWORD_RESET_REQUESTED` or `EMAIL_CHANGE_REQUESTED` audit row. The response is the same whether or not the address matched an account.
+2. **Confirm.** Present the raw token. Look it up by `token_hash`; refuse if `consumed_at` is set, if `expires_at` has passed, or if the row's `purpose` does not match the endpoint.
+3. Begin `transaction.atomic()`. Run `UPDATE account_token SET consumed_at = now() WHERE id = ? AND consumed_at IS NULL`; a zero row count means another request won the race and this one is refused. Then apply the change: for `PASSWORD_RESET` set `account.password`; for `EMAIL_CHANGE` set `account.email` from `payload` and `uq_account_email` refuses an address that is already taken. In both cases raise `account.token_version = account.token_version + 1`, revoke every live session of the account with `PASSWORD_RESET` or `EMAIL_CHANGED`, and write the audit row. Commit.
+4. **Assisted reset.** A Super Admin triggering a reset for an administrator follows the same steps with `requested_by_id` set to the Super Admin and the audit action `PASSWORD_RESET_BY_ADMIN`. The administrator never sees or chooses the password; the link goes to the mailbox on the account.
+5. **Failure to deliver.** If the email cannot be sent, the token row is left in place and unconsumed, and the request reports success to the caller as it would anyway. A customer who receives nothing asks again, which issues a new token and invalidates the old one.
 
 ## 5. Performance and scale
 
@@ -1395,7 +1658,15 @@ This section exists because the project has to hold up for a real company, and b
 | Payments of an order | `payment` where `sales_order_id = ?`. | `ix_payment_order` | Existing. |
 | Refunds of a payment | `refund` where `payment_id = ?`, newest first. | `ix_refund_payment` on `(payment_id, created_at)` | Added in v1.1 with the refund table. |
 | Refund queue | `refund` where `status = ?`, newest first. | `ix_refund_status` on `(status, created_at DESC)` | Added in v1.1. |
-| Refresh a session | `refresh_token` by `token_hash`, then the family | `uq_refresh_token_hash`; `ix_refresh_token_family` | Added in v1.1. Two single-row lookups per refresh. |
+| Refresh a session | `refresh_token` by `token_hash`, then its `session` by primary key | `uq_refresh_token_hash`; PK on `session` | Two single-row lookups per refresh. The session lookup replaced the session lookup in v1.2. |
+| Session list and sign out everywhere | `session` where `account_id = ?` and `revoked_at IS NULL`, newest first | `ix_session_account_live` | Added in v1.2. A partial index, so it holds only the devices that are actually signed in. |
+| Session expiry sweep | `session` whose `idle_expires_at` or `absolute_expires_at` has passed | `ix_session_deadline` | Added in v1.2. The sweep runs on a timer and must not scan the table. |
+| Permission check on an administrative request | `admin_permission` where `account_id = ?` | `uq_admin_permission_account_code` | Added in v1.2. The leading column is `account_id`, so the unique index serves the read as well. |
+| Business review queue | `customer_profile` where `approval_status = 'PENDING_REVIEW'`, oldest first | `ix_customer_profile_approval` | Added in v1.2. Also serves counts by approval state. |
+| Token lookup on reset or email change | `account_token` by `token_hash` | `uq_account_token_hash` | Added in v1.2. One single-row lookup per confirmation. |
+| Audit trail of one record | `audit_log` where `target_type = ?` and `target_id = ?`, newest first | `ix_audit_log_target` | Added in v1.2. The history panel on a customer, order or permission. |
+| Audit trail of one administrator | `audit_log` where `actor_account_id = ?`, newest first | `ix_audit_log_actor` | Added in v1.2. |
+| Refused actions | `audit_log` where `outcome = 'FAILURE'`, newest first | `ix_audit_log_failures` | Added in v1.2. A partial index on a small part of a table that only grows. |
 
 ### 5.2 Indexes added or corrected in this revision
 
@@ -1407,6 +1678,17 @@ This section exists because the project has to hold up for a real company, and b
 | `ix_stock_movement_order` | `stock_movement` | Stock history of one order, and the guards in the confirmation and cancellation transactions | New. Nothing served a lookup by order alone. |
 | `ix_product_translation_name_trgm` | `product_translation` | Arabic and English product search on the name | New GIN trigram index. Turns a sequential scan into an index scan for `ILIKE '%term%'` and similarity queries. |
 | `ix_product_translation_description_trgm` | `product_translation` | Product search on the description | New GIN trigram index, same reason. |
+| `ix_session_account_live` | `session` | The customer's session list and sign out everywhere | Added in v1.2 with the table. Partial on `revoked_at IS NULL`. |
+| `ix_session_deadline` | `session` | The expiry sweep | Added in v1.2. Ordered so one scan answers both deadlines. |
+| `ix_customer_profile_approval` | `customer_profile` | The business review queue | Added in v1.2 with the approval columns. |
+| `ix_admin_permission_code` | `admin_permission` | Who holds a capability | Added in v1.2. The unique index on `(account_id, permission_code)` serves the per-account read; this one serves the per-capability read. |
+| `ix_account_token_account_purpose` | `account_token` | Invalidating the account's earlier live token of the same purpose | Added in v1.2 with the table. |
+| `ix_account_token_expiry` | `account_token` | Cleanup of expired tokens | Added in v1.2. |
+| `ix_audit_log_actor` | `audit_log` | One administrator's actions | Added in v1.2 with the table. |
+| `ix_audit_log_target` | `audit_log` | The history of one record | Added in v1.2. |
+| `ix_audit_log_action` | `audit_log` | Counts and lists by action | Added in v1.2. |
+| `ix_audit_log_failures` | `audit_log` | The refusal queue | Added in v1.2. Partial on `outcome = 'FAILURE'`. |
+| `ix_account_role_status` | `account` | Admin customer lists and dashboard counts | Replaced `ix_account_role_active` in v1.2 when `is_active` became `status`. |
 
 Nothing else was added. Columns that no listed query filters or sorts on carry no index, because every index costs write time and memory on the table it guards.
 
@@ -1492,7 +1774,10 @@ Two of the most damaging things that can happen to this system are one customer 
 | The application connects with an ordinary role | A database account that can drop tables or create roles is a second way in, and it turns one injection bug into a total compromise. | The application role has data rights on the schema only. Migrations run under a separate role, and no application code path holds `SUPERUSER` or `CREATEDB`. |
 | Error responses do not leak the schema | A stack trace or a raw database error in an API response tells an attacker the table and column names, which is most of the work. | `DEBUG = False` in production, a DRF exception handler that returns a generic message, and logging on the server side only. |
 | Row access is filtered, not hidden | Rule 14: a customer reaches only their own orders, quotations and invoices. Hiding a link in the interface is not access control. | Querysets start from `request.user.customer_profile`, so another customer's identifier in a URL produces a 404 rather than a filtered empty list. The tests request each customer document as a second customer and expect 404. |
-| A refresh token is single use and its family is revocable | A stolen refresh token is usable once at most, and a replay ends the whole family rather than leaving the attacker signed in | `refresh_token.revoked_at`, `revoked_reason`, `uq_refresh_token_replaced`, and the family revocation in section 4.8 |
+| A refresh token is single use and its session is revocable | A stolen refresh token is usable once at most, and a replay ends that device's session rather than leaving the attacker signed in | `refresh_token.revoked_at`, `revoked_reason`, `uq_refresh_token_replaced`, and the session revocation in section 4.8 |
+| A password change reaches tokens already issued | Without this, an access token minted a minute before a password change stays valid for its full fifteen minutes, which is the gap an attacker who has just been locked out wants | `account.token_version`, carried as an access-token claim and compared on every request; every credential change also revokes every session |
+| A permission denial is a stored fact, not a code path | "Administrator B may not approve refunds" has to survive a redeploy and be visible in a review | `admin_permission` with `DENY` over the baseline, `uq_admin_permission_account_code`, and `ck_admin_permission_not_self_grant` |
+| Every administrative action leaves a row | An action nobody can prove happened is an action a customer cannot appeal | `audit_log`, written in the same transaction as the change, with `ck_audit_log_no_secrets` keeping credentials out of it |
 | Access tokens are short-lived and never stored | A leaked database row cannot be replayed as a session, because the database holds no access token | JWT signed with the server secret, 15-minute life, no storage column |
 | Sensitive data is not stored, so it cannot leak | Rule 18: no card numbers, CVVs or gateway tokens anywhere in the schema. The safest field is the one that does not exist. | `payment` stores a method, an amount, a status and a simulated reference, and nothing else. |
 
@@ -1568,7 +1853,7 @@ The interface is bilingual, Arabic and English, and the data model serves both w
 - **A8.** Rejecting an order from `PENDING_REVIEW` releases its reservation, because a rejected order will never be confirmed. Effect on the schema: `rejected_at`, the release movement, and the same release partial unique index used by cancellation and expiry.
 - **A9.** Accepting a quotation does not create an order. The customer places a normal order at the standard catalog prices. Effect on the schema: `quotation_item.quoted_unit_price` keeps the quoted price on the RFQ itself; there is no link from `quotation` to `sales_order`.
 - **A10.** Super Admin is Django's `is_superuser` flag on an `ADMIN` account. Effect on the schema: `account.is_superuser` plus the two check constraints.
-- **A11.** The cart belongs to the customer, not to a session. It survives logout, and a second sign-in on another device reads the same cart. Guest carts are not stored at all. Effect on the schema: `cart.customer_id` is unique and there is no session table.
+- **A11.** The cart belongs to the customer, not to a session. It survives logout, and a second sign-in on another device reads the same cart. Guest carts are not stored at all. Effect on the schema: `cart.customer_id` is unique, and `cart` carries no session reference. The `session` table added in v1.2 records authentication state only and nothing about carts, so the two never interact.
 - **A12.** Invoices are numbered sequentially per year from a PostgreSQL sequence and are immutable after issue. Corrections happen by voiding and issuing a new document; credit notes are out of scope for v1.0. Effect on the schema: `invoice.invoice_number` unique, `invoice.status` with `ISSUED` and `VOID`.
 - **A13.** The VAT rate is 14 percent, confirmed by the company. It is stored as a fraction in configuration, `0.1400`, never as a constant in code, and the first migration seeds it. Effect on the schema: `store_setting.vat_rate` is `NUMERIC(5,4)` with a `0.1400` default and a check that keeps it between 0 and 1; every document snapshots the rate it used.
 - **A14.** VAT is stored as a fraction rather than a percentage, because the confirmed value is 0.14. An amount is `line_subtotal * vat_rate`, with no division by 100 anywhere. Effect on the schema: The four rate columns (`store_setting`, `sales_order`, `invoice`, `quotation`) are `NUMERIC(5,4)` with checks between 0 and 1.
@@ -1581,7 +1866,7 @@ The interface is bilingual, Arabic and English, and the data model serves both w
 - **A21.** Document numbers follow `TH-ORD-YYYY-NNNNNN`, `TH-INV-YYYY-NNNNNN` and `TH-RFQ-YYYY-NNNNNN`, generated inside the writing transaction. Effect on the schema: `VARCHAR(20)` unique columns on `sales_order`, `invoice` and `quotation`.
 - **A22.** Order lines snapshot the product name in both languages. If a product has no Arabic translation, the English name is copied into `name_ar_snapshot` at insert time. Effect on the schema: `name_en_snapshot` and `name_ar_snapshot` are both `NOT NULL` on `sales_order_item`, `invoice_item` and `quotation_item`.
 - **A23.** A product has at most one primary image; any number of secondary images, ordered by `display_order`. Effect on the schema: Partial unique index `UNIQUE (product_id) WHERE is_primary` on `product_image`.
-- **A24.** Accounts and products are deactivated, never deleted, once they own history. Effect on the schema: `is_active` on `account`, `product` and `category`; `ON DELETE RESTRICT` from every document line.
+- **A24.** Accounts and products are deactivated, never deleted, once they own history. Effect on the schema: `account.status` with three values as of v1.2, `is_active` on `product` and `category`; `ON DELETE RESTRICT` from every document line.
 - **A25.** Order status has five states: `PENDING_REVIEW`, `CONFIRMED`, `DELIVERED`, `CANCELLED`, `REJECTED`. Transitions run in one direction and are enforced in the service layer. Effect on the schema: `ck_sales_order_status` lists the five values; `delivered_at`, `cancelled_at`, `cancelled_by_id`, `cancellation_reason` and `rejected_at` record each terminal step.
 - **A26.** Two different columns, described separately. `sales_order.payment_status` is the order rollup with four values: `UNPAID`, `PAID`, `PARTIALLY_REFUNDED`, `REFUNDED`. `payment.status` is one attempt with five values: `PENDING`, `COMPLETED`, `FAILED`, `PARTIALLY_REFUNDED`, `REFUNDED`. `refund.status` is one refund with four values: `PENDING`, `COMPLETED`, `FAILED`, `REJECTED`. Effect on the schema: three check constraints, and `sales_order.payment_status` widened to `VARCHAR(20)`. Corrected in v1.1.
 - **A27.** A business customer's contact person is stored as a name, a phone and an email. The phone and email are nullable, but a business account must carry at least one of them, because a name alone cannot be reached when an administrator needs to confirm a bulk order. Effect on the schema: `customer_profile.contact_person_phone` and `contact_person_email`, both nullable, with `ck_customer_profile_contact_reachable` requiring one of them for `BUSINESS` and `ck_customer_profile_company_fields` requiring both to be empty for `INDIVIDUAL`.
@@ -1589,13 +1874,22 @@ The interface is bilingual, Arabic and English, and the data model serves both w
 - **A29.** Categories are flat; a product belongs to exactly one category. Effect on the schema: `product.category_id` is `NOT NULL`; `category` has no `parent_id`.
 - **A30.** One brand, HAZET. No brand table, no product variants, no sets or kits. Effect on the schema: Follows the scope in the requirements baseline.
 - **A31.** Electronic invoicing is out of scope for v1.0. The system serves customers and administrators only, and no invoice is submitted to an external tax system. Effect on the schema: No change to the invoice tables: they keep their immutability, their void rule and their per-year numbering. Credit notes and any submission payload are out of scope.
-- **A32.** Guest visitors produce no database rows. Effect on the schema: No session, visitor or anonymous-cart table exists.
+- **A32.** Guest visitors produce no database rows. Effect on the schema: No visitor and no anonymous-cart table exists. The `session` table added in v1.2 holds authenticated sign-ins only; a guest produces no row in it.
 - **A33.** A refund is a record against one completed payment. Several partial refunds may follow one another, and the last may complete the remaining balance. Effect on the schema: the `refund` table and `payment.refunded_amount`.
 - **A34.** Only a `COMPLETED` refund counts towards the refunded amount. A `PENDING`, `FAILED` or `REJECTED` refund moves no money. Effect on the schema: `refunded_amount` is incremented only on completion, inside the same transaction.
 - **A35.** A refund does not return stock. Restocking is a separate `ADMIN_ADJUSTMENT` movement. Effect on the schema: no column links `refund` to `inventory` or `stock_movement`.
 - **A36.** Credit notes are out of scope for v1.1. Effect on the schema: no credit-note table; the invoice keeps its issued amounts.
-- **A37.** A refresh token is stored only as a SHA-256 hash. Effect on the schema: `refresh_token.token_hash CHAR(64)` with a format check and a unique index.
-- **A38.** One sign-in produces one token family, and a detected reuse revokes the whole family. Effect on the schema: `refresh_token.family_id` and `ix_refresh_token_family`; no separate session table.
+- **A37.** A refresh token and an account token are stored only as a SHA-256 hash. Effect on the schema: `refresh_token.token_hash` and `account_token.token_hash`, both `CHAR(64)`, each with a format check and a unique index.
+- **A38.** One sign-in produces one session, and a detected reuse revokes that session only. Effect on the schema: the `session` table with its idle and absolute deadlines, `refresh_token.session_id` replacing `family_id`, and `ix_refresh_token_session`. Decided in v1.2, replacing the earlier token-session assumption, because a session with no row of its own could not answer where the account was signed in or end one device without ending them all.
+- **A39.** Forgot password is in scope for every actor: a customer, an administrator and a Super Admin each recover their own account through an emailed reset link. A Super Admin may also trigger a reset for an administrator account, and the administrator never sees or chooses the password. Effect on the schema: `account_token` with the `PASSWORD_RESET` purpose, `requested_by_id` for the assisted case, and the transaction in section 4.10. SMTP becomes a deployment dependency, recorded in the architecture package.
+- **A40.** One `account_token` table serves both `EMAIL_CHANGE` and `PASSWORD_RESET`. A token is single use, purpose bound, short lived and stored only as a hash, and its purpose must match the endpoint that consumes it. Effect on the schema: `account_token` with `purpose`, `ck_account_token_purpose`, `ck_account_token_short_lived`, and single use enforced by a conditional update.
+- **A41.** Account status is three states, `ACTIVE`, `SUSPENDED` and `DEACTIVATED`, held in a column rather than a boolean. Effect on the schema: `account.status` with `ck_account_status`, and `ix_account_role_status` in place of `ix_account_role_active`. A boolean could not distinguish a temporary hold from a closure, and the difference matters because one is reversible by the customer's next sign-in attempt and the other is not.
+- **A42.** An access token is invalidated by a version, not only by its expiry. Effect on the schema: `account.token_version`, raised on every password change, password reset, email change, forced sign-out, suspension and deactivation; the access token carries the version it was issued with.
+- **A43.** Every administrative action is recorded centrally, with the values before and after it, whether it succeeded or failed, and never with a credential. Effect on the schema: `audit_log`, its four indexes, and `ck_audit_log_no_secrets`. Its two `JSONB` columns are the approved exception to the no-`JSONB` convention in section 2.
+- **A44.** Per-administrator permissions are stored as `ALLOW` and `DENY` rows over the Admin role baseline. `DENY` overrides the baseline, `ALLOW` adds to it, and neither bypasses a control or an invariant. The catalogue is defined in code and contains no Super Admin capability. Effect on the schema: `admin_permission` with `uq_admin_permission_account_code` and `ck_admin_permission_not_self_grant`.
+- **A45.** A business application is reviewed, and the decision is stored on the profile: `PENDING_REVIEW`, `APPROVED` or `REJECTED`, with the reviewer, the time and the reason. A rejected customer may correct the application and resubmit, and the status returns to `PENDING_REVIEW` with the earlier decision kept in `audit_log`. A rejected **registration** stays a business profile; a rejected **upgrade** returns the profile to `INDIVIDUAL` with the company fields cleared. Effect on the schema: `customer_profile.approval_status`, `reviewed_by_id`, `reviewed_at`, `rejection_reason`, four check constraints and `ix_customer_profile_approval`.
+- **A46.** There is no backend grace window on a rotated refresh token. A refresh that is ambiguous to the client is treated as a session expiry, and the frontend never reuses a rotated token; it serialises refreshes so one tab refreshes and the others wait. Effect on the schema: no grace column on `refresh_token`, and reuse detection stays strict in section 4.8.
+- **A47.** Guest availability is `quantity_on_hand - quantity_reserved`, and a product reads as in stock only when that figure is above zero. Effect on the schema: `ix_inventory_available` is an expression index on the subtraction, and no stored `available` column exists, so the figure cannot drift from the two it is derived from.
 
 ## 10. Decisions resolved in review
 
@@ -1610,33 +1904,52 @@ Each of these was open in an earlier revision of this document and has been answ
 | R5 | Should the business contact person carry a phone and an email? | Yes, both, as optional fields, with at least one of them required for a business account. | `customer_profile.contact_person_phone` and `contact_person_email`, plus `ck_customer_profile_contact_reachable`. |
 | R6 | Are prices shown with or without VAT, and what is the rate? | Prices stay excluding VAT. The rate is 14 percent and the company has confirmed it. | `store_setting.vat_rate` seeded `0.1400`; the four rate columns are `NUMERIC(5,4)` holding a fraction, so 14 percent is 0.1400 and an amount is `line_subtotal * vat_rate`. |
 
-| R7 | How are sessions authenticated, and where is the refresh token persisted? | Hybrid JWT: a short-lived access token held in JavaScript memory, and a refresh token in a Secure HttpOnly cookie, rotated on every use, single use, with reuse detection. | `refresh_token` with `token_hash`, `family_id`, `expires_at`, `revoked_at`, `revoked_reason` and `replaced_by_id`; no storage for the access token; the rotation transaction is section 4.8. |
+| R7 | How are sessions authenticated, and where is the refresh token persisted? | Hybrid JWT: a short-lived access token held in JavaScript memory, and a refresh token in a Secure HttpOnly cookie, rotated on every use, single use, with reuse detection. | `refresh_token` with `token_hash`, `expires_at`, `revoked_at`, `revoked_reason` and `replaced_by_id`, inside a `session` that holds the device and the two deadlines; no storage for the access token; the rotation transaction is section 4.8 and the sign-in transaction is section 4.9. |
 | R8 | Are partial refunds in scope, and how is a refund represented? | Yes. Full and partial refunds, several against one payment, and a final refund that completes the balance. A refund is its own record with its own status. | `refund` table; `payment.refunded_amount` with two check constraints; `payment.status` gains `PARTIALLY_REFUNDED`; `sales_order.payment_status` gains `PARTIALLY_REFUNDED` and is widened to `VARCHAR(20)`; the refund transaction is section 4.7. |
 | R9 | Which module owns store configuration? | One module, `store_settings`, which owns `store_setting` and exposes it through a service. No other module reads the table directly. | No schema change. The module label on `store_setting` changes from `settings` to `store_settings`. |
+| R10 | Who can recover a forgotten password, and how? | Everyone. A customer, an administrator and a Super Admin each use an emailed reset link, and a Super Admin can also trigger a reset for an administrator. | `account_token` with the `PASSWORD_RESET` purpose and `requested_by_id`; section 4.10; SMTP as a deployment dependency. |
+| R11 | One token table or two? | One `account_token` table, serving `EMAIL_CHANGE` and `PASSWORD_RESET`, with the purpose checked at confirmation. | `account_token.purpose` with `ck_account_token_purpose`; `payload` holds the pending address for an email change. |
+| R12 | How is a signed-in device represented? | As its own session entity. One session is one device, refresh tokens belong to a session and rotate within it, the idle window is one day, the absolute window is seven days from creation, and rotation does not reset the absolute window. A reuse revokes that session only. | `session` with `started_at`, `last_used_at`, `idle_expires_at`, `absolute_expires_at`, `device_label`, `revoked_reason`; `refresh_token.session_id` replaces `family_id`; three new check constraints; section 4.9. |
+| R13 | How does a password change take effect on access tokens already issued? | Through a version the account carries. | `account.token_version`, raised on every credential change, forced sign-out, suspension and deactivation. |
+| R14 | What are the account states? | Three: `ACTIVE`, `SUSPENDED`, `DEACTIVATED`, in a column, not a boolean. | `account.status` with `ck_account_status`; `is_active` removed from `account`; `ix_account_role_status`. |
+| R15 | Is there a central audit trail? | Yes, for all administrative actions, success and failure, with the values before and after and never a credential. | `audit_log`, four indexes, `ck_audit_log_no_secrets`; the `JSONB` exception is recorded in section 2. |
+| R16 | Can two administrators differ in what they may do? | Yes, through `ALLOW` and `DENY` rows over the Admin baseline, from a code-defined catalogue that excludes Super Admin capabilities. | `admin_permission` with `uq_admin_permission_account_code` and `ck_admin_permission_not_self_grant`. |
+| R17 | How is a business account approved? | A review queue with an approve or reject decision, a reviewer, a time and a reason; a rejection may be corrected and resubmitted; a rejected upgrade returns the profile to individual. | `customer_profile.approval_status`, `reviewed_by_id`, `reviewed_at`, `rejection_reason`, four check constraints, `ix_customer_profile_approval`. |
+| R18 | Is there a grace window on a rotated refresh token? | No. Ambiguous failures are treated as session expiry, and the frontend serialises refreshes and never reuses a rotated token. | No grace column; reuse detection stays strict in section 4.8. |
 
 Three earlier answers are recorded in revision 2 of this document rather than here: stock is reserved at order placement and deducted at confirmation, the seller's four details are snapshotted onto each invoice without a tax registration number, and the order lifecycle gained a delivered state and cancellation.
 
 ## 11. Open decisions
 
-No open decisions remain. Every question this design raised has been answered and is recorded in section 10 or in revision 2. New questions that come up during implementation belong in the issue tracker, not in a document that describes a finished design.
+The design questions this document raised are answered and recorded in section 10. Five product questions that v1.2 raised are still open with the project owner, and none of them blocks the tables above: each either needs a policy answer that no schema can invent, or would add a column that is cheap to add later.
+
+| # | Open question | What it would change if answered | Where it is tracked |
+| --- | --- | --- | --- |
+| 1 | Does a business account need exactly one contact person, or may it have several? | One contact person today. Several would need a `customer_contact` table and the three `contact_person_*` columns would move to it. | `docs/use-cases/decision-and-conflict-register.md`, Q-11 |
+| 2 | May a customer close their account while an order is pending or an invoice is unpaid? | A closure rule in the service layer. If closure must be blocked, `account.status` keeps `DEACTIVATED` and the refusal is a service check, not a constraint. | Q-12 |
+| 3 | Must an administrator change their password at first sign-in? | One nullable `account.password_changed_at`, plus a check in the sign-in service. Nothing else moves. | Q-13 |
+| 4 | Is reading the audit trail itself a grantable permission, or never grantable to an ordinary administrator? | Whether `audit.read` appears in the `admin_permission` catalogue. The table is unchanged either way. | Q-14, Q-14b |
+| 5 | Should a reset or a sign-in be checked against an external list of compromised passwords? | An outbound dependency at reset time and possibly a settings row. No column change. | Q-15 |
+
+Two documentation gaps are recorded rather than fixed, because fixing them means inventing policy: the requirements baseline v2 is not in this repository, so section 13 traces to its section 8 rule numbers as they are quoted elsewhere in this package and never to invented identifiers (see `docs/use-cases/decision-and-conflict-register.md`, C-09); and the phrase "sensitive operation" is used in the access rules without a definition, so the permission catalogue names operations explicitly instead of relying on the phrase (C-10).
 
 ## 12. Validation performed on this schema
 
 Automated checks run against the single schema definition that generates every document in this package:
 
-- Table names are unique (23 tables).
-- Every declared relationship maps to a real FK column (37 relationships).
-- Every FK references an existing primary key or unique column (32 FK columns).
+- Table names are unique (27 tables).
+- Every declared relationship maps to a real FK column (45 relationships).
+- Every FK references an existing primary key or unique column (40 FK columns).
 - Every table has exactly one surrogate primary key.
-- Every table carries created_at and updated_at (data model principle 5).
+- Every table carries created_at and updated_at (data model principle 5), except `audit_log`, which is append only and carries `created_at` alone.
 - Every monetary and rate column is NUMERIC (30 columns); no floating-point type anywhere.
 
-Manual review against the 18 validation points of the design brief, plus two added in this revision for the decisions taken since (rows 19 and 20):
+Manual review against the 18 validation points of the design brief, plus two added in revision 4 for the decisions taken then (rows 19 and 20) and five added in revision 5 for v1.2 (rows 21 to 25):
 
 | # | Check | Result |
 | --- | --- | --- |
-| 1 | Every FK references an existing PK or valid unique candidate key | Passed. All 37 foreign keys were checked programmatically against the target column's PK or unique flag. |
-| 2 | Every relationship appears consistently in the schema and the ERD | Passed. The ERD, the schema document and the data dictionary are generated from one definition file, so each of the 37 relationships appears in all three. |
+| 1 | Every FK references an existing PK or valid unique candidate key | Passed. All 45 foreign keys were checked programmatically against the target column's PK or unique flag. |
+| 2 | Every relationship appears consistently in the schema and the ERD | Passed. The ERD, the schema document and the data dictionary are generated from one definition file, so each of the 45 relationships appears in all three. |
 | 3 | No required relationship is missing | Passed. Every table the workflows join is connected; `store_setting` is the only table with no outgoing document reference, which is correct for configuration. |
 | 4 | No unnecessary duplicated data | Passed with four deliberate exceptions, each required by rule 16 and rule 24: product text on document lines, the shipping address on the order, the seller details on the invoice, and the financial breakdown on the invoice. Each is a snapshot of a past state, not a copy of current data. `quantity_reserved` is a second figure on inventory but not a copy: it is a separate fact, and available quantity is derived from both rather than stored. |
 | 5 | Historical order and invoice data remain stable | Passed. No document line or invoice header reads the catalog or the settings, and every financial and identity input (price, VAT rate, shipping fee, address, seller details) is copied onto the document at creation. |
@@ -1647,14 +1960,19 @@ Manual review against the 18 validation points of the design brief, plus two add
 | 10 | Inventory confirmation rules are technically supportable | Passed. Placement locks the inventory rows and raises `quantity_reserved`; confirmation locks the same rows, re-checks both figures, lowers them together and writes the deduction. Available quantity never goes negative because the reservation was taken before it could be sold to anyone else. |
 | 11 | Repeated confirmation cannot deduct stock twice | Passed. Three independent guards: `stock_committed_at` is set once inside the confirmation transaction, the status must be `PENDING_REVIEW`, and the partial unique index on `(sales_order_id, product_id) WHERE movement_type = 'ORDER_CONFIRMATION'` rejects a second deduction. The release, cancellation and reservation kinds each have the same kind of index. |
 | 12 | Order status and payment status stay independent | Passed. Two separate columns with two separate check constraints, and no constraint ties one to the other. A refund changes payment status without moving the order, and a cancellation of an unpaid order changes order status without inventing a payment. |
-| 13 | Guest browsing needs no user record | Passed. No session, visitor or anonymous-cart table exists; the public catalog reads `product`, `product_translation`, `category` and `product_image`. |
+| 13 | Guest browsing needs no user record | Passed. No visitor or anonymous-cart table exists, and the `session` table holds authenticated sign-ins only; the public catalog reads `product`, `product_translation`, `category` and `product_image`. |
 | 14 | Both individual and business customers are supported | Passed. `customer_profile.customer_type` with a check constraint that requires company data for `BUSINESS` and forbids it for `INDIVIDUAL`. |
 | 15 | RFQ operations never deduct inventory | Passed. `quotation` and `quotation_item` have no column, foreign key or trigger path to `inventory` or `stock_movement`. |
 | 16 | The design implements cleanly with the Django ORM | Passed. Surrogate `BigAutoField` keys, single-column foreign keys, named check constraints, `UniqueConstraint` with `condition` for every partial index, `Index` with an `F()` expression for available quantity, and `TextChoices` values that mirror every check constraint. No composite primary key, no table inheritance, no database-specific column type. |
 | 17 | No circular dependency or contradictory FK design | Passed. The foreign key graph is acyclic: configuration and catalog tables first, then cart, then orders, then billing. Every `ON DELETE` rule points from the dependent row to its owner. The order lifecycle has no cycle either: reservation, confirmation, cancellation and delivery are all recorded as new rows in an append-only ledger. |
-| 18 | Every important assumption is documented | Passed. 32 assumptions are listed above, each with the schema consequence and, where relevant, the open decision it resolves provisionally. |
+| 18 | Every important assumption is documented | Passed. 47 assumptions are listed above, each with the schema consequence and, where relevant, the open decision it resolves provisionally. |
 | 19 | Privilege cannot be escalated through the API, and no query is built by string concatenation | Passed by design and by rule: `role`, `is_staff` and `is_superuser` appear in no serializer's writable fields, registration forces `CUSTOMER`, administrator creation is a superuser-only endpoint, and every query goes through the ORM with bind parameters. Section 6 records the rules and the two check constraints that keep the three columns consistent with each other. |
 | 20 | A quotation converts to at most one order, and an expired quotation cannot be converted | Passed. Unique index `uq_sales_order_quotation` on `sales_order.quotation_id`, the `CONVERTED` status with `ck_quotation_converted_complete`, and the service-layer check on `valid_until` inside the conversion transaction. |
+| 21 | A session cannot outlive its absolute window, and rotation cannot extend it | Passed. `ck_session_absolute_window` holds the deadline to seven days from `started_at` and `ck_session_idle_window` holds the idle deadline to one day from `last_used_at`, so a rotation that tried to move the absolute deadline would fail the constraint rather than silently succeed. |
+| 22 | A credential cannot reach the audit trail | Passed. `ck_audit_log_no_secrets` rejects a value map that carries any of seven credential keys, and no service passes a credential field at all. |
+| 23 | One capability cannot be both granted and denied to the same administrator | Passed. `uq_admin_permission_account_code` makes the pair unique, so the resolution order never has to be decided at read time. |
+| 24 | A verification token works once, for one purpose, and not after its deadline | Passed. `uq_account_token_hash`, `ck_account_token_purpose`, `ck_account_token_short_lived`, and consumption by a conditional update inside the transaction that performs the change. |
+| 25 | A business profile cannot be in a review state it cannot be in | Passed. `ck_customer_profile_approval_individual` forbids any state but `NOT_REQUIRED` for an individual profile, and `ck_customer_profile_approval_decided` requires a reviewer and a time once a decision exists. |
 
 ## 13. Requirement traceability
 
@@ -1686,8 +2004,20 @@ Manual review against the 18 validation points of the design brief, plus two add
 | 24. Every order and invoice line stores its sold price | `sales_order_item.unit_price` and `invoice_item.unit_price`, each copied at creation and never re-read from `product`. |
 | 26. Refunds are full or partial, several per payment, never above the paid amount | `refund` with its own status; `payment.refunded_amount` guarded by `ck_payment_refunded_amount_range` and `ck_payment_refund_consistency`; the refund transaction in section 4.7. |
 | 27. Order, payment and refund states are distinct | `sales_order.payment_status` (four values), `payment.status` (five values) and `refund.status` (four values), each with its own check constraint and its own meaning. |
-| 28. Sessions are revocable and refresh tokens are single use | `refresh_token` with `family_id`, `revoked_reason` and `replaced_by_id`; the rotation and reuse rules in section 4.8. |
+| 28. Sessions are revocable and refresh tokens are single use | `session` with `revoked_at`, `revoked_reason` and its two deadlines; `refresh_token` with `revoked_reason`, `replaced_by_id` and `session_id`; the rotation, reuse and revocation rules in sections 4.8 and 4.9. |
 | 25. Fixed-precision decimals everywhere | `NUMERIC` columns at every layer, and a rule that the DRF serializer field is `DecimalField(max_digits=12, decimal_places=2)`. |
+
+Rules 1 to 28 are the numbered rules of section 8 of the requirements baseline v2, quoted here as they appear elsewhere in this package. The baseline document itself is not in this repository, so no rule number outside that quoted set is used anywhere, and the four capabilities added in v1.2 are traced to the approved decisions in section 10 rather than to invented rule numbers:
+
+| Approved decision | Where it lives in the design |
+| --- | --- |
+| R10, password recovery for every actor | `account_token` with `PASSWORD_RESET`, `requested_by_id`, and section 4.10 |
+| R12, a session per device | `session`, `refresh_token.session_id`, sections 4.8 and 4.9 |
+| R13, a version that invalidates issued access tokens | `account.token_version` |
+| R14, three account states | `account.status`, `ck_account_status` |
+| R15, a central audit trail | `audit_log` and its four indexes |
+| R16, per-administrator grants and denials | `admin_permission` |
+| R17, business approval on the profile | `customer_profile.approval_status` and its three companions |
 
 ## 14. Not in this phase
 
@@ -1695,7 +2025,7 @@ Manual review against the 18 validation points of the design brief, plus two add
 - No SQL DDL was executed against any database.
 - No repository commit or push was made.
 
-Refunds are in scope as of v1.1: full and partial, recorded as their own rows.
+Refunds are in scope as of v1.1: full and partial, recorded as their own rows. Sessions, the audit trail, per-administrator permissions and account tokens are in scope as of v1.2.
 
 Out of scope as agreed, and therefore absent from the schema rather than half-built: Egyptian electronic invoicing and any submission payload, credit notes, customer returns and restocking, product variants and sets, multiple currencies, multiple warehouses or stock locations, and customer-specific price lists.
 

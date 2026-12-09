@@ -4,15 +4,15 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | ERD.md |
-| Design version | 1.1 |
-| Revision | 4, version 1.1, revised after the owner's answers of 9 December 2026: hybrid JWT authentication with refresh-token rotation, full and partial refunds as separate records, the four-value order payment status, and the two documentation corrections in A9 and A26. Revision 3 covered quotation conversion, privilege escalation, cart ownership, e-invoicing out of scope, contact person and VAT at 14 percent; revision 2 covered stock reservation, seller details and the order lifecycle |
+| Design version | 1.2 |
+| Revision | 5, version 1.2: the session entity, the audit trail, per-administrator permissions, the account verification token, three account states, the token version, and business approval on the customer profile. Revision 4, version 1.1, revised after the owner's answers of 9 December 2026: hybrid JWT authentication with refresh-token rotation, full and partial refunds as separate records, the four-value order payment status, and the two documentation corrections in A9 and A26. Revision 3 covered quotation conversion, privilege escalation, cart ownership, e-invoicing out of scope, contact person and VAT at 14 percent; revision 2 covered stock reservation, seller details and the order lifecycle |
 | Status | **Pending Review** |
 | Database | PostgreSQL 16, accessed through the Django ORM |
-| Entities | 23 tables |
+| Entities | 27 tables |
 | Source of truth | This file and `database-schema.md` describe the same model; `database-schema.md` is authoritative for exact types, lengths, constraints and indexes |
 | Companion files | `ERD.png` (rendered from the Mermaid block below), `database-schema.md`, `data-dictionary.md` |
 
-> Status note: this package is **Pending Review**. Nothing here is approved until the project owner approves it, and no Django model, migration or SQL DDL has been written. The decisions resolved in review are listed in `database-schema.md` section 10, and no open decisions remain.
+> Status note: this package is **Pending Review**. Nothing here is approved until the project owner approves it, and no Django model, migration or SQL DDL has been written. The decisions resolved in review are listed in `database-schema.md` section 10. Five product questions raised by v1.2 are still open with the project owner and are listed in `database-schema.md` section 11; none of them changes a table in this diagram.
 
 ## 1. How to read this diagram
 
@@ -64,8 +64,16 @@ erDiagram
     PRODUCT ||--o{ QUOTATION_ITEM : "quoted as"
     ACCOUNT |o--o{ QUOTATION : "quotes"
     LANGUAGE ||--o| STORE_SETTING : "default for"
-    ACCOUNT ||--o{ REFRESH_TOKEN : "owns"
+    ACCOUNT ||--o{ SESSION : "signs in"
+    SESSION ||--o{ REFRESH_TOKEN : "owns"
     REFRESH_TOKEN |o--o| REFRESH_TOKEN : "replaced by"
+    ACCOUNT ||--o{ SESSION : "revoked by"
+    ACCOUNT ||--o{ CUSTOMER_PROFILE : "reviews"
+    ACCOUNT ||--o{ AUDIT_LOG : "acts"
+    ACCOUNT ||--o{ ADMIN_PERMISSION : "holds"
+    ACCOUNT ||--o{ ADMIN_PERMISSION : "granted by"
+    ACCOUNT ||--o{ ACCOUNT_TOKEN : "issued for"
+    ACCOUNT ||--o{ ACCOUNT_TOKEN : "requested by"
     PAYMENT ||--o{ REFUND : "refunded by"
     ACCOUNT |o--o{ REFUND : "requests"
     ACCOUNT |o--o{ REFUND : "processes"
@@ -79,7 +87,8 @@ erDiagram
         varchar role
         boolean is_staff
         boolean is_superuser
-        boolean is_active
+        varchar status
+        int token_version
         timestamptz date_joined
         timestamptz last_login
         timestamptz created_at
@@ -95,6 +104,10 @@ erDiagram
         varchar contact_person_name
         varchar contact_person_phone
         varchar contact_person_email
+        varchar approval_status
+        bigint reviewed_by_id FK
+        timestamptz reviewed_at
+        text rejection_reason
         varchar preferred_language_code FK
         timestamptz created_at
         timestamptz updated_at
@@ -356,16 +369,69 @@ erDiagram
     }
     REFRESH_TOKEN {
         bigint id PK
-        bigint account_id FK
+        bigint session_id FK
         char token_hash UK
-        uuid family_id
         timestamptz issued_at
         timestamptz expires_at
         timestamptz revoked_at
         varchar revoked_reason
         bigint replaced_by_id FK,UK
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    SESSION {
+        bigint id PK
+        bigint account_id FK
+        timestamptz started_at
+        timestamptz last_used_at
+        timestamptz idle_expires_at
+        timestamptz absolute_expires_at
+        varchar device_label
         varchar user_agent
         inet ip_address
+        timestamptz revoked_at
+        varchar revoked_reason
+        bigint revoked_by_id FK
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    AUDIT_LOG {
+        bigint id PK
+        bigint actor_account_id FK
+        varchar actor_role
+        varchar action
+        varchar target_type
+        bigint target_id
+        varchar target_label
+        varchar outcome
+        varchar reason
+        jsonb previous_values
+        jsonb new_values
+        inet ip_address
+        varchar user_agent
+        uuid request_id
+        timestamptz created_at
+    }
+    ADMIN_PERMISSION {
+        bigint id PK
+        bigint account_id FK
+        varchar permission_code UK
+        varchar effect
+        bigint granted_by_id FK
+        varchar reason
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    ACCOUNT_TOKEN {
+        bigint id PK
+        bigint account_id FK
+        varchar purpose
+        char token_hash UK
+        varchar payload
+        timestamptz expires_at
+        timestamptz consumed_at
+        bigint requested_by_id FK
+        inet requested_ip
         timestamptz created_at
         timestamptz updated_at
     }
@@ -414,9 +480,13 @@ erDiagram
 | 18 | `payment` | billing | Payment is modelled separately from order status, and the academic project must record simulated payments without storing sensitive credentials. |
 | 19 | `quotation` | quotations | Bulk buying is handled through RFQ, which is a separate workflow from ordering and never touches inventory. |
 | 20 | `quotation_item` | quotations | The requested and the quoted information must both survive, and a quoted price needs a place to live. |
-| 22 | `refresh_token` | accounts | Rotation, single-use refresh tokens and reuse detection cannot be enforced by a stateless token, so each issued refresh token needs a server-side row with its family, its expiry and its revocation state. |
+| 22 | `refresh_token` | accounts | Rotation, single-use refresh tokens and reuse detection cannot be enforced by a stateless token, so each issued refresh token needs a server-side row with its session, its expiry and its revocation state. |
 | 23 | `refund` | billing | A refund is a financial operation with its own lifecycle, status and audit trail. It cannot be a flag on the payment, because a payment may be refunded several times in part. |
 | 21 | `store_setting` | store_settings | Rule 19 forbids a hard-coded VAT rate, and shipping is a fixed fee that the administrator sets in one place. |
+| 24 | `session` | accounts | A signed-in device needs its own row: the session list, the idle deadline, the absolute deadline and a revocation that ends one device rather than all of them. A bare session could not answer any of those. |
+| 25 | `audit_log` | accounts | Every administrative action has to be provable afterwards, with the values before and after it, whether it succeeded or failed, and without a credential in it. |
+| 26 | `admin_permission` | accounts | Two administrators must be able to differ in what they may do, and a denial has to be a stored fact that survives a redeploy and shows up in a review. |
+| 27 | `account_token` | accounts | A password reset and an email change both need proof that the person following the link controls the mailbox: a token that expires, works once and cannot cross purposes. |
 
 ## 3. Relationships
 
@@ -456,11 +526,19 @@ Every relationship below is one foreign key on the child table. The cardinality 
 | 30 | `product` | `quotation_item` | `product_id` | exactly one : zero or more | RESTRICT | A product may appear in many RFQ lines; every RFQ line refers to exactly one product. |
 | 31 | `account` | `quotation` | `responded_by_id` | zero or one : zero or more | SET NULL | An administrator may respond to many RFQs; an unanswered RFQ has no responding administrator. |
 | 32 | `language` | `store_setting` | `default_language_code` | exactly one : zero or one | RESTRICT | The single settings row names the fallback language; a language can be the fallback of that one row. |
-| 33 | `account` | `refresh_token` | `account_id` | exactly one : zero or more | CASCADE | An account may hold several refresh tokens, one per signed-in browser. A token belongs to exactly one account. |
+| 33 | `session` | `refresh_token` | `session_id` | exactly one : zero or more | CASCADE | One session is one signed-in device and holds the whole rotation chain of that device. A token belongs to exactly one session. |
 | 34 | `refresh_token` | `refresh_token` | `replaced_by_id` | zero or one : zero or one | SET NULL | A rotated token points at the token that replaced it. Each token replaces at most one other token, enforced by a partial unique index. |
 | 35 | `payment` | `refund` | `payment_id` | exactly one : zero or more | RESTRICT | A completed payment may be refunded once in full, or several times in part. Every refund belongs to exactly one payment. |
 | 36 | `account` | `refund` | `requested_by_id` | zero or one : zero or more | SET NULL | The account that asked for the refund, customer or administrator. |
 | 37 | `account` | `refund` | `processed_by_id` | zero or one : zero or more | SET NULL | The administrator who processed it. A pending refund has none. |
+| 38 | `account` | `session` | `account_id` | exactly one : zero or more | CASCADE | An account may be signed in on several devices at once; each session belongs to exactly one account. |
+| 39 | `account` | `session` | `revoked_by_id` | zero or one : zero or more | SET NULL | The account that ended the session, when a person ended it: the customer from their session list, or an administrator. A session ended by a deadline or by a detected reuse has none. |
+| 40 | `account` | `customer_profile` | `reviewed_by_id` | zero or one : zero or more | SET NULL | The administrator who approved or rejected the business application. One administrator reviews many applications; a profile that has not been decided has none. |
+| 41 | `account` | `audit_log` | `actor_account_id` | zero or one : zero or more | SET NULL | The account that performed the action. A system action, or a failed sign-in against an address that matches no account, has none. |
+| 42 | `account` | `admin_permission` | `account_id` | exactly one : zero or more | CASCADE | The administrator a grant or denial applies to. Every row belongs to exactly one administrator, and a removed administrator takes their rows with them. |
+| 43 | `account` | `admin_permission` | `granted_by_id` | zero or one : zero or more | SET NULL | The Super Admin who wrote the grant. One Super Admin writes many; the grant survives the departure of the one who wrote it. |
+| 44 | `account` | `account_token` | `account_id` | exactly one : zero or more | CASCADE | The account a reset or email-change link was issued for. |
+| 45 | `account` | `account_token` | `requested_by_id` | zero or one : zero or more | SET NULL | The Super Admin who triggered an assisted reset. A request the account holder made themselves has none. |
 
 ### 3.1 Relationship groups
 
@@ -508,7 +586,7 @@ A category hierarchy (a category containing categories) would be a self-referenc
 - **Payment is a separate table with a simulated status.** `payment` records attempts and outcomes. `refund` is a second table rather than a flag on the payment, because a payment can be refunded several times in part, each with its own status, reason, requester and idempotency key. `sales_order.payment_status` is the order-level rollup the billing screens read, kept in step by the same service call that records the payment or the refund. Payment status never drives order status, and the reverse is also true: cancelling a paid order changes both, but each through its own rule.
 - **Seller details are snapshotted onto the invoice.** The seller's legal name, address, phone and email are settings in `store_setting` and are copied onto each invoice at issue. An invoice printed last month must still show the address the company had then, so the printed document never reads current settings.
 - **Refunds are separate financial records, never edits.** A refund reduces neither the invoice total nor the order total. It writes its own row, and `payment.refunded_amount` is incremented by exactly the completed amount, guarded by a check constraint that keeps it between zero and the paid amount. The invoice keeps the amount it was issued with, which is why a refunded order still shows its original invoice and a refund record beside it.
-- **Authentication state is stored, the access token is not.** `refresh_token` holds a SHA-256 hash of each refresh token, its family, its expiry and its revocation, which is what makes rotation, single use and reuse detection enforceable. The access token is a short-lived JWT that is never written to the database.
+- **Authentication state is stored, the access token is not.** `refresh_token` holds a SHA-256 hash of each refresh token, its session, its expiry and its revocation, which is what makes rotation, single use and reuse detection enforceable. The access token is a short-lived JWT that is never written to the database.
 - **Invoices are one per order and never edited.** A unique `sales_order_id` prevents a second invoice for the same order. The invoice copies the amounts it prints, so it stays readable on its own. Voiding sets `status = 'VOID'` and leaves every amount untouched, and cancelling a confirmed order voids its invoice in the same transaction rather than deleting it.
 - **A quotation converts into an order, once.** The customer converts an accepted quotation and the conversion creates the order, using the quoted unit prices instead of the catalog prices and keeping the snapshots the quotation already holds. `sales_order.quotation_id` is unique, so one quotation produces one order and a second attempt fails at the database. The order then follows the normal path: it reserves stock and waits for an administrator.
 - **Privilege is enforced in the application layer, not by a column.** `role`, `is_staff` and `is_superuser` are data. The check constraints keep them consistent with each other, and the API decides on every request what an administrator may do. No serializer accepts a privilege field, registration forces `CUSTOMER`, and only a superuser-only endpoint creates administrators. Section 6 writes the rules out.
@@ -533,7 +611,7 @@ These are minimal assumptions made where the requirements are silent. Each one i
 | A8 | Rejecting an order from `PENDING_REVIEW` releases its reservation, because a rejected order will never be confirmed. | `rejected_at`, the release movement, and the same release partial unique index used by cancellation and expiry. |
 | A9 | A quoted RFQ converts into an order at the quoted prices when the customer converts it, once. Conversion is the acceptance, and the order it creates still waits for administrator confirmation. | `sales_order.quotation_id`, nullable and unique; `quotation.status` value `CONVERTED` with `converted_at`; the conversion transaction is in `database-schema.md` section 4.6. Corrected in v1.1: the earlier text contradicted R1 and relationship 14. |
 | A10 | Super Admin is Django's `is_superuser` flag on an `ADMIN` account. | `account.is_superuser` plus the two check constraints. |
-| A11 | The cart belongs to the customer, not to a session. It survives logout, and a second sign-in on another device reads the same cart. Guest carts are not stored at all. | `cart.customer_id` is unique and there is no session table. |
+| A11 | The cart belongs to the customer, not to a session. It survives logout, and a second sign-in on another device reads the same cart. Guest carts are not stored at all. | `cart.customer_id` is unique, and `cart` carries no session reference. The `session` table added in v1.2 records authentication state only and nothing about carts. |
 | A12 | Invoices are numbered sequentially per year from a PostgreSQL sequence and are immutable after issue. Corrections happen by voiding and issuing a new document; credit notes are out of scope for v1.0. | `invoice.invoice_number` unique, `invoice.status` with `ISSUED` and `VOID`. |
 | A13 | The VAT rate is 14 percent, confirmed by the company. It is stored as a fraction in configuration, `0.1400`, never as a constant in code, and the first migration seeds it. | `store_setting.vat_rate` is `NUMERIC(5,4)` with a `0.1400` default and a check that keeps it between 0 and 1; every document snapshots the rate it used. |
 | A14 | VAT is stored as a fraction rather than a percentage, because the confirmed value is 0.14. An amount is `line_subtotal * vat_rate`, with no division by 100 anywhere. | The four rate columns (`store_setting`, `sales_order`, `invoice`, `quotation`) are `NUMERIC(5,4)` with checks between 0 and 1. |
@@ -546,7 +624,7 @@ These are minimal assumptions made where the requirements are silent. Each one i
 | A21 | Document numbers follow `TH-ORD-YYYY-NNNNNN`, `TH-INV-YYYY-NNNNNN` and `TH-RFQ-YYYY-NNNNNN`, generated inside the writing transaction. | `VARCHAR(20)` unique columns on `sales_order`, `invoice` and `quotation`. |
 | A22 | Order lines snapshot the product name in both languages. If a product has no Arabic translation, the English name is copied into `name_ar_snapshot` at insert time. | `name_en_snapshot` and `name_ar_snapshot` are both `NOT NULL` on `sales_order_item`, `invoice_item` and `quotation_item`. |
 | A23 | A product has at most one primary image; any number of secondary images, ordered by `display_order`. | Partial unique index `UNIQUE (product_id) WHERE is_primary` on `product_image`. |
-| A24 | Accounts and products are deactivated, never deleted, once they own history. | `is_active` on `account`, `product` and `category`; `ON DELETE RESTRICT` from every document line. |
+| A24 | Accounts and products are deactivated, never deleted, once they own history. | `account.status` with three values as of v1.2, `is_active` on `product` and `category`; `ON DELETE RESTRICT` from every document line. |
 | A25 | Order status has five states: `PENDING_REVIEW`, `CONFIRMED`, `DELIVERED`, `CANCELLED`, `REJECTED`. Transitions run in one direction and are enforced in the service layer. | `ck_sales_order_status` lists the five values; `delivered_at`, `cancelled_at`, `cancelled_by_id`, `cancellation_reason` and `rejected_at` record each terminal step. |
 | A26 | Two different columns, described separately. `sales_order.payment_status` is the order-level rollup with four values: `UNPAID`, `PAID`, `PARTIALLY_REFUNDED`, `REFUNDED`. `payment.status` is one payment attempt with five values: `PENDING`, `COMPLETED`, `FAILED`, `PARTIALLY_REFUNDED`, `REFUNDED`. `refund.status` is one refund operation with four values: `PENDING`, `COMPLETED`, `FAILED`, `REJECTED`. | `ck_sales_order_payment_status`, `ck_payment_status`, `ck_refund_status`; `sales_order.payment_status` widened to `VARCHAR(20)` to hold `PARTIALLY_REFUNDED`. Corrected in v1.1: the earlier text mixed the two columns. |
 | A27 | A business customer's contact person is stored as a name, a phone and an email. The phone and email are nullable, but a business account must carry at least one of them, because a name alone cannot be reached when an administrator needs to confirm a bulk order. | `customer_profile.contact_person_phone` and `contact_person_email`, both nullable, with `ck_customer_profile_contact_reachable` requiring one of them for `BUSINESS` and `ck_customer_profile_company_fields` requiring both to be empty for `INDIVIDUAL`. |
@@ -554,13 +632,22 @@ These are minimal assumptions made where the requirements are silent. Each one i
 | A29 | Categories are flat; a product belongs to exactly one category. | `product.category_id` is `NOT NULL`; `category` has no `parent_id`. |
 | A30 | One brand, HAZET. No brand table, no product variants, no sets or kits. | Follows the scope in the requirements baseline. |
 | A31 | Electronic invoicing is out of scope for v1.0. The system serves customers and administrators only, and no invoice is submitted to an external tax system. | No change to the invoice tables: they keep their immutability, their void rule and their per-year numbering. Credit notes and any submission payload are out of scope. |
-| A32 | Guest visitors produce no database rows. | No session, visitor or anonymous-cart table exists. |
+| A32 | Guest visitors produce no database rows. | No visitor and no anonymous-cart table exists. The `session` table added in v1.2 holds authenticated sign-ins only; a guest produces no row in it. |
 | A33 | A refund is a record against one completed payment. Several partial refunds may follow one another, and the last of them may complete the remaining balance. | `refund` with its own status and `payment.refunded_amount`, guarded by `ck_payment_refunded_amount_range`. |
 | A34 | Only a `COMPLETED` refund counts towards the refunded amount. A `PENDING`, `FAILED` or `REJECTED` refund moves no money. | `payment.refunded_amount` is incremented only on completion, inside the same transaction. |
 | A35 | A refund does not return stock. Physical returns and restocking are separate operations that an administrator records as a stock adjustment, never as a side effect of a refund. | No column links `refund` to `inventory` or `stock_movement`. |
 | A36 | Credit notes are out of scope for v1.1. A refund is recorded beside the invoice, and the invoice keeps its issued amounts. | No credit-note table; `invoice` is unchanged apart from its link to the payments it bills. |
-| A37 | A refresh token is stored only as a SHA-256 hash. The raw token exists only in the cookie and in the response that issued it. | `refresh_token.token_hash CHAR(64)` with a format check and a unique index. |
-| A38 | One sign-in produces one token family. Rotation keeps the family, and a detected reuse revokes the whole family. | `refresh_token.family_id` plus the family index; no separate session table. |
+| A37 | A refresh token and an account token are stored only as a SHA-256 hash. The raw refresh token exists only in the cookie and in the response that issued it; the raw account token exists only in the email. | `refresh_token.token_hash` and `account_token.token_hash`, both `CHAR(64)`, each with a format check and a unique index. |
+| A38 | One sign-in produces one session. Rotation keeps the session, a detected reuse revokes that session only, and the account's other devices keep working. | The `session` entity with its idle and absolute deadlines; `refresh_token.session_id` replacing `family_id`. Decided in v1.2. |
+| A39 | Forgot password is in scope for every actor: a customer, an administrator and a Super Admin each recover their own account through an emailed reset link, and a Super Admin may also trigger a reset for an administrator. | `account_token` with the `PASSWORD_RESET` purpose and `requested_by_id`; SMTP becomes a deployment dependency. |
+| A40 | One `account_token` entity serves both `EMAIL_CHANGE` and `PASSWORD_RESET`, single use, purpose bound, short lived and stored only as a hash. | `account_token` with `purpose`, `payload` for the pending address, and the four check constraints. |
+| A41 | Account status is three states, `ACTIVE`, `SUSPENDED` and `DEACTIVATED`, in a column rather than a boolean. | `account.status` with `ck_account_status`; `is_active` removed from `account`. |
+| A42 | An access token is invalidated by a version, not only by its expiry. | `account.token_version`, raised on every credential change, forced sign-out, suspension and deactivation. |
+| A43 | Every administrative action is recorded centrally, with the values before and after, success or failure, and never a credential. | `audit_log` with its four indexes and `ck_audit_log_no_secrets`; its two `JSONB` columns are the approved exception to the no-`JSONB` convention. |
+| A44 | Per-administrator permissions are `ALLOW` and `DENY` rows over the Admin role baseline. `DENY` overrides the baseline, `ALLOW` adds to it, and neither bypasses a control or an invariant. | `admin_permission` with `uq_admin_permission_account_code` and `ck_admin_permission_not_self_grant`. |
+| A45 | A business application is reviewed and the decision is stored on the profile, with a reviewer, a time and a reason. A rejection may be corrected and resubmitted; a rejected upgrade returns the profile to individual. | `customer_profile.approval_status`, `reviewed_by_id`, `reviewed_at`, `rejection_reason`, four check constraints. |
+| A46 | There is no backend grace window on a rotated refresh token. An ambiguous refresh is treated as a session expiry, and the frontend serialises refreshes and never reuses a rotated token. | No grace column on `refresh_token`; reuse detection stays strict. |
+| A47 | Guest availability is `quantity_on_hand - quantity_reserved`, and a product reads as in stock only above zero. | `ix_inventory_available`, an expression index on the subtraction; no stored available column. |
 
 ## 6. Regenerating the PNG
 
@@ -568,8 +655,10 @@ These are minimal assumptions made where the requirements are silent. Each one i
 
 ```bash
 # extract the mermaid block from ERD.md into ERD.mmd, then:
-npx @mermaid-js/mermaid-cli -i ERD.mmd -o ERD.png -b white -s 2 -w 4000
+npx --yes @mermaid-js/mermaid-cli@12.2.0 -i ERD.mmd -o ERD.png -b white -s 2
 ```
+
+The width flag used in earlier revisions (`-w`) no longer exists in 12.x and makes the command fail; the scale flag alone is enough.
 
 Any change to the diagram must be made in the Mermaid block first, then the PNG regenerated, so the two cannot drift apart.
 

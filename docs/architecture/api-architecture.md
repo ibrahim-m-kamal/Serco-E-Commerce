@@ -49,8 +49,8 @@ Authentication mechanics are described in `authentication-authorization.md`. Thi
 | --- | --- | --- |
 | Guest | No credentials | Public catalog reads and the language list. No prices, no stock, no server-side cart, no orders. A browser-side cart needs no endpoint. |
 | Customer | A valid access token whose account has `role = CUSTOMER` | Own profile, own addresses, own cart, own orders, own quotations, own invoices, and the refunds recorded on those orders. |
-| Admin | A valid access token whose account has `role = ADMIN` and `is_staff` | Everything a customer may reach, plus the administrative operations on catalog, inventory, orders, quotations, billing, refunds, customers and settings. |
-| Super Admin | Admin with `is_superuser = true` | Everything an Admin may reach, plus creating administrator accounts. |
+| Admin | A valid access token whose account has `role = ADMIN` and `is_staff` | Everything a customer may reach, plus the administrative operations the Admin baseline and that administrator's `admin_permission` rows allow, on catalog, inventory, orders, quotations, billing, refunds, customers, settings and the audit trail. |
+| Super Admin | Admin with `is_superuser = true` | Everything an Admin may reach, plus creating and suspending administrator accounts, writing their permissions, triggering a password reset for an administrator, and every capability the catalogue contains. |
 
 **Two credential conventions, and they do not mix.**
 
@@ -60,7 +60,7 @@ Authentication mechanics are described in `authentication-authorization.md`. Thi
 | `auth/refresh/` and `auth/logout/` | Refresh cookie | The cookie is sent by the browser; the client adds `X-Requested-With: XMLHttpRequest` | Required: the request must carry an allowed `Origin` (or `Referer`) and the custom header, and the cookie is `SameSite=Lax` |
 | `auth/login/` and `auth/register/` | None yet | JSON body | Required: the same origin and custom-header checks, because otherwise another site can sign a victim into an account it controls |
 
-A `401` from an endpoint carrying a Bearer token means the access token is missing or expired; the client refreshes once and replays the request. A `401` from `auth/refresh/` means the family is gone, and the client signs the user in again. The error codes are `NOT_AUTHENTICATED`, `TOKEN_EXPIRED` and `REFRESH_INVALID`, so the client never has to guess which case it is in.
+A `401` from an endpoint carrying a Bearer token means the access token is missing or expired; the client refreshes once and replays the request. A `401` from `auth/refresh/` means the session is gone, and the client signs the user in again. The error codes are `NOT_AUTHENTICATED`, `TOKEN_EXPIRED` and `REFRESH_INVALID`, so the client never has to guess which case it is in.
 
 Three rules apply to every endpoint and are not repeated in the endpoint map:
 
@@ -168,10 +168,18 @@ The mechanism is approved hybrid JWT, described in `authentication-authorization
 | --- | --- | --- | --- | --- | --- |
 | POST | `auth/register/` | Create a customer account | Guest | No | Body: email, password, first and last name, phone, customer_type, company fields for `BUSINESS`, preferred language. Creates account, profile and cart in one transaction, then signs the customer in. 201 with the access token in the body and the refresh cookie set. Origin and header checks apply. |
 | POST | `auth/login/` | Sign in | Guest | No | Body: email, password. 200 with the access token and the account summary; the refresh token is set as a `Secure` `HttpOnly` cookie with `Path=/api/v1/auth/` and never appears in the body. 401 on bad credentials, without saying which field was wrong. Origin and header checks apply. |
-| POST | `auth/refresh/` | Rotate the refresh token and issue a new access token | Any with a refresh cookie | Cookie | No body. 200 with a new access token and a new refresh cookie. 401 with `REFRESH_INVALID` if the token is unknown, expired, revoked or replayed; a replay also revokes the whole family. Origin and header checks apply, and the endpoint is `POST` only. |
-| POST | `auth/logout/` | Sign out of this device | Any with a refresh cookie | Cookie | No body. 204. The presented token and its whole family are revoked, and the cookie is cleared. Origin and header checks apply. |
+| POST | `auth/refresh/` | Rotate the refresh token and issue a new access token | Any with a refresh cookie | Cookie | No body. 200 with a new access token and a new refresh cookie, and `idle_expires_at` moves one day forward. 401 with `REFRESH_INVALID` if the token is unknown, expired, revoked or replayed, or if the session's idle or absolute deadline has passed, or if the account is not `ACTIVE`. A replay revokes that session only. Origin and header checks apply, and the endpoint is `POST` only. |
+| POST | `auth/logout/` | Sign out of this device | Any with a refresh cookie | Cookie | No body. 204. The session and its tokens are revoked with `LOGOUT`, and the cookie is cleared. Other devices stay signed in. Origin and header checks apply. |
+| POST | `auth/logout-all/` | Sign out of every device | Any signed-in | Bearer | No body. 204. Every live session of the account is revoked with `LOGOUT_ALL`, and `token_version` is raised so every access token stops working. |
+| GET | `auth/sessions/` | The devices signed in to this account | Any signed-in | Bearer | 200 list: id, device label, start time, last use, address, and whether it is the current session. The current session is marked so the interface can say "this device". |
+| DELETE | `auth/sessions/{id}/` | End one device | Owner of the session | Bearer | 204. Revokes that session with `SESSION_REVOKED`. 404 for a session belonging to another account. |
+| POST | `auth/password/reset/` | Request a reset link | Anyone | No | Body: email. 202 always, whether or not the address matches an account, so the endpoint cannot be used to enumerate customers. Writes one `account_token` with the `PASSWORD_RESET` purpose, valid for an hour, and emails it. Rate limited per address and per IP. |
+| POST | `auth/password/reset/confirm/` | Set a new password from a reset link | Anyone with a token | No | Body: token, new password. 204. The token is consumed conditionally inside the transaction, the password is set, every session is revoked with `PASSWORD_RESET` and `token_version` is raised. 400 with `TOKEN_INVALID` for an unknown, consumed, expired or wrong-purpose token. |
+| POST | `auth/email/change/` | Request a change of the login address | Any signed-in | Bearer | Body: new email, current password. 202. Writes one `account_token` with the `EMAIL_CHANGE` purpose, the new address in `payload`, valid for a day, and emails the link to the new address. The address is not changed yet. |
+| POST | `auth/email/change/confirm/` | Confirm the new login address | Anyone with a token | No | Body: token only. 204. The address is taken from the token row, never from the body, then every session is revoked with `EMAIL_CHANGED` and `token_version` is raised. 400 with `TOKEN_INVALID` for an unknown, consumed, expired or wrong-purpose token. |
 | GET | `auth/me/` | Current identity, role and language | Any signed-in | Bearer | 200 with id, email, name, role, is_superuser, customer_type, preferred language. The frontend calls it after a refresh on page load, because the access token lives in memory and does not survive a reload. |
-| POST | `auth/password/change/` | Change own password | Any signed-in | Bearer | Body: current password, new password. 204. Every refresh family of the account is revoked and the token version is raised, so every existing access token stops working. |
+| POST | `auth/password/change/` | Change own password | Any signed-in | Bearer | Body: current password, new password. 204. Every session of the account is revoked and the token version is raised, so every existing access token stops working. The device that made the change signs in again. |
+| POST | `auth/admin/{id}/password-reset/` | Trigger a reset for an administrator | Super Admin | Bearer | No body. 202. Writes an `account_token` with `requested_by_id` set to the caller and emails the link to the address on the account. The administrator never sees or chooses the password, and the action is audited as `PASSWORD_RESET_BY_ADMIN`. |
 
 ### 9.2 Profile and addresses
 
@@ -180,6 +188,8 @@ The mechanism is approved hybrid JWT, described in `authentication-authorization
 | GET, PATCH | `me/` | Read or update own profile | Customer | Yes | PATCH accepts names, phone, company fields and preferred language. It accepts no role, staff or superuser field. |
 | GET, POST | `me/addresses/` | List or add addresses | Customer | Yes | 200 list, 201 created. The first address becomes the default. |
 | GET, PATCH, DELETE | `me/addresses/{id}/` | Read, edit or delete one address | Customer owner | Yes | 404 for another customer's address. Deleting a default promotes another address or leaves none. |
+| POST | `me/business-application/` | Submit or resubmit a business application | Customer | Yes | Body: company name, tax registration number, commercial register number, contact person name and at least one of phone or email. Sets `customer_type = BUSINESS` and `approval_status = PENDING_REVIEW`, or returns a `REJECTED` application to `PENDING_REVIEW` and clears the reviewer fields. 409 if the profile is already `APPROVED`. |
+| GET | `me/business-application/` | Read own approval state | Customer | Yes | 200 with `approval_status`, `reviewed_at` and, when rejected, `rejection_reason`. It does not return the reviewer's identity. |
 
 ### 9.3 Catalog
 
@@ -260,12 +270,17 @@ The mechanism is approved hybrid JWT, described in `authentication-authorization
 | GET | `admin/dashboard/summary/` | Counts for the dashboard | Admin | Yes | Pending orders, pending RFQs, low-stock products, unpaid confirmed orders, revenue totals for the current month. Computed by query, never stored. |
 | GET | `customers/` | Customer list and search | Admin | Yes | Account and profile summary, customer type, active flag, order count. |
 | GET | `customers/{id}/` | Customer detail | Admin | Yes | Profile, company fields, addresses count, recent orders and RFQs. |
-| PATCH | `customers/{id}/` | Activate or deactivate a customer | Admin | Yes | Body: is_active. Deactivation is the only removal path; there is no delete. |
+| PATCH | `customers/{id}/` | Change a customer's account state | Admin | Yes | Body: `status`, one of `ACTIVE`, `SUSPENDED` or `DEACTIVATED`, with a reason. Every live session of the account is revoked and `token_version` is raised, and the change is audited with the previous and new state. There is no delete. |
+| GET | `admin/business-applications/` | The business review queue | Admin | Yes | Pending applications, oldest submission first, with the company fields and the customer. Filterable by approval state. |
+| POST | `admin/business-applications/{id}/approve/` | Approve a business application | Admin | Yes | 200. Sets `APPROVED` with `reviewed_by_id` and `reviewed_at`. Audited with the previous and new state. |
+| POST | `admin/business-applications/{id}/reject/` | Reject a business application | Admin | Yes | Body: reason, required. Sets `REJECTED` with the reviewer, the time and the reason. A rejected registration keeps the business profile; a rejected upgrade returns the profile to `INDIVIDUAL` and clears the company fields. |
+| GET, PUT | `admin/accounts/{id}/permissions/` | Read or replace an administrator's permissions | Super Admin | Yes | GET returns the baseline, the `ALLOW` rows and the `DENY` rows with the effective set resolved. PUT replaces the rows for the named capabilities; every change is audited, and a code outside the catalogue or a grant naming its own holder is refused with 400. |
+| GET | `admin/audit-log/` | Read the audit trail | Admin | Yes | Cursor paged. Filters: actor, action, target type, target id, outcome, date range. Read-only: there is no endpoint that writes, updates or deletes a row. |
 | GET, POST | `admin/accounts/` | List or create administrator accounts | Super Admin | Yes | Creating an account writes `role = ADMIN` and `is_staff = true`. This is the only endpoint in the system that may do so. |
 | GET, PATCH | `admin/settings/` | Read or update store settings | Admin | Yes | VAT rate, shipping fee, currency, default language, reservation window, seller details. Changes affect new documents only. |
 | GET | `health/` | Liveness check | Anyone | No | 200 with a minimal body. Used by the deployment, not by the frontend. |
 
-**Count.** 47 endpoints across nine modules. Every one of them maps to a module in `backend-modules.md` and to tables in `ERD-architecture-mapping.md`. Nothing in the map invents a feature that the requirements baseline does not contain.
+**Count.** 62 endpoints across nine modules. Every one of them maps to a module in `backend-modules.md` and to tables in `ERD-architecture-mapping.md`. Nothing in the map invents a feature that the requirements baseline does not contain.
 
 ## 10. Idempotency and duplicate requests
 
@@ -276,7 +291,7 @@ The mechanism is approved hybrid JWT, described in `authentication-authorization
 | Cancel, reject, deliver | A repeated request repeats the side effect | Each transition is guarded by the current status and by the ledger's partial unique indexes. A second attempt is a 409, not a second stock change. |
 | Record a payment | A retry records two payments | Allowed by design: a payment attempt is a row, and an order may have several. The order's `payment_status` becomes `PAID` only when a completed payment covers the total. |
 | Convert a quotation | Two conversions create two orders | The unique index on `sales_order.quotation_id` rejects the second at the database. |
-| Refresh a token | Two clients refresh with the same token, or a request is retried | The rotation transaction marks the presented row `ROTATED`, and the second attempt is treated as a reuse, which ends the family. The client keeps one refresh in flight and queues the rest. |
+| Refresh a token | Two clients refresh with the same token, or a request is retried | The rotation transaction marks the presented row `ROTATED`, and the second attempt is treated as a reuse, which ends the session. The client keeps one refresh in flight and queues the rest. |
 | Request a refund | A retry, or a double click in the dashboard, creates two refunds | The client sends an idempotency key, `uq_refund_idempotency` rejects a duplicate key for the same payment, and the remaining balance is read under a row lock on the payment. |
 
 ## 11. Throttling and abuse limits

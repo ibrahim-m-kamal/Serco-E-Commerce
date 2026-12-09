@@ -4,15 +4,30 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `architecture-overview.md` |
-| Package | System Architecture Design Package v1.1 |
-| Version | 1.1 |
+| Package | System Architecture Design Package v1.2 |
+| Version | 1.2 |
 | Status | **Pending Review** |
 | Date | 9 December 2026 |
 | Audience | Project team, academic supervisor, project owner |
-| Depends on | `docs/database/ERD.md`, `docs/database/database-schema.md`, `docs/database/data-dictionary.md` (revision 4, 23 tables, 37 foreign keys), Requirements Baseline v2 |
+| Depends on | `docs/database/ERD.md`, `docs/database/database-schema.md`, `docs/database/data-dictionary.md` (revision 5, 27 tables, 45 foreign keys), Requirements Baseline v2 |
 | Scope | Architecture design and documentation only. No application code, no database changes. |
 
 > Status note: this package is **Pending Review**. It records what has been approved, what this phase recommends, and what is still open. Nothing in it is final, and no implementation should start until the project owner reviews it.
+
+## Changes in version 1.2
+
+Version 1.2 records the project owner's second round of answers, given on 9 December 2026 in response to the ten questions this phase raised, and carries them through the architecture package and the database package. It supersedes version 1.1 wherever the two differ, and it changes no business rule that version 1.1 had already settled.
+
+| # | Change | Where it lands |
+| --- | --- | --- |
+| 1 | A session entity, one row per signed-in device, with a one-day idle deadline and a seven-day absolute deadline that rotation never extends. Refresh tokens belong to a session, and a detected reuse revokes that session only. | AD-30, `authentication-authorization.md` sections 2, 3.2 to 3.4, `key-workflows.md` workflow 6, `database-schema.md` section 3.24, `data-dictionary.md` section 24 |
+| 2 | Three account states, `ACTIVE`, `SUSPENDED` and `DEACTIVATED`, in a column rather than a boolean, and `account.token_version` to invalidate access tokens already issued. | AD-31, `database-schema.md` section 3.1, `data-dictionary.md` section 1 |
+| 3 | Password reset by email is in scope for every actor, including an assisted reset a Super Admin triggers for an administrator. One `account_token` table serves both reset and email change. | AD-34, `authentication-authorization.md` sections 3.4, 8.1 and 14, `key-workflows.md` sections 8.6 and 8.7, `api-architecture.md` section 9.1, `database-schema.md` sections 3.27 and 4.10 |
+| 4 | A central append-only audit trail for every administrative action, success or failure, with the values before and after and never a credential. Its two `JSONB` columns are an approved exception to the no-`JSONB` convention. | AD-32, `database-schema.md` sections 2 and 3.25, `authentication-authorization.md` section 8.7, `data-dictionary.md` section 25 |
+| 5 | Per-administrator `ALLOW` and `DENY` rows over the Admin role baseline, from a code-defined catalogue that excludes Super Admin capabilities. | AD-33, `authentication-authorization.md` sections 10.2a and 11, `backend-modules.md` section 4.1, `database-schema.md` section 3.26 |
+| 6 | Business approval lives on the customer profile: a review queue, an approve or reject decision with a reviewer, a time and a reason, resubmission after a rejection, and a rejected upgrade that returns the profile to individual. | AD-35, `database-schema.md` section 3.2, `api-architecture.md` sections 9.2 and 9.9, `data-dictionary.md` section 2 |
+| 7 | There is no backend grace window on a rotated refresh token. Ambiguous failures are treated as a session expiry, and the client serialises refreshes across tabs and never reuses a rotated token. | AD-25, `authentication-authorization.md` section 4, `key-workflows.md` section 8.3 |
+| 8 | The `ERD.png` regeneration command documented in `ERD.md` did not work with the mermaid-cli version in use; it is corrected to the command that runs. | Finding F4 in section 13 below, `docs/database/ERD.md` section 6 |
 
 ## Changes in version 1.1
 
@@ -20,7 +35,7 @@ Version 1.1 records the project owner's decisions of 9 December 2026 and carries
 
 | # | Change | Where it lands |
 | --- | --- | --- |
-| 1 | Authentication is approved as hybrid JWT: a short-lived access token in JavaScript memory, a refresh token in a `Secure` `HttpOnly` cookie, rotated on every use, single use, with reuse detection and family revocation. Session authentication becomes the documented alternative. | `authentication-authorization.md` (rewritten), AD-07 and AD-25, `api-architecture.md` auth endpoints, `database-schema.md` section 4.8 |
+| 1 | Authentication is approved as hybrid JWT: a short-lived access token in JavaScript memory, a refresh token in a `Secure` `HttpOnly` cookie, rotated on every use, single use, with reuse detection and session revocation, later amended to session revocation. Session authentication becomes the documented alternative. | `authentication-authorization.md` (rewritten), AD-07 and AD-25, `api-architecture.md` auth endpoints, `database-schema.md` section 4.8 |
 | 2 | Refunds are in scope: full and partial, several against one payment, the last one completing the balance, and the cumulative total never above the paid amount. A refund is its own record. | `key-workflows.md` refund flow, AD-26 and AD-27, `database-schema.md` section 4.7 and table `refund`, `data-dictionary.md` section 23 |
 | 3 | `sales_order.payment_status` gains `PARTIALLY_REFUNDED` (four values), `payment.status` gains `PARTIALLY_REFUNDED` (five values), and `refund.status` is a separate four-value column. The three are never conflated. | `database-schema.md`, `data-dictionary.md` section 24, AD-12 |
 | 4 | Nine modules are confirmed, with `store_settings` as the ninth name (not `configuration`), and `accounts` depends on `localization` and not on `products`. | `backend-modules.md`, AD-06, `system-diagrams.md`, `ERD-architecture-mapping.md` |
@@ -126,6 +141,12 @@ These decisions come from the requirements baseline and the approved database de
 | A16 | Bilingual text lives in translation rows, one per object per language, with a defined fallback | Requirements baseline rule 22 |
 | A17 | Money is `NUMERIC` at every layer, never floating point | Requirements baseline rule 25 |
 | A18 | One currency (EGP) in v1.0; currency columns exist so a second currency is a data change | Database assumption A18 |
+| A19 | A sign-in opens a session for one device, with a one-day idle deadline and a seven-day absolute deadline; a reuse revokes that session only | Database-schema section 10 (R12), AD-30 |
+| A20 | Account state is three values in a column, and `account.token_version` invalidates access tokens already issued | Database-schema section 10 (R13, R14), AD-31 |
+| A21 | Password recovery by email is in scope for every actor, and one `account_token` table serves reset and email change | Database-schema section 10 (R10, R11), AD-34 |
+| A22 | Every administrative action is recorded in one append-only audit trail, with the values before and after and never a credential | Database-schema section 10 (R15), AD-32 |
+| A23 | Per-administrator grants and denials sit over the role baseline, and no grant can bypass a control or an invariant | Database-schema section 10 (R16), AD-33 |
+| A24 | A business application is reviewed, decided with a reason, and may be corrected and resubmitted | Database-schema section 10 (R17), AD-35 |
 
 ## 7. High-level architecture
 
@@ -218,7 +239,7 @@ The approved database design records 38 assumptions. The architecture depends on
 | S15 | One currency, EGP, with currency columns present for the future. | A18 |
 | S16 | A refund is a record against one completed payment, not a flag. Several partial refunds may follow one another, and only a completed refund moves money. | A33, A34 |
 | S17 | A refund does not restock. Restocking is a separate `ADMIN_ADJUSTMENT` stock movement. | A35 |
-| S18 | A refresh token is stored only as a hash, one family per sign-in, and a detected reuse revokes the whole family. | A37, A38 |
+| S18 | A refresh token is stored only as a hash, one session per sign-in, and a detected reuse revokes the whole session. | A37, A38 |
 
 One architecture consequence follows from S1 and S11 and is worth stating plainly: a guest can browse and see no prices, and a guest cannot hold a server-side cart. A guest may build a cart in the browser, and it is merged into the customer cart at sign in; the owner confirmed that on 9 December 2026, so it is a workflow rather than an open decision, written out in `key-workflows.md`.
 
@@ -228,7 +249,7 @@ These are the questions this package could not close on its own. Each one carrie
 
 | ID | Question | Recommendation | Status |
 | --- | --- | --- | --- |
-| O1 | Session authentication or JWT for the React clients? | **Decided by the owner on 9 December 2026: hybrid JWT.** Access token in memory, refresh token in a `Secure` `HttpOnly` cookie, rotation, single use, reuse detection and family revocation. Session authentication is documented as the alternative. | **Accepted** (AD-07, AD-25) |
+| O1 | Session authentication or JWT for the React clients? | **Decided by the owner on 9 December 2026: hybrid JWT.** Access token in memory, refresh token in a `Secure` `HttpOnly` cookie, rotation, single use, reuse detection, and revocation by session. Session authentication is documented as the alternative. | **Accepted** (AD-07, AD-25, AD-30) |
 | O2 | Keep the seven confirmed backend modules, or add two small ones for localization and store settings? | **Decided by the owner on 9 December 2026: nine modules**, with the ninth named `store_settings` and not `configuration`. `store_settings` owns global configuration and every other module consumes it through its interface. `accounts` depends on `localization` and not on `products`. | **Accepted** (AD-06) |
 | O3 | May a guest build a cart in the browser before signing in? | **In scope.** Client-side only, in `localStorage`, merged into the customer cart at sign in, because guest carts are never stored. The merge re-prices every line and caps it at the available quantity. | **Accepted**, workflow in `key-workflows.md` |
 | O4 | When may a simulated payment be recorded? The database issues the invoice at confirmation, but a payment row can point at any order, and the approved refund rules cover completed payments only. A payment taken on a pending order that is then rejected still has no rule, because a rejected order has no confirmed payment to refund. | Record payments only against a confirmed order, that is against an issued invoice, and refuse a pending order with 409. The alternative, allowing payment before review, needs a refund rule added to the rejection path. | **Still open.** The refund decision of 9 December 2026 did not settle it. |
@@ -237,6 +258,12 @@ These are the questions this package could not close on its own. Each one carrie
 | O7 | One React build with two route trees, or two separate applications? | One build, with the admin area lazy-loaded and guarded by role. No state management library in v1.0. | Proposed |
 | O8 | Should the Django admin site be available? | Development only, for superusers, as a debugging aid. The React dashboard is the operational interface. | Proposed |
 | O9 | Error envelope and status codes | A single error object with `code`, `message` and `details`, and the status code table in `api-architecture.md`. | Proposed |
+
+| O10 | Does a business account need exactly one contact person, or may it have several? | One, stored on the profile as it is today. Several would add a `customer_contact` table and change the application form and the review queue. | **Open.** Needs a product answer; nothing in the schema blocks either option |
+| O11 | May a customer close their account while an order is pending or an invoice is unpaid? | No: refuse the closure with a message that names the outstanding order or invoice, because closing would leave a document no one can act on. | **Open.** If refused, it is a service check in the status change, not a constraint |
+| O12 | Must an administrator change their password at first sign-in? | Not required in v1.2. It would add `account.password_changed_at` and one check in the sign-in service. | **Open.** Cheap to add later |
+| O13 | Is reading the audit trail a grantable permission, or never grantable to an ordinary administrator? | Never grantable in v1.2: the trail is read by Super Admins only, because it is the record of what administrators did. | **Open.** Decides whether `audit.read` enters the permission catalogue |
+| O14 | Should a reset or a sign-in be checked against an external list of compromised passwords? | Not in v1.2. It adds an outbound dependency at reset time and a privacy question about what is sent to the service. | **Open.** No schema change either way |
 
 O1 to O3 are now answered, and the answers are carried through the package. O4 is the one question left that changes how the system is built, and it needs an explicit answer before the billing endpoints are written. O5 to O9 are recommendations that can be accepted with a nod or changed later at low cost.
 
@@ -250,13 +277,15 @@ The database design was inspected in full and treated as authoritative. Three in
 | F2 | `ERD.md` assumption A26 described "payment status" as having four values, then listed the payment attempt states, mixing the order-level rollup with the attempt status. | Text only. No schema effect. | **Corrected in revision 4.** A26 now separates the three columns: `sales_order.payment_status` with four values, `payment.status` with five, and `refund.status` with four. |
 | F3 | The requirements baseline v2 section 11 still lists five open decisions (stock between order and confirmation, quotation conversion, Super Admin representation, cart and sessions, e-invoicing) that the database design has since answered. Two documents therefore disagree about what is still open. | Process risk: a reader may treat an answered question as open, or the reverse. | Update the baseline, or add a line to section 11 pointing at `database-schema.md` section 10 as the record of the answers. Quotation conversion in particular is settled: the owner confirmed it on 9 December 2026. |
 
+| F4 | `ERD.md` section 6 documented the command `npx @mermaid-js/mermaid-cli ... -w 4000` for regenerating `ERD.png`. Mermaid CLI 12.x rejects `-w`, so the documented command fails and the diagram cannot be re-rendered by following the instructions. | Documentation only; the diagram itself was correct. | **Corrected in revision 5.** The command is now `npx --yes @mermaid-js/mermaid-cli@12.2.0 -i ERD.mmd -o ERD.png -b white -s 2`, and `ERD.png` was re-rendered with it for 27 entities. |
+
 A fourth, smaller item was not an inconsistency but a naming gap. The database design labels its tables with nine module names, while the requirements baseline confirms seven modules. Section 12 O2 closed that gap: nine modules, with the ninth named `store_settings`. `backend-modules.md` documents the nine and the dependency direction between them.
 
 ## 14. How to read the package
 
 1. Start here for context, approvals and open questions.
 2. Read `system-diagrams.md` next. Five diagrams, each with a short explanation, give the whole shape in a few minutes.
-3. Read `backend-modules.md` for the module responsibilities and the dependency rules, then `ERD-architecture-mapping.md` to see where each of the 23 tables lives.
+3. Read `backend-modules.md` for the module responsibilities and the dependency rules, then `ERD-architecture-mapping.md` to see where each of the 27 tables lives.
 4. Read `api-architecture.md` for the contract between the two tiers. Its section 12 also holds the React structure, routing, state and localization design.
 5. Read `authentication-authorization.md` before writing any endpoint, because the permission model applies to all of them.
 6. Read `key-workflows.md` for the seven flows that carry the business rules, including the transaction and locking behaviour, the sign-in and refresh flow, and the refund flow.

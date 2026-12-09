@@ -98,21 +98,27 @@ Every write follows the same path. Knowing this path is what stops a rule from b
 
 ### 4.1 `accounts`
 
-**Responsibility.** Everything about who a person is and what they may do: the account, the customer profile, the delivery addresses, the token pair that authenticates a request, and the permission classes the rest of the API relies on.
+**Responsibility.** Everything about who a person is and what they may do: the account, the customer profile, the delivery addresses, the session and the token pair that authenticate a request, the single-use account tokens behind a password reset and an email change, the per-administrator permissions, the audit trail, and the permission classes the rest of the API relies on.
 
 **Main features.**
 - Public registration, which always creates a `CUSTOMER` account and its profile in one transaction.
-- Sign in, refresh and sign out, with the approved hybrid JWT pair: a short-lived access token in memory and a rotated, single-use refresh token in an `HttpOnly` cookie.
-- Refresh-token rotation, reuse detection and family revocation, including the revocations a password change or a deactivation triggers.
+- Sign in, refresh and sign out, with the approved hybrid JWT pair: a short-lived access token in memory and a rotated, single-use refresh token in an `HttpOnly` cookie, inside a session that belongs to one device.
+- Refresh-token rotation, reuse detection and session revocation, including the revocations a password change, a password reset, an email change, a suspension or a deactivation triggers.
+- The customer's session list: read the devices that are signed in, end one, or sign out everywhere.
+- Password recovery for every actor: a request that emails a single-use link, and a confirmation that sets the password, revokes every session and raises the token version. A Super Admin may trigger the same reset for an administrator, who never sees or chooses the password.
+- Email change: a request that emails a single-use link to the new address, and a confirmation that moves the login identifier, revokes every session and raises the token version.
+- Business approval: the customer's submission, the administrator's review queue, and the approve or reject decision with a reason, including resubmission after a rejection.
+- Per-administrator permissions: the `ALLOW` and `DENY` rows a Super Admin writes over the Admin role baseline, and the resolution the permission classes apply.
+- The audit trail: one append-only row for every administrative action, success or failure, with the values before and after and never a credential.
 - Profile read and update, with the company fields required for a business account and forbidden for an individual one.
 - Address book: create, list, update, delete, set default.
 - Administrator account creation, restricted to a Super Admin.
 - Customer listing and deactivation for the dashboard.
 - The permission classes `IsCustomer`, `IsAdmin`, `IsSuperAdmin` used by every other module.
 
-**Database entities owned.** `account`, `customer_profile`, `address`, `refresh_token`.
+**Database entities owned.** `account`, `customer_profile`, `address`, `session`, `refresh_token`, `account_token`, `admin_permission`, `audit_log`.
 
-**APIs exposed.** Registration, sign in, refresh, sign out, current account, password change, profile, addresses, customer list for administrators, administrator account creation. The full list is in `api-architecture.md`.
+**APIs exposed.** Registration, sign in, refresh, sign out, current account, password change, password reset request and confirmation, email change request and confirmation, session list and revocation, profile, addresses, business application and resubmission, customer list for administrators, customer suspension and reactivation, the business review queue and its decision, administrator account creation, administrator permission read and write, and the audit trail read. The full list is in `api-architecture.md`.
 
 **Depends on.** `localization`, to validate and read the preferred language code.
 
@@ -123,12 +129,16 @@ Every write follows the same path. Knowing this path is what stops a rule from b
 2. An `ADMIN` account has no `customer_profile`. A `CUSTOMER` account has exactly one, created in the same transaction as the account.
 3. `is_staff` is true exactly when `role` is `ADMIN`; `is_superuser` can only be true on a staff account. Both are database check constraints and both are respected by the service.
 4. A `BUSINESS` profile requires company name, tax registration number, commercial register number, contact person name and at least one of contact phone or contact email. An `INDIVIDUAL` profile carries none of them.
-5. Accounts are deactivated, never deleted. A deactivated account cannot sign in, and its history stays readable to administrators.
-6. Sign in issues a new refresh-token family. A refresh token is single use: the refresh transaction marks the presented row `ROTATED`, links it to its successor and returns a new pair, so a captured token is usable at most once.
-7. A refresh token that is presented after it was revoked is a reuse. The whole family is revoked with `REUSE_DETECTED` and the request is refused, which signs out the legitimate holder too. That is the intended behaviour, because the token was replayed.
-8. A password change revokes every family of the account and raises `account.token_version`, which invalidates every access token already issued to that account.
-9. Deactivating an account revokes every family with `ACCOUNT_DEACTIVATED`. A deactivated account cannot sign in and its access tokens stop working at the next version check.
-10. The raw refresh token is never stored, logged or returned in a response body. Only its SHA-256 hash reaches the database.
+5. Accounts are never deleted. `account.status` holds one of three states: `ACTIVE`, `SUSPENDED` and `DEACTIVATED`. Only an `ACTIVE` account may sign in or reach a protected endpoint, and the history of an inactive account stays readable to administrators.
+6. Sign in opens a session: one session per device, an idle window of one day, an absolute window of seven days from sign-in, and one refresh token inside it. The access token carries the account id and the current `token_version`.
+7. A refresh token is single use. The refresh transaction marks the presented row `ROTATED`, links it to its successor, moves `last_used_at` and `idle_expires_at` forward and leaves `absolute_expires_at` alone, so a captured token is usable at most once and a busy device still ends seven days after it signed in.
+8. A refresh token presented after it was revoked, while its session is still live, is a reuse. That session is revoked with `REUSE_DETECTED` and the request is refused, which signs out the legitimate holder of that device too. The account's other sessions keep working. That is the intended behaviour, because the token was replayed.
+9. A password change, a password reset, an email change, a forced sign-out, a suspension and a deactivation each revoke every live session of the account with their own reason and raise `account.token_version`, which invalidates every access token already issued.
+10. A password reset and an email change are driven by one `account_token` row: single use, purpose bound, valid for an hour or a day, stored only as a hash, and consumed by a conditional update inside the transaction that performs the change. An email change takes the new address from the token row, never from the request body.
+11. The raw refresh token and the raw account token are never stored, logged or returned in a response body. Only their SHA-256 hashes reach the database.
+12. A business application is reviewed. `customer_profile.approval_status` starts at `PENDING_REVIEW`, becomes `APPROVED` or `REJECTED` with a reviewer, a time and a reason, and returns to `PENDING_REVIEW` when a rejected customer resubmits. A rejected registration stays a business profile; a rejected upgrade returns the profile to `INDIVIDUAL` with the company fields cleared.
+13. Only a Super Admin writes `admin_permission` rows. The effective permission set is the Admin baseline minus every `DENY` plus every `ALLOW`, and no row can bypass a control or an invariant.
+14. Every administrative action in this module writes an `audit_log` row in the same transaction, and a refused one writes a `FAILURE` row after its transaction rolls back.
 
 ### 4.2 `localization`
 
@@ -404,6 +414,10 @@ Every table has exactly one owning module. This table is the summary; `ERD-archi
 | 21 | `store_setting` | `store_settings` |
 | 22 | `refresh_token` | `accounts` |
 | 23 | `refund` | `billing` |
+| 24 | `session` | `accounts` |
+| 25 | `audit_log` | `accounts` |
+| 26 | `admin_permission` | `accounts` |
+| 27 | `account_token` | `accounts` |
 
 ## 6. Inter-module dependencies
 
@@ -450,9 +464,21 @@ The functions below are the public surface of each module. A view calls one of t
 | Module | Function | Transaction | Calls |
 | --- | --- | --- | --- |
 | `accounts` | `register_customer` | atomic | creates account, profile and cart |
-| `accounts` | `sign_in` | atomic | verifies the password, opens a token family, issues the pair |
-| `accounts` | `rotate_refresh_token` | atomic | hashes, looks up, detects reuse, revokes a family, issues the successor |
-| `accounts` | `revoke_family` | atomic | logout, password change, deactivation, forced sign-out |
+| `accounts` | `sign_in` | atomic | verifies the password, opens a session and its first refresh token, issues the pair |
+| `accounts` | `rotate_refresh_token` | atomic | hashes, looks up, checks the session and its two deadlines, detects reuse, revokes a session, issues the successor |
+| `accounts` | `revoke_session` | atomic | one device: logout or the customer's session list |
+| `accounts` | `revoke_all_sessions` | atomic | password change, password reset, email change, suspension, deactivation, forced sign-out; raises the token version |
+| `accounts` | `request_password_reset` | atomic | writes an `account_token`, invalidates the account's earlier live reset token, sends the email |
+| `accounts` | `confirm_password_reset` | atomic | consumes the token conditionally, sets the password, revokes every session, raises the token version |
+| `accounts` | `request_email_change` | atomic | writes an `account_token` with the pending address in `payload`, sends the email to the new address |
+| `accounts` | `confirm_email_change` | atomic | consumes the token, moves the address from `payload`, revokes every session, raises the token version |
+| `accounts` | `change_password` | atomic | requires the current password, revokes every session, raises the token version |
+| `accounts` | `submit_business_application` | atomic | sets `PENDING_REVIEW`, or returns a rejected application to it |
+| `accounts` | `review_business_application` | atomic | approve or reject with a reason; a rejected upgrade returns the profile to individual |
+| `accounts` | `set_account_status` | atomic | suspend, reactivate or deactivate; revokes sessions and raises the token version |
+| `accounts` | `set_admin_permission` | atomic | Super Admin only; writes the row and its audit entry |
+| `accounts` | `effective_permissions` | read only | baseline minus `DENY` plus `ALLOW` |
+| `accounts` | `record_audit` | caller's transaction | appends one `audit_log` row |
 | `accounts` | `create_admin_account` | atomic | superuser only |
 | `accounts` | `update_profile` | atomic | validates company fields by customer type |
 | `localization` | `upsert_translations` | caller's transaction | writes translation rows |
@@ -513,7 +539,7 @@ No other module exists. Everything the confirmed scope needs fits the nine, incl
 5. **Assert the query count in list endpoints.** `assertNumQueries` on the catalog and order lists is the cheapest defence against the N+1 pattern.
 6. **Write the permission tests with the endpoints.** For every customer-owned document, a test that a second customer gets 404, and for every administrative endpoint, a test that a customer gets 403.
 7. **Keep the expiry job small and idempotent.** One transaction per order, a bounded batch, and a re-check of the status inside the lock.
-8. **Build the refresh service before the first authenticated endpoint.** Rotation, reuse detection and family revocation are the parts that are expensive to retrofit, and their tests are the ones a reviewer will ask to see.
+8. **Build the refresh service before the first authenticated endpoint.** Rotation, reuse detection and session revocation are the parts that are expensive to retrofit, and their tests are the ones a reviewer will ask to see.
 9. **Write the refund service against the payment lock, not against a read.** Two partial refunds that each read the balance without a lock will both succeed and both be wrong.
 10. **Test the three status columns separately.** A test that asserts `sales_order.payment_status`, `payment.status` and `refund.status` after a partial refund, a final refund and a failed refund catches the conflation the design forbids.
 

@@ -4,15 +4,15 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | data-dictionary.md |
-| Design version | 1.1 |
-| Revision | 4, version 1.1: hybrid JWT authentication with refresh-token rotation and reuse detection, refunds as their own records, and the wider payment statuses. Revision 3 covered quotation conversion, privilege escalation, cart ownership, e-invoicing out of scope, contact person and VAT at 14 percent; revision 2 covered stock reservation, seller details and the order lifecycle |
+| Design version | 1.2 |
+| Revision | 5, version 1.2: the session, the audit trail, per-administrator permissions, the account verification token, three account states, the token version and business approval. Revision 4, version 1.1: hybrid JWT authentication with refresh-token rotation and reuse detection, refunds as their own records, and the wider payment statuses. Revision 3 covered quotation conversion, privilege escalation, cart ownership, e-invoicing out of scope, contact person and VAT at 14 percent; revision 2 covered stock reservation, seller details and the order lifecycle |
 | Status | **Pending Review** |
-| Tables documented | 23 |
-| Columns documented | 273 |
+| Tables documented | 27 |
+| Columns documented | 323 |
 
 This document explains what each table holds, what every column means, and the rules a value must satisfy. It is written for a reader who has the schema in front of them but has not memorised the business rules, so it repeats the meaning of each field rather than pointing at `database-schema.md` for it.
 
-It documents 23 tables and 273 columns, exactly the set defined in `database-schema.md`. If a field is not here, it is not in the design.
+It documents 27 tables and 323 columns, exactly the set defined in `database-schema.md`. If a field is not here, it is not in the design.
 
 ## How to use this document
 
@@ -32,12 +32,13 @@ Every table has the same four parts: what the table is for, a column-by-column e
 | `email` | `VARCHAR(254)` | Login identifier and the only credential used to sign in. | `ahmed.sabry@example.com` | Normalised to lower case before insert; unique across all accounts. | Unique key |
 | `password` | `VARCHAR(128)` | Django password hash (PBKDF2 by default). Never a plaintext password. | `$pbkdf2_sha256$870000$...` | Written only by Django's password hashing helpers. |  |
 | `first_name` | `VARCHAR(100)` | Given name of the person behind the account. | `Ahmed` | Required |  |
-| `last_name` | `VARCHAR(100)` | Family name of the person behind the account. | `Sabry` | Required |  |
+| `last_name` | `VARCHAR(100)` | Session name of the person behind the account. | `Sabry` | Required |  |
 | `phone` | `VARCHAR(20)` | Contact phone number in international format. | `+201501996835` | Stored with country code; unique when present. | Unique key |
 | `role` | `VARCHAR(10)` | Authorisation role of the account: CUSTOMER or ADMIN. | `CUSTOMER` | CHECK: value in ('CUSTOMER','ADMIN'). Public registration always writes CUSTOMER. |  |
 | `is_staff` | `BOOLEAN` | Whether the account may use the administrative dashboard. | `false` | CHECK: is_staff must be true exactly when role = 'ADMIN'. |  |
 | `is_superuser` | `BOOLEAN` | Super Admin elevation flag on an ADMIN account; may create other Admin accounts. | `false` | CHECK: is_superuser may be true only when is_staff is true. |  |
-| `is_active` | `BOOLEAN` | Whether the account may sign in. Deactivation replaces deletion. | `true` | Set false to disable an account; rows are never deleted once they own documents. |  |
+| `status` | `VARCHAR(12)` | Account lifecycle state: `ACTIVE`, `SUSPENDED` or `DEACTIVATED`. Only an `ACTIVE` account may sign in or reach a protected endpoint. | `ACTIVE` | CHECK: value in ('ACTIVE','SUSPENDED','DEACTIVATED'). `SUSPENDED` is a reversible hold, `DEACTIVATED` is a closure. Rows are never deleted once they own documents. |  |
+| `token_version` | `INTEGER` | Raised whenever every access token already issued must stop being accepted. The access token carries the version it was issued with. | `3` | Defaults to 0; never decreases; raised on a password change, a password reset, an email change, a forced sign-out, a suspension and a deactivation. |  |
 | `date_joined` | `TIMESTAMPTZ` | When the account was created. | `2026-11-02 10:04:00+02` | Required |  |
 | `last_login` | `TIMESTAMPTZ` | When the account last signed in successfully. | `2026-12-08 21:31:12+02` | Nullable |  |
 | `created_at` | `TIMESTAMPTZ` | Row creation timestamp (UTC). | `2026-12-09 08:15:22+02` | Set by the database on insert; never edited by hand. |  |
@@ -82,6 +83,10 @@ Every table has the same four parts: what the table is for, a column-by-column e
 | `contact_person_phone` | `VARCHAR(20)` | Direct phone number of the company's contact person. | `+201001234567` | NULL for an individual. For a business account, at least one of this column and contact_person_email must be filled. |  |
 | `contact_person_email` | `VARCHAR(254)` | Email address of the company's contact person. | `mahmoud@alnasser.example` | NULL for an individual. Stored lower case; at least one of this column and contact_person_phone must be filled for a business account. |  |
 | `preferred_language_code` | `VARCHAR(5)` | Interface and document language for this customer. | `ar` | Must reference an active language. | FK to `language.code` (ON DELETE RESTRICT) |
+| `approval_status` | `VARCHAR(20)` | Business approval state: `NOT_REQUIRED`, `PENDING_REVIEW`, `APPROVED` or `REJECTED`. It gates business privileges and never changes the account's role. | `PENDING_REVIEW` | CHECK: value in ('NOT_REQUIRED','PENDING_REVIEW','APPROVED','REJECTED'); an individual profile may only hold `NOT_REQUIRED`. |  |
+| `reviewed_by_id` | `BIGINT` | Administrator who approved or rejected the application. | `7` | Required once the status is `APPROVED` or `REJECTED`. | FK to `account.id` (ON DELETE SET NULL) |
+| `reviewed_at` | `TIMESTAMPTZ` | When the decision was taken. | `2026-12-09 11:20:00+02` | Required once the status is `APPROVED` or `REJECTED`. |  |
+| `rejection_reason` | `TEXT` | Why the application was rejected, in words the customer can act on. | `Commercial register number does not match the company name.` | Required when the status is `REJECTED`. |  |
 | `created_at` | `TIMESTAMPTZ` | Row creation timestamp (UTC). | `2026-12-09 08:15:22+02` | Set by the database on insert; never edited by hand. |  |
 | `updated_at` | `TIMESTAMPTZ` | Last modification timestamp (UTC). | `2026-12-09 08:40:03+02` | Set on insert and refreshed on every update (Django auto_now). |  |
 
@@ -845,25 +850,22 @@ Every table has the same four parts: what the table is for, a column-by-column e
 
 ## 22. `refresh_token`
 
-**What it is for.** The server-side record of one issued refresh token: a hash of the token, the family it belongs to, its expiry and its revocation state.
+**What it is for.** The server-side record of one issued refresh token: a hash of the token, the session it belongs to, its place in that session's rotation chain, its expiry and its revocation state.
 
-**Why it exists.** A stateless token cannot be made single use. Rotation, reuse detection and "sign out everywhere" all need a row that can be marked used, linked to its successor, and revoked together with its whole family.
+**Why it exists.** A stateless token cannot be made single use. Rotation, reuse detection and "sign out everywhere" all need a row that can be marked used, linked to its successor, and revoked together with the session that owns it.
 
 **Module:** accounts
 
 | Column | Data type | Meaning | Example | Validation | Relationship |
 | --- | --- | --- | --- | --- | --- |
 | `id` | `BIGINT` | Internal surrogate key. | `1` | Required |  |
-| `account_id` | `BIGINT` | Account this token was issued to. | `42` | Required | FK to `account.id` (ON DELETE CASCADE) |
+| `session_id` | `BIGINT` | Session this token belongs to. One session is one device. | `9` | Required | FK to `session.id` (ON DELETE CASCADE) |
 | `token_hash` | `CHAR(64)` | Lower-case hexadecimal SHA-256 of the raw refresh token. The raw value is never stored. | `9f2c...` (64 hex characters) | Required; CHECK: 64 lower-case hex characters; UNIQUE. |  |
-| `family_id` | `UUID` | Identifier shared by every token descended from one sign-in. | `0b7f9e1c-...` | Required |  |
 | `issued_at` | `TIMESTAMPTZ` | When this token was issued. | `2026-12-09 08:15:22+02` | Defaults to now(). |  |
 | `expires_at` | `TIMESTAMPTZ` | Absolute expiry of this token. | `2027-01-08 08:15:22+02` | Required; CHECK expires_at > issued_at. |  |
-| `revoked_at` | `TIMESTAMPTZ` | When the token was revoked. Empty on the one live token of a family. | `2026-12-09 09:00:00+02` | Required when revoked_reason is set. |  |
-| `revoked_reason` | `VARCHAR(30)` | Why it was revoked. | `ROTATED` | CHECK: value in ('ROTATED','LOGOUT','REUSE_DETECTED','PASSWORD_CHANGED','ACCOUNT_DEACTIVATED','ADMIN_REVOKED','EXPIRED'). |  |
+| `revoked_at` | `TIMESTAMPTZ` | When the token was revoked. Empty on the one live token of a session. | `2026-12-09 09:00:00+02` | Required when revoked_reason is set. |  |
+| `revoked_reason` | `VARCHAR(30)` | Why it was revoked. | `ROTATED` | CHECK: value in ('ROTATED','LOGOUT','SESSION_REVOKED','REUSE_DETECTED','PASSWORD_CHANGED','PASSWORD_RESET','EMAIL_CHANGED','ACCOUNT_SUSPENDED','ACCOUNT_DEACTIVATED','ADMIN_REVOKED','IDLE_TIMEOUT','ABSOLUTE_TIMEOUT','EXPIRED'). |  |
 | `replaced_by_id` | `BIGINT` | The token issued in its place by rotation. | `2` | Required when the reason is 'ROTATED'; UNIQUE where present. | FK to `refresh_token.id` (ON DELETE SET NULL) |
-| `user_agent` | `VARCHAR(255)` | Client user agent at issue time, for the session list and for audit. | `Mozilla/5.0 ...` | Nullable |  |
-| `ip_address` | `INET` | Client address at issue time. Personal data, kept no longer than the row. | `197.31.x.x` | Nullable |  |
 | `created_at` | `TIMESTAMPTZ` | Row creation timestamp (UTC). | `2026-12-09 08:15:22+02` | Set by the database on insert. |  |
 | `updated_at` | `TIMESTAMPTZ` | Last modification timestamp (UTC). | `2026-12-09 09:00:00+02` | Set on insert and refreshed on every update (Django auto_now). |  |
 
@@ -878,14 +880,14 @@ Every table has the same four parts: what the table is for, a column-by-column e
 
 **Connections.**
 
-- Each row belongs to one `account` through `account_id`. An account may have several live families at once, one per device.
+- Each row belongs to one `account` through `account_id`. An account may have several live sessions at once, one per device.
 - Each row may point at one successor through `replaced_by_id`, and that link is unique.
 
 **Notes.**
 
-- One row per issued token, including every rotation. A family with twenty rotations is twenty rows: nineteen revoked with `ROTATED`, one live.
-- A refresh request whose token row is already revoked is a reuse. Every row of that family is revoked with `REUSE_DETECTED` in one transaction and the request is refused. The legitimate holder is signed out too, which is the correct outcome, because the token was replayed.
-- Logout revokes the presented token and its family with `LOGOUT`. A password change revokes every family of the account with `PASSWORD_CHANGED`. Deactivating an account revokes every family with `ACCOUNT_DEACTIVATED`.
+- One row per issued token, including every rotation. A session with twenty rotations is twenty rows: nineteen revoked with `ROTATED`, one live.
+- A refresh request whose token row is already revoked is a reuse. Every row of that session is revoked with `REUSE_DETECTED` in one transaction and the request is refused. The legitimate holder is signed out too, which is the correct outcome, because the token was replayed.
+- Logout revokes the presented token and its session with `LOGOUT`. A password change revokes every session of the account with `PASSWORD_CHANGED`. Deactivating an account revokes every session with `ACCOUNT_DEACTIVATED`.
 - The access token is never stored. It is a signed JWT with a short life, and this table holds nothing about it.
 - Expired rows are deleted by a cleanup job after the retention window. A deleted token cannot be presented, because the lookup by hash finds nothing.
 
@@ -940,7 +942,131 @@ Every table has the same four parts: what the table is for, a column-by-column e
 - A refund does not return stock. Restocking is an `ADMIN_ADJUSTMENT` stock movement recorded separately, with its own reason.
 - Credit notes are out of scope for v1.1. If the company later needs one, it is a new `credit_note` table referencing the invoice, and the invoice stays untouched.
 
-## 24. Status and type values
+## 24. `session`
+
+**What it is for.** One signed-in device. It records when the sign-in started, when the device last used the session, the two deadlines that end it, the device description a customer sees in their session list, and how and why it was revoked.
+
+**Why it exists.** v1.1 had no session row. A refresh token carried a bare `family_id`, so the system could revoke a session but could not answer "where am I signed in", could not apply an idle deadline separate from an absolute one, and could not end one device without ending them all.
+
+**Module:** accounts
+
+| Column | Data type | Meaning | Example | Validation | Relationship |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `BIGINT` | Internal surrogate key. | `9` | Required |  |
+| `account_id` | `BIGINT` | Account this session belongs to. | `42` | Required | FK to `account.id` (ON DELETE CASCADE) |
+| `started_at` | `TIMESTAMPTZ` | When the sign-in that created this session happened. The absolute deadline is measured from here. | `2026-12-09 08:15:22+02` | Defaults to now(). |  |
+| `last_used_at` | `TIMESTAMPTZ` | When a refresh last succeeded in this session. | `2026-12-09 09:40:11+02` | Defaults to now(); updated on every rotation. |  |
+| `idle_expires_at` | `TIMESTAMPTZ` | Deadline for inactivity: one day after the last refresh. | `2026-12-10 09:40:11+02` | Required; must not pass `absolute_expires_at`, and must not be more than a day after `last_used_at`. |  |
+| `absolute_expires_at` | `TIMESTAMPTZ` | Deadline for the session's whole life: seven days after it started. Rotation never moves it. | `2026-12-16 08:15:22+02` | Required; must not be more than seven days after `started_at`. |  |
+| `device_label` | `VARCHAR(120)` | Short human description derived from the user agent. | `Chrome on Windows` | Nullable; never trusted for anything. |  |
+| `user_agent` | `VARCHAR(255)` | Raw client user agent at sign-in. | `Mozilla/5.0 ...` | Nullable. |  |
+| `ip_address` | `INET` | Client address at sign-in. Personal data, kept no longer than the row. | `197.31.x.x` | Nullable. |  |
+| `revoked_at` | `TIMESTAMPTZ` | When the session ended. | `2026-12-09 22:01:00+02` | Required when `revoked_reason` is set. |  |
+| `revoked_reason` | `VARCHAR(30)` | Why it ended. | `LOGOUT` | CHECK against thirteen reasons; required when `revoked_at` is set. |  |
+| `revoked_by_id` | `BIGINT` | Who ended it, when a person did. | `42` | Nullable; null when a deadline or a detected reuse ended it. | FK to `account.id` (ON DELETE SET NULL) |
+| `created_at` | `TIMESTAMPTZ` | Row creation timestamp (UTC). | `2026-12-09 08:15:22+02` | Set by the database on insert. |  |
+| `updated_at` | `TIMESTAMPTZ` | Last modification timestamp (UTC). | `2026-12-09 09:40:11+02` | Set on insert and refreshed on every update. |  |
+
+**Rules that apply across columns.**
+
+- The idle deadline never sits beyond the session's own end. (`ck_session_deadlines_ordered`)
+- The absolute life is seven days from sign-in, and the idle window is one day from the last refresh, both held in the row. (`ck_session_absolute_window`, `ck_session_idle_window`)
+- A live session says neither when nor why it ended; an ended session says both. (`ck_session_revoked_complete`)
+- Revocation has a closed set of reasons. (`ck_session_revoked_reason`)
+
+**Connections.** A session belongs to one account and holds that device's whole refresh-token chain. Revoking the session revokes its tokens by the application's rule, not by a cascade, so the trail of why each token died survives.
+
+## 25. `audit_log`
+
+**What it is for.** One administrative action, recorded with its actor, its target, its outcome and the values before and after it.
+
+**Why it exists.** v1.1 recorded stock movements and nothing else. No table answered "who suspended this customer, when, and what did the record say before".
+
+**Module:** accounts
+
+| Column | Data type | Meaning | Example | Validation | Relationship |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `BIGINT` | Internal surrogate key. | `1` | Required |  |
+| `actor_account_id` | `BIGINT` | Account that performed the action. | `7` | Nullable for a system action or an unknown address. | FK to `account.id` (ON DELETE SET NULL) |
+| `actor_role` | `VARCHAR(20)` | The actor's role at the time, as a snapshot. | `ADMIN` | Nullable. |  |
+| `action` | `VARCHAR(60)` | The action code. | `CUSTOMER_SUSPENDED` | Required; upper case with underscores, three characters or more. The catalogue is defined in code. |  |
+| `target_type` | `VARCHAR(30)` | The kind of record acted on. | `ACCOUNT` | CHECK against the twelve record kinds. |  |
+| `target_id` | `BIGINT` | Primary key of the target row. | `42` | Nullable for an action with no single row. |  |
+| `target_label` | `VARCHAR(120)` | Human identification of the target at the time. | `ahmed.sabry@example.com` | Nullable. |  |
+| `outcome` | `VARCHAR(10)` | `SUCCESS` or `FAILURE`. | `SUCCESS` | Required; CHECK against the two values. |  |
+| `reason` | `VARCHAR(500)` | Why the action was taken, or why it was refused. | `Unpaid invoice on a closed account.` | Nullable. |  |
+| `previous_values` | `JSONB` | The changed fields and their values before the action. | `{"status":"ACTIVE"}` | Nullable; must be an object; must carry no credential key. |  |
+| `new_values` | `JSONB` | The changed fields and their values after the action. | `{"status":"SUSPENDED"}` | Nullable; must be an object; null on every failure; must carry no credential key. |  |
+| `ip_address` | `INET` | Client address of the request. | `197.31.x.x` | Nullable. |  |
+| `user_agent` | `VARCHAR(255)` | Client user agent of the request. | `Mozilla/5.0 ...` | Nullable. |  |
+| `request_id` | `UUID` | Correlation identifier for one request. | `5f1c...` | Nullable. |  |
+| `created_at` | `TIMESTAMPTZ` | When the action happened. | `2026-12-09 12:04:00+02` | Required; the row is append only. |  |
+
+**Rules that apply across columns.**
+
+- The value maps are objects of field to value, never a scalar or a string. (`ck_audit_log_values_object`)
+- A failed action changed nothing, so it cannot claim values after it. (`ck_audit_log_failure_changed_nothing`)
+- A credential can never be written into the trail. (`ck_audit_log_no_secrets`)
+
+**Connections.** An audit row points at the account that acted and, through `target_type` and `target_id`, at the record it changed. It is not a foreign key to the target, because one column cannot reference twelve tables; the target label keeps the row readable after the target moves on.
+
+## 26. `admin_permission`
+
+**What it is for.** One per-administrator grant or denial, layered on top of the Admin role baseline.
+
+**Why it exists.** v1.1 gave an administrator one role and no way to vary it, so the only way to give one administrator the refund queue was to give it to everybody.
+
+**Module:** accounts
+
+| Column | Data type | Meaning | Example | Validation | Relationship |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `BIGINT` | Internal surrogate key. | `1` | Required |  |
+| `account_id` | `BIGINT` | The administrator this row applies to. | `7` | Required; always an `ADMIN` account. | FK to `account.id` (ON DELETE CASCADE) |
+| `permission_code` | `VARCHAR(60)` | Code of the capability, from the catalogue defined in code. | `refund.approve` | Required; lower case, a resource optionally followed by an action; unique per administrator. |  |
+| `effect` | `VARCHAR(5)` | `ALLOW` adds beyond the baseline, `DENY` removes from it. | `DENY` | CHECK: value in ('ALLOW','DENY'). |  |
+| `granted_by_id` | `BIGINT` | Super Admin who wrote the row. | `1` | Nullable; must differ from `account_id`. | FK to `account.id` (ON DELETE SET NULL) |
+| `reason` | `VARCHAR(500)` | Why the grant or denial exists. | `Covers refunds while the billing lead is on leave.` | Nullable. |  |
+| `created_at` | `TIMESTAMPTZ` | Row creation timestamp (UTC). | `2026-12-09 10:00:00+02` | Set by the database on insert. |  |
+| `updated_at` | `TIMESTAMPTZ` | Last modification timestamp (UTC). | `2026-12-09 10:00:00+02` | Set on insert and refreshed on every update. |  |
+
+**Rules that apply across columns.**
+
+- One row per administrator per capability, so `ALLOW` and `DENY` cannot both exist for one code. (`uq_admin_permission_account_code`)
+- An administrator cannot write their own grant. (`ck_admin_permission_not_self_grant`)
+
+**Connections.** Every row belongs to one administrator and names the Super Admin who wrote it. The effective permission set is the Admin baseline plus every `ALLOW` minus every `DENY`.
+
+## 27. `account_token`
+
+**What it is for.** One single-use, purpose-bound verification token: a password reset link or an email change confirmation.
+
+**Why it exists.** Forgot password is in scope for every actor, and changing an email address needs the same proof. Both need a token that expires, works once and cannot cross purposes.
+
+**Module:** accounts
+
+| Column | Data type | Meaning | Example | Validation | Relationship |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `BIGINT` | Internal surrogate key. | `1` | Required |  |
+| `account_id` | `BIGINT` | Account the token was issued for. | `42` | Required. | FK to `account.id` (ON DELETE CASCADE) |
+| `purpose` | `VARCHAR(20)` | `PASSWORD_RESET` or `EMAIL_CHANGE`. | `PASSWORD_RESET` | CHECK against the two values; must match the endpoint that consumes it. |  |
+| `token_hash` | `CHAR(64)` | Lower-case hexadecimal SHA-256 of the raw token. | `4a1f...` | Required; 64 lower-case hex characters; UNIQUE. |  |
+| `payload` | `VARCHAR(254)` | For an email change, the address the account would move to. | `new.address@example.com` | Required for `EMAIL_CHANGE`. |  |
+| `expires_at` | `TIMESTAMPTZ` | When the link stops working. | `2026-12-09 13:04:00+02` | Required; after `created_at`; no more than a day after it. |  |
+| `consumed_at` | `TIMESTAMPTZ` | When the token was used. | `2026-12-09 12:11:00+02` | Nullable while the token is still usable. |  |
+| `requested_by_id` | `BIGINT` | The Super Admin who triggered an assisted reset. | `1` | Nullable for a self-service request. | FK to `account.id` (ON DELETE SET NULL) |
+| `requested_ip` | `INET` | Address the request came from. | `197.31.x.x` | Nullable. |  |
+| `created_at` | `TIMESTAMPTZ` | Row creation timestamp (UTC). | `2026-12-09 12:04:00+02` | Set by the database on insert. |  |
+| `updated_at` | `TIMESTAMPTZ` | Last modification timestamp (UTC). | `2026-12-09 12:11:00+02` | Set on insert and refreshed on every update. |  |
+
+**Rules that apply across columns.**
+
+- The stored value is a hash, never a token and never a truncated one. (`ck_account_token_hash`)
+- No token lives longer than a day. (`ck_account_token_short_lived`)
+- An email change token always carries the address it is confirming. (`ck_account_token_payload`)
+
+**Connections.** A token belongs to one account and names the administrator who requested it, when an administrator did. Consumption is a conditional update inside the transaction that performs the change, so a link cannot be used twice.
+
+## 28. Status and type values
 
 Every status or type column is a `VARCHAR` with a check constraint, so the database enforces the value list. This appendix gives the meaning of each value, because a code without its meaning is not documentation.
 
@@ -1035,7 +1161,7 @@ Every status or type column is a `VARCHAR` with a check constraint, so the datab
 | `INDIVIDUAL` | A person buying for themselves. Company fields are empty. |
 | `BUSINESS` | A representative buying for a company. Company fields are required. |
 
-## 25. Glossary
+## 29. Glossary
 
 | Term | Meaning in ToolHub |
 | --- | --- |
@@ -1064,15 +1190,19 @@ Every status or type column is a `VARCHAR` with a check constraint, so the datab
 | Partial refund | A refund smaller than the amount paid. Several partial refunds may follow one another; the last one may complete the balance. |
 | Access token | A short-lived signed JWT, held in the browser's JavaScript memory and sent as a Bearer token. Never stored in the database. |
 | Refresh token | A long-lived opaque token, held in a Secure HttpOnly cookie and stored server-side as a hash. Used once, then rotated. |
-| Token family | Every refresh token descended from one sign-in, linked by `family_id`. A detected reuse revokes the whole family. |
+| Session | One signed-in device. Refresh tokens rotate inside a session, the idle deadline is one day, the absolute deadline is seven days from sign-in, and a detected reuse revokes that session only. |
+| Token version | A number on the account, carried by each access token. Raising it stops every access token already issued, which is how a password change takes effect immediately. |
+| Audit trail | The `audit_log` rows: who did what, to which record, with the values before and after, whether it succeeded, and never a credential. |
+| Permission grant | An `ALLOW` or `DENY` row in `admin_permission`, layered on the Admin role baseline. A denial wins over the baseline. |
+| Account token | A single-use, purpose-bound link token for a password reset or an email change, stored only as a hash. |
 | Rotation | Replacing a refresh token with a new one on every use, and marking the old one used, so a stolen token is usable at most once. |
-| Reuse detection | Refusing a refresh token that was already used or revoked, and revoking its whole family, because the token was replayed. |
+| Reuse detection | Refusing a refresh token that was already used or revoked while its session is still live, and revoking that session, because the token was replayed. |
 | Idempotency key | A client-supplied value that makes a repeated request return the original record instead of creating a second one. Used on refunds. |
 | Stock movement | One recorded change to a stock position: a reservation, a release, a deduction, a restoration or a manual adjustment. |
 | Seller details | The company name, address, phone and email printed on an invoice. Stored as settings and snapshotted per invoice. |
 | RFQ | Request for quotation: a bulk request that is quoted by an administrator and never touches stock. |
 | Conversion | The customer's act of turning a quoted RFQ into an order at the quoted prices. It is the acceptance, it happens once, and the order it creates still waits for an administrator's confirmation. |
 | VAT rate | A fraction held in `store_setting` (0.1400 for 14 percent) and snapshotted onto each document. |
-| Soft deactivation | Setting `is_active = false` instead of deleting a row, used for accounts, products and categories. |
+| Soft deactivation | Setting a row inactive instead of deleting it: `account.status = 'DEACTIVATED'` for accounts, `is_active = false` for products and categories. |
 | Translation row | One row holding a translatable field for one object in one language. |
 

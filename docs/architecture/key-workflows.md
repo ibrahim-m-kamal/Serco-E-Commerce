@@ -426,11 +426,11 @@ A partial failure rolls all six back. There is no state where stock is restored 
 - No real gateway call. The simulation is a server-side decision, recorded as a payment row or a refund row.
 - No credit notes and no returns. Both are out of scope for v1.1 and are recorded as such in the database package rather than half-built. Partial refunds are in scope as of v1.1 and are workflow 7.
 
-## 8. Workflow 6: Sign-in, token refresh and reuse detection
+## 8. Workflow 6: Sign-in, sessions, token refresh and recovery
 
 ### 8.1 What happens
 
-The customer or the administrator signs in, receives a short-lived access token and a refresh cookie, and every later request carries the access token. When the access token expires the client refreshes once; when the refresh token is replayed the whole family is revoked.
+The customer or the administrator signs in, receives a short-lived access token and a refresh cookie, and every later request carries the access token. The sign-in opens a session for that device. When the access token expires the client refreshes once, which rotates the token inside the session and moves the idle deadline but never the absolute one. When a token is replayed, that session is revoked and the account's other devices keep working.
 
 ```mermaid
 sequenceDiagram
@@ -446,8 +446,8 @@ sequenceDiagram
     API->>SVC: sign_in(email, password)
     SVC->>DB: SELECT account by email
     DB-->>SVC: account row with the password hash
-    SVC->>SVC: verify the password, refuse an inactive account
-    SVC->>DB: BEGIN, INSERT refresh_token with hash, family_id and expiry, COMMIT
+    SVC->>SVC: verify the password, refuse an account that is not ACTIVE
+    SVC->>DB: BEGIN, INSERT session with the two deadlines and the device, INSERT the first refresh_token, COMMIT
     SVC-->>API: access token, raw refresh token, account summary
     API-->>UI: 200 with the access token in the body, and Set-Cookie th_refresh
     UI->>UI: keep the access token in memory only, never in storage
@@ -457,17 +457,16 @@ sequenceDiagram
     UI->>API: POST /api/v1/auth/refresh/ with the cookie and X-Requested-With
     API->>API: check Origin, or Referer, against the allowed origin
     API->>SVC: rotate_refresh_token(raw token)
-    SVC->>DB: SELECT refresh_token by token_hash FOR UPDATE
-    alt the row is live and unexpired
-        SVC->>DB: BEGIN, INSERT the successor with the same family_id
+    SVC->>DB: SELECT refresh_token by token_hash, with its session
+    alt the token is live and no deadline has passed
+        SVC->>DB: BEGIN, INSERT the successor in the same session
         SVC->>DB: UPDATE the presented row to ROTATED with replaced_by_id
-        SVC->>DB: COMMIT
+        SVC->>DB: UPDATE session.last_used_at and idle_expires_at, COMMIT
         SVC-->>API: new access token and new raw refresh token
         API-->>UI: 200 with a new access token and a rotated cookie
         UI->>API: replay the original GET once
-    else the row is already revoked
-        SVC->>DB: BEGIN, UPDATE every row of the family to REUSE_DETECTED
-        SVC->>DB: COMMIT
+    else the token is revoked while the session is live
+        SVC->>DB: BEGIN, UPDATE the session to REUSE_DETECTED, which revokes its tokens, COMMIT
         SVC-->>API: refused
         API-->>UI: 401 REFRESH_INVALID
         UI->>UI: clear the auth state and route to sign in
@@ -476,25 +475,44 @@ sequenceDiagram
 
 ### 8.2 Why the rotation is a database transaction
 
-The successor row and the `ROTATED` mark on its predecessor must commit together. If they did not, a crash between them would leave either two live tokens in one family or none, and the reuse rule would fire on ordinary traffic. The unique index on `replaced_by_id` is the second guard: a token cannot be replaced twice, so a racing pair of refreshes cannot both succeed.
+The successor row, the `ROTATED` mark on its predecessor and the session's new idle deadline must commit together. If they did not, a crash between them would leave either two live tokens in one session or none, and the reuse rule would fire on ordinary traffic. The unique index on `replaced_by_id` is the second guard: a token cannot be replaced twice, so a racing pair of refreshes cannot both succeed.
 
 ### 8.3 What the user sees when a token is replayed
 
-The legitimate holder is signed out, on every device in that family, and must sign in again. This is deliberate. A token presented twice is either stolen or a client bug, and the design refuses to guess. The client makes the case rare by keeping one refresh in flight and queueing the requests that arrive during it.
+The legitimate holder of that device is signed out and must sign in again. The account's other devices are untouched. This is deliberate. A token presented twice is either stolen or a client bug, and the design refuses to guess. The client makes the case rare by keeping one refresh in flight, queueing the requests that arrive during it, and sharing that lock across tabs. There is no backend grace window: an ambiguous refresh is treated as a session expiry, and a rotated token is never reused.
 
 ### 8.4 What ends a session
 
 | Event | Effect |
 | --- | --- |
-| Sign out | The presented token and its family are revoked with `LOGOUT` |
-| Password change | Every family is revoked with `PASSWORD_CHANGED`, and the token version is raised so live access tokens stop working |
-| Account deactivated | Every family is revoked with `ACCOUNT_DEACTIVATED` |
-| Replay detected | The family is revoked with `REUSE_DETECTED` |
-| Expiry | The row is marked `EXPIRED` and the request is refused |
+| Sign out on this device | The session is revoked with `LOGOUT` |
+| Sign out everywhere, or the customer revokes one device | The session or every session is revoked with `LOGOUT_ALL` or `SESSION_REVOKED` |
+| Password change, password reset or email change | Every session is revoked, and the token version is raised so live access tokens stop working |
+| Account suspended or deactivated | Every session is revoked with its own reason |
+| Administrator forces a sign-out | Every session is revoked with `ADMIN_REVOKED` |
+| Replay detected | That session is revoked with `REUSE_DETECTED` |
+| A day without a refresh | The session is revoked with `IDLE_TIMEOUT` at the next attempt |
+| Seven days after sign-in | The session is revoked with `ABSOLUTE_TIMEOUT`, however active it was |
 
 ### 8.5 Why there is no CSRF token on the refresh endpoint
 
 There is one, in a different form. The cookie is `SameSite=Lax`, the server requires an allowed `Origin` (or `Referer`), the client sends `X-Requested-With: XMLHttpRequest`, and CORS allows exactly one origin with credentials. A cross-site page can satisfy none of those four. Bearer endpoints need none of this, because another site's page cannot attach an `Authorization` header. `authentication-authorization.md` section 5 states the distinction.
+
+### 8.6 Password reset, including an assisted reset
+
+1. The customer, administrator or Super Admin posts their address to `auth/password/reset/`. The response is `202` whether or not the address matches an account.
+2. The service writes one `account_token` row: a 32-byte random token hashed into `token_hash`, `purpose = 'PASSWORD_RESET'`, an hour of life, the requesting address and IP. In the same transaction it marks the account's earlier live reset token consumed, so only the newest link works.
+3. The raw token is emailed to the address on the account. It is never stored, logged or returned in a response.
+4. The customer follows the link and posts the token and a new password to `auth/password/reset/confirm/`.
+5. Inside one transaction the service consumes the token with `UPDATE ... WHERE consumed_at IS NULL`, sets the password, raises `account.token_version`, revokes every live session with `PASSWORD_RESET`, and writes the audit row. A zero row count from the update means another request won the race, and this one is refused.
+6. An assisted reset is the same flow with `requested_by_id` set to the Super Admin who triggered it and the audit action `PASSWORD_RESET_BY_ADMIN`. The administrator never sees or chooses the password; the link goes to the mailbox on the account.
+
+### 8.7 Email change
+
+1. The signed-in customer posts the new address and their current password to `auth/email/change/`. The password is required because the address is the login identifier.
+2. The service writes one `account_token` with `purpose = 'EMAIL_CHANGE'`, the pending address in `payload`, a day of life, and marks the account's earlier live email-change token consumed. The link is emailed to the **new** address, which is the proof that the customer controls it.
+3. The customer follows the link and posts only the token. The new address is read from the token row, never from the request body, so a stolen session cannot redirect the confirmation to an address the attacker controls.
+4. The transaction consumes the token, moves `account.email` (and `uq_account_email` refuses an address that is already taken), raises `token_version`, revokes every session with `EMAIL_CHANGED`, and writes the audit row.
 
 ## 9. Workflow 7: Refund, full and partial
 
@@ -581,7 +599,7 @@ A `FAILED` refund records `failure_reason` and stays visible on the payment. A `
 | Payment | `billing` | One | Order | Payment row, order payment status |
 | Sign in | `accounts` | One | None | Refresh token row, access token issued |
 | Token refresh | `accounts` | One | Refresh token row | Successor row, predecessor marked `ROTATED` |
-| Replay detected | `accounts` | One | Refresh token rows of the family | Every row of the family revoked |
+| Replay detected | `accounts` | One | The session and its refresh token rows | The session revoked, which revokes every token row of it |
 | Guest cart merge | `cart`, `products`, `inventory` | One | Cart and cart lines | Merged cart lines, re-priced |
 | Refund request | `billing` | One | Payment | Refund row in `PENDING` |
 | Refund completion | `billing` | One | Payment, refund | Refund `COMPLETED`, `payment.refunded_amount` and status, order payment rollup |
@@ -603,8 +621,8 @@ A `FAILED` refund records `failure_reason` and stays visible on the payment. A `
 | Two partial refunds race for the same balance | They serialise on the payment row; the second sees the reduced balance and is refused if it no longer fits | Payment row lock and `ck_payment_refunded_amount_range` |
 | A refund request is retried | The idempotency key returns the original refund instead of creating a second one | `uq_refund_idempotency` |
 | A refund fails after the invoice was voided | The refund row records `FAILED` and the money record is unchanged; the invoice stays void | Refund status rules |
-| A refresh token is replayed | The whole family is revoked and both holders must sign in again | Rotation transaction in section 8 |
-| Two clients refresh at once with one token | The second is treated as a replay and ends the family; the client prevents it with a single-flight refresh | Rotation transaction and the client queue |
+| A refresh token is replayed | That session is revoked and the holder of that device must sign in again; other devices keep working | Rotation transaction in section 8 |
+| Two clients refresh at once with one token | The second is treated as a replay and ends that session; the client prevents it with a single-flight refresh shared across tabs | Rotation transaction and the client queue |
 | A delivered order is cancelled | Refused. Cancelling a delivered order is a return, which v1.0 does not model | Service layer |
 | The expiry job runs twice at the same time | The second run finds nothing to do, and the release index would reject a duplicate anyway | Status re-check and partial unique index |
 | The invoice PDF is requested for a voided invoice | Rendered with the void marking, amounts unchanged | Billing read path |
@@ -616,5 +634,10 @@ A `FAILED` refund records `failure_reason` and stays visible on the payment. A `
 | 1 | Whether a payment may be recorded before confirmation | Section 7 assumes payments are recorded only against a confirmed order. If payment before review is allowed, the rejection path needs a refund rule and the database assumptions need extending. | **Pending Approval** (O4 in `architecture-overview.md`) |
 | 2 | Whether a guest may build a browser-side cart | **Answered on 9 December 2026: yes, in the browser only**, merged at sign in as section 3.3 describes. No backend transaction changes. | **Accepted** (O3) |
 | 3 | Whether the reservation stays in the design | If removed, workflow 2 becomes a validation step and the release paths disappear, but the double-sale guard goes with them | Approved as designed (database assumption A1); flagged for confirmation only |
+| 4 | Whether a business account needs exactly one contact person or several | Workflow 8 assumes one, stored on the profile. Several would add a `customer_contact` table and change the application form and the review queue | **Open** (Q-11 in the decision and conflict register) |
+| 5 | Whether a customer may close their account with a pending order or an unpaid invoice | If closure must be blocked, it is a service check in the status change and the closure endpoint, not a constraint | **Open** (Q-12) |
+| 6 | Whether an administrator must change their password at first sign-in | Adds one nullable column and a check in the sign-in service; no transaction changes | **Open** (Q-13) |
+| 7 | Whether reading the audit trail is grantable to an ordinary administrator | Decides whether `audit.read` enters the permission catalogue; the read endpoint and its index are unchanged | **Open** (Q-14, Q-14b) |
+| 8 | Whether a reset or a sign-in checks an external compromised-password list | Adds an outbound call at reset time, and a privacy question about what is sent | **Open** (Q-15) |
 
 **Package status: Pending Review.**

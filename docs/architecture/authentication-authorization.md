@@ -11,7 +11,7 @@
 | Decision | AD-07, AD-25 in `architecture-decisions.md` |
 | Scope | Approved mechanism, its lifecycle and failure paths, the authorization model, and the security controls it depends on. No authentication is configured in code in this phase. |
 
-> **The mechanism is decided.** The project owner approved hybrid JWT authentication on 9 December 2026: a short-lived access token held in JavaScript memory and sent as a Bearer token, and a refresh token in a `Secure`, `HttpOnly` cookie, rotated on every use, single use, with reuse detection and family revocation. Django session authentication is no longer the recommendation; it is documented in section 9 as the alternative and as the reason the approved design carries the costs it carries. Nothing in this document is implemented in this phase.
+> **The mechanism is decided.** The project owner approved hybrid JWT authentication on 9 December 2026: a short-lived access token held in JavaScript memory and sent as a Bearer token, and a refresh token in a `Secure`, `HttpOnly` cookie, rotated on every use, single use, with reuse detection and session revocation. The project owner's later answers of the same day added the session entity, three account states, a token version, an audit trail, per-administrator permissions, emailed password reset for every actor and business approval on the customer profile; all of them are recorded in sections 3, 7, 8.7, 10.2a and 14. Django session authentication is no longer the recommendation; it is documented in section 9 as the alternative and as the reason the approved design carries the costs it carries. Nothing in this document is implemented in this phase.
 
 ## 1. What authentication has to do here
 
@@ -25,7 +25,7 @@ The constraints come from the project, not from a preference for one library.
 | Both a public storefront and an administrative dashboard use the same API | Every request must resolve to an account, and the account's role decides what it may do |
 | An administrator can be deactivated at any moment | The access token must be short-lived, and the role must be read from the database rather than trusted from the token |
 | Guests browse without an account | Most catalog reads work with no credentials at all |
-| A stolen credential must not stay useful | Refresh tokens rotate on every use, and a replay ends the whole token family |
+| A stolen credential must not stay useful | Refresh tokens rotate on every use, and a replay ends that device's session |
 | The project is academic and reviewed | Every mechanism here has to be explainable, and its failure paths have to be written down, not discovered in a demo |
 
 ## 2. The approved mechanism: a token pair
@@ -36,9 +36,9 @@ The constraints come from the project, not from a preference for one library.
 | Where the browser keeps it | JavaScript memory, in the React application's state. Never `localStorage`, never `sessionStorage`, never a cookie | A `Secure`, `HttpOnly`, `SameSite=Lax` cookie, scoped to the refresh and sign-out paths |
 | Lifetime | 15 minutes | 7 days |
 | What it carries | The account id, the token version, issue and expiry times. No role, no email, no name | Nothing readable. Its meaning is entirely the row it hashes to |
-| Server-side storage | None. It is verified by signature and expiry | One `refresh_token` row holding the SHA-256 hash, the family id, the expiry and the revocation state |
+| Server-side storage | None. It is verified by signature and expiry | One `session` row per device plus one `refresh_token` row per issued token, holding the SHA-256 hash, the expiry and the revocation state |
 | How it is sent | `Authorization: Bearer <token>` on API requests | Automatically by the browser, only to the refresh and sign-out endpoints |
-| Revocation | Not revocable individually. It expires, and the account's token version invalidates every access token of that account at once | Revocable individually and by family, at any moment |
+| Revocation | Not revocable individually. It expires, and the account's token version invalidates every access token of that account at once | Revocable individually and by session, at any moment |
 | What a database leak exposes | Nothing, because no access token is stored | Hashes only, which cannot be replayed |
 
 **Why the access token carries no role.** A role inside the token is a claim that stays true until the token expires, so a demoted administrator would keep administrator rights for up to 15 minutes. The permission classes in section 10 read `role`, `is_staff` and `is_superuser` from the `account` row on every request. That costs one primary-key read, and it means AD-08's rule (authorization is enforced in the API) holds without an exception.
@@ -53,27 +53,28 @@ The constraints come from the project, not from a preference for one library.
 
 1. The client posts the email and password to `POST /api/v1/auth/login/`.
 2. The service looks up the account by email, verifies the password with Django's hasher, and refuses if the account is inactive. A wrong email and a wrong password produce the same message and the same timing shape.
-3. The service creates a token family: a new `family_id`, one `refresh_token` row holding the hash of a fresh random token, and an access token signed with the account id and the current token version.
+3. The service creates a session: one `session` row holding the start time, the idle deadline of one day, the absolute deadline of seven days and the device description, then one `refresh_token` row in that session holding the hash of a fresh random token, and an access token signed with the account id and the current token version.
 4. The response body carries the access token and the account summary. The refresh token is set as a cookie and never appears in the body, so no script and no log sees it.
-5. Sign-in failures are logged with the account id when it exists, the IP and the reason. The password is never logged.
+5. A failed sign-in writes one `audit_log` row with `action = 'SIGN_IN_FAILED'` and `outcome = 'FAILURE'`, carrying the account id when it exists, the address, the IP and the reason. The password is never logged and never enters the audit row.
 
 ### 3.2 Refresh
 
 1. The browser calls `POST /api/v1/auth/refresh/`. The refresh cookie travels; the body is empty.
 2. The server checks the request's `Origin` (or `Referer` when `Origin` is absent) against the allowed origin, and requires the custom `X-Requested-With: XMLHttpRequest` header that the Axios client always sends. Section 6 explains why both checks exist.
 3. The server hashes the cookie value and looks up `refresh_token` by `token_hash`. An unknown hash is a 401 with no detail.
-4. If the row is already revoked, this is a reuse. Every row with the same `family_id` is revoked with `REUSE_DETECTED` in one transaction, and the request is refused with a 401 that tells the client to sign in again.
-5. If the row has expired, it is marked `EXPIRED` and the request is refused.
-6. If the account is inactive, the family is revoked with `ACCOUNT_DEACTIVATED` and the request is refused.
-7. Otherwise, in one transaction: insert the successor row with the same `family_id`, set the presented row to `revoked_reason = 'ROTATED'` with `replaced_by_id` pointing at the successor, and commit.
-8. The response carries a new access token and sets the new refresh cookie. The old cookie value is now worthless.
+4. The token's `session` row is loaded with it. If the session is already revoked, the device is signed out and the request is refused with a 401.
+5. If the token row is revoked while its session is still live, this is a reuse. The session is revoked with `REUSE_DETECTED` in one transaction, which revokes every token row of it, and the request is refused with a 401 that tells the client to sign in again. The account's other sessions are untouched.
+6. If the token has expired, or the session's idle deadline has passed, or its absolute deadline has passed, the session is revoked with `EXPIRED`, `IDLE_TIMEOUT` or `ABSOLUTE_TIMEOUT` and the request is refused. The three are distinguished because the audit trail should say which deadline ended the device.
+7. If the account is not `ACTIVE`, the session is revoked with `ACCOUNT_SUSPENDED` or `ACCOUNT_DEACTIVATED` and the request is refused.
+8. Otherwise, in one transaction: insert the successor row in the same session, set the presented row to `revoked_reason = 'ROTATED'` with `replaced_by_id` pointing at the successor, set `last_used_at` and move `idle_expires_at` one day forward, and commit. The absolute deadline is not touched, so a device that refreshes all day still ends seven days after it signed in.
+9. The response carries a new access token and sets the new refresh cookie. The old cookie value is now worthless.
 
 The full transaction is written out in `database-schema.md` section 4.8, because the guarantees are database guarantees, not application conventions.
 
 ### 3.3 Sign out
 
 1. The browser calls `POST /api/v1/auth/logout/` with the refresh cookie. The same origin and header checks as refresh apply.
-2. The service revokes the presented token and every row of its family with `LOGOUT`, in one transaction.
+2. The service revokes the presented token and its session with `LOGOUT`, in one transaction, which revokes every token row of that session. Other devices stay signed in.
 3. The cookie is cleared with the same attributes it was set with.
 4. The client discards the access token from memory. It would stop working within 15 minutes anyway, and immediately if the token version is raised.
 
@@ -81,19 +82,27 @@ The full transaction is written out in `database-schema.md` section 4.8, because
 
 | Event | What happens | Revocation reason |
 | --- | --- | --- |
-| Password change | Every family of the account is revoked and the token version is raised, so existing access tokens stop working too | `PASSWORD_CHANGED` |
-| Account deactivated by an administrator | Every family is revoked; the next request fails | `ACCOUNT_DEACTIVATED` |
-| Administrator forces a sign-out | Every family of that account is revoked | `ADMIN_REVOKED` |
-| Refresh token replayed | The whole family is revoked, including the newest token | `REUSE_DETECTED` |
-| Refresh token expired | The row is marked and the request refused | `EXPIRED` |
+| Password change | Every session of the account is revoked and the token version is raised, so existing access tokens stop working too | `PASSWORD_CHANGED` |
+| Password reset, including an assisted reset by a Super Admin | Every session is revoked and the token version is raised | `PASSWORD_RESET` |
+| Email change confirmed | Every session is revoked and the token version is raised, because the address is the login identifier | `EMAIL_CHANGED` |
+| Customer signs out on one device | That session ends | `LOGOUT` |
+| Customer revokes one device from the session list | That session ends | `SESSION_REVOKED` |
+| Customer signs out everywhere | Every live session of the account ends | `LOGOUT_ALL` |
+| Account suspended by an administrator | Every live session is revoked; the next request fails | `ACCOUNT_SUSPENDED` |
+| Account deactivated | Every live session is revoked; the next request fails | `ACCOUNT_DEACTIVATED` |
+| Administrator forces a sign-out | Every session of that account is revoked | `ADMIN_REVOKED` |
+| Refresh token replayed | That session is revoked, including its newest token | `REUSE_DETECTED` |
+| Refresh token expired | The session is revoked and the request refused | `EXPIRED` |
+| No refresh for a day | The session is revoked at the next attempt | `IDLE_TIMEOUT` |
+| Seven days since sign-in | The session is revoked at the next attempt, however active it was | `ABSOLUTE_TIMEOUT` |
 
 ## 4. Why rotation and reuse detection, and what they cost
 
 Rotation turns a long-lived credential into a chain of single-use credentials. The cost is one extra row per refresh and one extra write per refresh. The benefit is that a stolen refresh token is usable at most once, and that the theft becomes visible.
 
-**The detection rule.** A refresh token that is presented twice is either a stolen token or a client bug. Both are treated the same way: the family dies. This is deliberately harsh, because the alternative (accept the second use) means an attacker with a stolen token keeps a session indefinitely. The user's experience is one unexpected sign-in, which is the correct trade for a financial application.
+**The detection rule.** A refresh token that is presented twice is either a stolen token or a client bug. Both are treated the same way: that session ends. This is deliberately harsh, because the alternative (accept the second use) means an attacker with a stolen token keeps a session indefinitely. The user's experience is one unexpected sign-in, which is the correct trade for a financial application.
 
-**The race that is not a bug.** Two requests refreshing at the same moment with the same token is the reuse case, and the second one loses. The client avoids it with a single in-flight refresh and a queue of waiting requests (section 8.3), so in practice the second request never happens. If it does, the user signs in again; the design does not add a grace window, because a grace window is a window for the attacker too.
+**The race that is not a bug.** Two requests refreshing at the same moment with the same token is the reuse case, and the second one loses. The client avoids it with a single in-flight refresh, a queue of waiting requests and a lock shared across tabs (section 8.3), so in practice the second request never happens. If it does, the user signs in again. The project owner decided this explicitly: there is no backend grace window, because a grace window is a window for the attacker too. A refresh that fails ambiguously is treated as a session expiry rather than retried, and a rotated token is never reused by the client.
 
 **What is not stored.** The raw refresh token is never stored, never logged and never returned in a body. Only its SHA-256 hash is stored. A leaked database dump cannot be replayed as a session.
 
@@ -128,7 +137,7 @@ The refresh endpoint is `POST` only. A `GET` that rotates a token is a CSRF hole
 
 1. Keeps the access token in memory only, and attaches it with an Axios request interceptor.
 2. On a 401 with the code `TOKEN_EXPIRED`, performs one refresh, replays the original request, and queues any other requests that arrive during the refresh so they do not each start their own.
-3. On a 401 from the refresh itself, clears the state and routes to sign in. It does not retry the refresh, because a refused refresh means the family is gone.
+3. On a 401 from the refresh itself, clears the state and routes to sign in. It does not retry the refresh, because a refused refresh means the session is gone. It holds one refresh in flight at a time and shares that lock across tabs through the browser's storage events, so two tabs cannot present the same token at once.
 4. On a full page reload, calls refresh once at start-up to obtain an access token, since memory did not survive the reload.
 
 ## 6. XSS: what `HttpOnly` does and does not do
@@ -141,7 +150,7 @@ The refresh endpoint is `POST` only. A `GET` that rotates a token is a CSRF hole
 | Script reads the access token from memory and exfiltrates it | No. The token is in JavaScript memory, which is where the application uses it. The limit is its 15-minute life and the fact that the account's token version can invalidate it. |
 | Script acts as the user while the page is open: reads their orders, places an order, changes their address | No. Any script in the origin can do what the page can do. This is true of session authentication as well, and it is why output escaping and CSP matter more than the credential format. |
 | Script calls the refresh endpoint from the page and keeps itself supplied with access tokens | Partly. The refresh succeeds, because the request comes from the correct origin with the cookie, so the attacker gains a session for as long as the tab is open. What it cannot do is take the refresh token away and use it from another machine. |
-| A stolen refresh token replayed later | Yes, once. Rotation and reuse detection make the second use end the family. |
+| A stolen refresh token replayed later | Yes, once. Rotation and reuse detection make the second use end that device's session. |
 
 The consequences for the implementation are concrete:
 
@@ -159,11 +168,16 @@ The consequences for the implementation are concrete:
 | Setting | Value | Reason |
 | --- | --- | --- |
 | `ACCESS_TOKEN_LIFETIME` | 15 minutes | Long enough to cover a working screen, short enough that a leaked token expires quickly |
-| `REFRESH_TOKEN_LIFETIME` | 7 days | A week is a reasonable session for a storefront, and the row is revocable at any moment |
-| `ROTATE_REFRESH_TOKENS` | `True`, implemented by this design's own service rather than a library default | Rotation is the point of the refresh table, and the service owns the family logic |
+| `REFRESH_TOKEN_LIFETIME` | 7 days, matching the session's absolute deadline | A week is a reasonable session for a storefront, and the session is revocable at any moment |
+| `SESSION_IDLE_WINDOW` | 1 day | A device that has not refreshed in a day is signed out. The value is written into `session.idle_expires_at` on each refresh, so changing the setting cannot extend a session already in flight |
+| `SESSION_ABSOLUTE_WINDOW` | 7 days from sign-in | Rotation never extends it. `ck_session_absolute_window` holds the row to it |
+| `ACCOUNT_TOKEN_RESET_LIFETIME` | 1 hour | A reset link that sits in an inbox overnight is a link an attacker can use tomorrow |
+| `ACCOUNT_TOKEN_EMAIL_CHANGE_LIFETIME` | 24 hours | Long enough for a working day, short enough to be worth little to a thief. `ck_account_token_short_lived` caps every token at a day |
+| `ROTATE_REFRESH_TOKENS` | `True`, implemented by this design's own service rather than a library default | Rotation is the point of the refresh table, and the service owns the session and rotation logic |
 | `ALGORITHM` | HS256 with a secret from the environment | One deployment, one signing key. RS256 buys nothing without a second party verifying the tokens |
 | `SIGNING_KEY` | `JWT_SIGNING_KEY` in the environment, never in the repository | A secret in Git is a secret that has leaked |
-| Token version | `account.token_version`, raised on password change and on forced sign-out | One write invalidates every access token of an account, without a per-request blacklist |
+| Token version | `account.token_version`, raised on a password change, a password reset, an email change, a forced sign-out, a suspension and a deactivation | One write invalidates every access token of an account, without a per-request blacklist |
+| Account states | `account.status` in `ACTIVE`, `SUSPENDED`, `DEACTIVATED` | Only `ACTIVE` may sign in. A suspension and a closure are different events and are recorded differently |
 
 ### 7.2 Cookie settings
 
@@ -175,7 +189,7 @@ The consequences for the implementation are concrete:
 | `SameSite` | `Lax` | Blocks cross-site subrequests while keeping ordinary navigation working |
 | `Path` | `/api/v1/auth/` | The cookie is sent to the refresh and sign-out endpoints only |
 | `Domain` | Not set | A host-only cookie cannot leak to a sibling subdomain |
-| `Max-Age` | 7 days, matching the row | The browser and the database agree on when the session ends |
+| `Max-Age` | 7 days, matching the session's absolute deadline | The browser and the database agree on when the session ends |
 
 ### 7.3 Transport, headers and platform settings
 
@@ -202,8 +216,8 @@ Authentication is one control among several. These are the rest, and each one is
 | Hashing | Django's `PBKDF2-SHA256` by default, with Argon2 first if the team installs it. A salted, deliberately slow hash, never a fast digest, never a reversible form |
 | Validators | Django's four default validators: minimum length, common password, numeric-only, similarity to the account's own data |
 | Storage | The hash only. No plaintext anywhere, no password in a log, no password in an error message |
-| Reset | A single-use token with a short life, delivered by email, invalidated on use. Out of scope for the v1.1 demo, and the endpoint is not stubbed |
-| Change | Requires the current password, revokes every refresh family and raises the token version |
+| Reset | A single-use `account_token`, valid for an hour, delivered by email and invalidated on use. In scope for every actor as of v1.2, with an assisted reset available to a Super Admin |
+| Change | Requires the current password, revokes every session and raises the token version |
 
 ### 8.2 Rate limiting
 
@@ -261,7 +275,11 @@ Product images are the only uploads in the system.
 | Stock adjusted | Who, the product, the delta, the reason |
 | Settings changed | Which setting, the old and new value, who |
 
-Audit rows are append-only in the application: no endpoint updates or deletes them. They hold identifiers and amounts, never a password, a token or a card value.
+These events are rows in `audit_log`, one row per action, written in the same transaction as the change they record. A refused action is written after its transaction rolls back, with `outcome = 'FAILURE'`.
+
+The table is append-only: the application's database role holds `INSERT` and `SELECT` on it and no `UPDATE` or `DELETE`, so an endpoint cannot rewrite history even if one were written to try. `ck_audit_log_no_secrets` rejects a value map that carries a credential key, so a password, a hash or a token cannot reach the trail by accident. `previous_values` and `new_values` hold only the fields that changed, and `target_label` keeps the row readable after the target is renamed or removed.
+
+The action codes are defined in one module and listed in `docs/use-cases/decision-and-change-map.md`; the database checks their shape rather than holding a closed list, because the set grows with each phase and a missing enum value would fail a real administrative action at run time.
 
 ### 8.8 Headers and transport
 
@@ -281,18 +299,18 @@ This section is kept because the comparison is part of the design record, and be
 | --- | --- | --- |
 | Credential in the browser | One `HttpOnly` session cookie | Access token in memory plus an `HttpOnly` refresh cookie |
 | What a database leak exposes | Session keys, which are live credentials unless hashed and expired | Refresh token hashes only, which cannot be replayed |
-| Immediate sign-out everywhere | One row deleted | Every family revoked, plus the token version raised |
+| Immediate sign-out everywhere | One row deleted | Every session revoked, plus the token version raised |
 | Role change takes effect | Immediately, because the account is loaded per request | Immediately, because the role is read from the account per request |
-| Revocation of one device | Delete that session | Revoke that family; other devices keep their families |
-| Server-side storage | One session row per signed-in browser | One row per issued refresh token, so one per refresh, not per browser |
+| Revocation of one device | Delete that session | Revoke that session; the account's other sessions keep working |
+| Server-side storage | One session row per signed-in browser | One `session` row per signed-in browser plus one row per issued refresh token, so one per refresh |
 | CSRF surface | Every unsafe request | Only the refresh, sign-out, sign-in and registration endpoints |
-| Custom security code | Near zero | Rotation, reuse detection, family revocation, the client refresh queue, and the origin and header checks |
+| Custom security code | Near zero | Rotation, reuse detection, session revocation, the client refresh queue, and the origin and header checks |
 | Horizontal scaling | Shared database session store | Native |
 | Mobile or third-party clients later | Awkward | Native |
 | Debugging | Cookie and row are both inspectable | Token expiry bugs look like 401s unless the client logs the code |
 | Fit for this project | Workable, simpler, fewer ways to be wrong | Chosen. More code, and the code is the interesting part of the review |
 
-**What the team gives up by choosing JWT.** The session option revokes with one delete and needs almost no custom code. The approved design revokes by family, needs the rotation service, and needs the client's refresh queue. The two things it buys are a refresh token that cannot be replayed after a database leak and a credential model that a mobile client or a separate API consumer could use without being redesigned.
+**What the team gives up by choosing JWT.** The session option revokes with one delete and needs almost no custom code. The approved design revokes by session, needs the rotation service, and needs the client's refresh queue. The two things it buys are a refresh token that cannot be replayed after a database leak and a credential model that a mobile client or a separate API consumer could use without being redesigned.
 
 **When session authentication would be the better answer.** A single-origin browser application with no prospect of another client, and a team with no time to get rotation right. That was the earlier recommendation in version 1.0 of this document, and the owner chose the other path with that trade in view.
 
@@ -307,9 +325,11 @@ Authorization answers a different question from authentication: not who you are,
 | Guest | No row anywhere | Anonymous. Public reads only, plus a browser-side cart. |
 | Customer | `account.role = 'CUSTOMER'` with one `customer_profile` | Own data, own documents, own cart. |
 | Admin | `account.role = 'ADMIN'` and `is_staff = true` | The dashboard and the administrative operations, including refunds. |
-| Super Admin | The above, plus `is_superuser = true` | The above, plus creating administrator accounts. |
+| Super Admin | The above, plus `is_superuser = true` | The above, plus creating administrator accounts, changing what an administrator may do, and triggering a password reset for an administrator. |
 
 Two role values only. Super Admin is a flag on an administrator, not a third role, which the approved database design fixes with two check constraints: `is_staff` is true exactly when the role is `ADMIN`, and `is_superuser` can only be true on a staff account.
+
+A customer's business privileges are not a role and not a flag. They come from `customer_profile.approval_status`: only an `APPROVED` business profile may request a quotation, and a `PENDING_REVIEW` or `REJECTED` profile may not. Every other customer right is unchanged by approval, which is why approval is checked in the two permission classes that guard business actions rather than in the role.
 
 ### 10.2 Permission classes
 
@@ -320,6 +340,21 @@ Two role values only. Super Admin is a flag on an administrator, not a third rol
 | `IsAdmin` | Authenticated, `role = 'ADMIN'`, `is_staff = true` | Every administrative endpoint, including refunds |
 | `IsSuperAdmin` | `IsAdmin` and `is_superuser = true` | Creating and listing administrator accounts |
 | Object scope | The queryset starts from `request.user.customer_profile` | Every customer-owned document |
+| `HasAdminPermission` | `IsAdmin`, then the account's `admin_permission` rows are applied to the baseline: every `DENY` removes a capability, every `ALLOW` adds one | Administrative actions that are individually grantable, such as approving refunds, reviewing business applications or reading the audit trail |
+
+### 10.2a The permission layer above the role
+
+The role gives a baseline. `admin_permission` adjusts that baseline per administrator, and the resolution is fixed and always the same order:
+
+1. Start from the baseline the `IsAdmin` class grants for the role.
+2. Subtract every `DENY` row the administrator holds. A denial always wins over the baseline.
+3. Add every `ALLOW` row. A grant only ever adds.
+4. A `DENY` for a capability the baseline does not grant, and an `ALLOW` for a capability the catalogue does not contain, are both refused when the row is written, so a stored row always means something.
+5. No row, of either effect, changes a control or an invariant. A permission decides which endpoints and service methods an administrator may call. It never decides whether stock may go negative, whether an invoice may be edited after issue, or whether a total may be recalculated by the client.
+6. A Super Admin holds every capability implicitly, and the catalogue contains no Super Admin capability, so there is no code an ordinary administrator could be granted that would reach a Super Admin action. A row against a Super Admin's account is refused by the service.
+7. Only a Super Admin writes these rows, an administrator may read their own, and `ck_admin_permission_not_self_grant` stops a grant that names its own holder. Every write writes an `audit_log` row in the same transaction.
+
+The catalogue itself is defined in one module and listed in `docs/use-cases/decision-and-change-map.md`. Codes follow `resource` or `resource.action`, for example `refund.approve` or `customer.suspend`.
 
 ### 10.3 Access matrix
 
@@ -337,8 +372,13 @@ Two role values only. Super Admin is a flag on an administrator, not a third rol
 | Payments | No | Create a simulated card payment on own order | Record cash or transfer payments | Same as Admin |
 | Refunds | No | Read the refunds on their own orders | Create, process, complete, fail or reject a refund | Same as Admin |
 | Inventory and stock ledger | No | No | Read, adjust | Same as Admin |
-| Customer accounts | No | No | Read, deactivate | Same as Admin |
-| Administrator accounts | No | No | No | Create, list |
+| Customer accounts | No | No | Read, suspend, reactivate, deactivate | Same as Admin |
+| Business applications | No | Submit and resubmit own application, read own status | Read the review queue, approve, reject with a reason | Same as Admin |
+| Own sessions | No | Read own session list, revoke own device, sign out everywhere | Read any account's sessions, revoke them | Same as Admin |
+| Own password | No | Reset through an emailed link | Reset own through an emailed link; trigger a reset for an administrator | Reset own, and trigger one for an administrator |
+| Audit trail | No | No | Read, subject to the open question on whether this is grantable at all (see section 14) | Read |
+| Administrator permissions | No | No | Read own rows | Grant, deny, revoke |
+| Administrator accounts | No | No | No | Create, list, suspend, deactivate |
 | Store settings | No | No | Read, update | Read, update |
 | Dashboard summary | No | No | Read | Read |
 
@@ -372,6 +412,9 @@ These rules come from the approved database design (section 6) and are repeated 
 6. **Deactivation is a server decision.** A deactivated account cannot sign in, its refresh families are revoked, and its access tokens stop working when the token version is raised.
 7. **Every query goes through the ORM with bind parameters.** No string-built SQL, so a value cannot be read as code.
 8. **The application's database role is not a superuser.** Migrations run under a separate role. One injection bug does not become a total compromise.
+9. **A permission row cannot create a capability.** The catalogue contains no Super Admin capability, `ck_admin_permission_not_self_grant` forbids a grant that names its own holder, and the service refuses a row written against a Super Admin's account. An `ALLOW` adds an existing, catalogued capability and nothing more.
+10. **A permission row cannot bypass a control.** The permission layer gates endpoints and service methods. It is never consulted by a check constraint, a state machine or a server-side total, so no grant can let an administrator confirm an order twice, edit an issued invoice, or take stock below zero.
+11. **Changing what an administrator may do is itself an audited action.** Every write to `admin_permission` writes an `audit_log` row with the previous and new effect in the same transaction, so a permission cannot be widened without a record of who widened it.
 
 ## 12. Guest access and the guest cart
 
@@ -392,30 +435,56 @@ These rules come from the approved database design (section 6) and are repeated 
 | Sign-in errors | One message and one timing shape for both a wrong email and a wrong password, so the endpoint does not confirm which accounts exist |
 | Registration errors | The email uniqueness error is unavoidable and is accepted; the response says the address is already registered without revealing anything else |
 | Session fixation | Not applicable to bearer tokens. The refresh token is new on every sign in and on every rotation, so a pre-set value is useless |
-| Sign out | The refresh family is revoked server-side, the cookie is cleared, and the access token is dropped from memory |
-| Password change | Every refresh family is revoked and the token version is raised |
+| Sign out | The session is revoked server-side, the cookie is cleared, and the access token is dropped from memory. Other devices stay signed in |
+| Session list | A customer sees their own sessions with device, start time, last use and address, and can end one or all of them |
+| Password change | Every session is revoked and the token version is raised |
+| Password reset | A single-use link, valid for an hour, delivered to the address on the account. Confirming it revokes every session and raises the token version |
+| Email change | A single-use link, valid for a day, sent to the new address, with the new address taken from the token row and never from the request body. Confirming it revokes every session and raises the token version |
+| Reset request disclosure | The request response is the same whether or not the address matches an account, so the endpoint cannot be used to enumerate customers |
+| Assisted reset | A Super Admin may trigger a reset for an administrator. The administrator never sees or chooses the password; the link goes to the mailbox on the account, and the action is audited |
 | Throttling | Sign in, registration, refresh, password change and refunds are limited, per the table in section 8.2 |
 | Cookies | `HttpOnly`, `Secure` in production, `SameSite=Lax`, host-only, path-scoped to the auth endpoints |
 | CSRF | Enforced on the cookie endpoints and on sign in and registration, by the four checks in section 5.2 |
 | XSS | Escaping by default, no `dangerouslySetInnerHTML`, a CSP with no `unsafe-inline`, no third-party scripts |
 | Logging | Sign-in success and failure, refresh reuse, sign-out and refunds are logged with identifiers, never with a password or a token |
-| Administrator sessions | Same lifetimes as customer sessions in v1.1. A shorter access lifetime for the dashboard is a reasonable later addition and is recorded as an open point below. |
+| Administrator sessions | Same lifetimes as customer sessions: a one-day idle window and a seven-day absolute window. A shorter access lifetime for the dashboard is a reasonable later addition and is recorded as an open point in section 14. |
 
-## 14. Decisions awaiting approval
+## 14. Decisions resolved, and what is still open
 
-| # | Decision | Recommendation | Why it needs approval |
+The project owner answered the questions this document raised. Each answer is recorded with the change it caused, so the reasoning does not have to be reconstructed later.
+
+| # | Decision | Answer | What changed |
 | --- | --- | --- | --- |
-| 1 | Access token lifetime | 15 minutes | A product decision as much as a security one: a shorter life means more refreshes, a longer one means a longer window after a leak |
-| 2 | Refresh token lifetime | 7 days, with rotation | Decides how long a forgotten device stays signed in |
-| 3 | A shorter access lifetime for the admin dashboard | Not in v1.1; revisit if the dashboard is exposed beyond the demo | Extra client complexity for a small gain at this stage |
-| 4 | Argon2 as the password hasher | Optional; PBKDF2 is acceptable and is the default | Adds a dependency for a marginal gain |
-| 5 | Multi-factor authentication for administrators | Out of scope for v1.1 | It would be the right answer for a production system handling real orders |
-| 6 | Password reset by email | Out of scope for v1.1; no endpoint is stubbed | It needs an email path and a token table, and it is not part of the assessed scope |
+| 1 | Access token lifetime | 15 minutes, unchanged | None |
+| 2 | Refresh token lifetime | Seven days, but as a session's absolute deadline, not as a per-token expiry that rotation can extend | `session.absolute_expires_at`, `ck_session_absolute_window` |
+| 3 | A shorter access lifetime for the admin dashboard | Not now | None; still an open point below |
+| 4 | Argon2 as the password hasher | PBKDF2, unchanged | None |
+| 5 | Multi-factor authentication for administrators | Out of scope | None |
+| 6 | Password reset by email | **In scope for every actor**: a customer, an administrator and a Super Admin each recover their own account through an emailed link, and a Super Admin may also trigger a reset for an administrator | `account_token` with the `PASSWORD_RESET` purpose, section 4.10 of `database-schema.md`, and SMTP as a deployment dependency |
+| 7 | A grace window for a rotated refresh token | No backend grace window. Ambiguous failures are treated as a session expiry, and the client serialises refreshes across tabs and never reuses a rotated token | Section 4, section 8.3, no grace column on `refresh_token` |
+| 8 | What a session is | Its own entity: one session per device, refresh tokens rotate inside it, idle window one day, absolute window seven days, reuse revokes that session only | `session`, `refresh_token.session_id` |
+| 9 | Account states | Three: `ACTIVE`, `SUSPENDED`, `DEACTIVATED`, in a column | `account.status` |
+| 10 | Invalidating access tokens already issued | Through `account.token_version`, raised on every credential change, forced sign-out, suspension and deactivation | `account.token_version` |
+| 11 | Per-administrator permissions | `ALLOW` and `DENY` rows over the role baseline, from a code-defined catalogue that excludes Super Admin capabilities | `admin_permission`, section 10.2a |
+| 12 | A central audit trail | Every administrative action, success and failure, with the values before and after, never a credential | `audit_log`, section 8.7 |
+| 13 | Business approval | A review queue with a decision, a reviewer, a time and a reason; a rejection may be corrected and resubmitted; a rejected upgrade returns the profile to individual | `customer_profile.approval_status` and its three companions |
+
+Still open with the project owner. None of these blocks the design, and each is recorded in `docs/use-cases/decision-and-conflict-register.md`:
+
+| # | Open question | Why it is not settled here |
+| --- | --- | --- |
+| 1 | Does a business account need exactly one contact person, or may it have several? | A policy answer. Several would add a `customer_contact` table |
+| 2 | May a customer close their account while an order is pending or an invoice is unpaid? | A policy answer. If closure must be blocked, it is a service check, not a constraint |
+| 3 | Must an administrator change their password at first sign-in? | A policy answer. It would add `account.password_changed_at` and a sign-in check |
+| 4 | Is reading the audit trail a grantable permission, or never grantable to an ordinary administrator? | It decides whether `audit.read` enters the permission catalogue. The table is unchanged either way |
+| 5 | Should a reset or a sign-in be checked against an external list of compromised passwords? | An outbound dependency, and a privacy question about sending a password prefix to a third party |
+
+Two documentation gaps are recorded rather than closed: the requirements baseline v2 is not in this repository, so no rule number outside the quoted section 8 set is used anywhere; and "sensitive operation" is used in the access rules without a definition, so the permission catalogue names operations explicitly instead of relying on the phrase.
 
 ## 15. What the implementation phase must do first
 
 1. Configure the token settings, the cookie attributes and the platform settings in section 7 before writing the first view, so no endpoint is written against the wrong assumption.
-2. Build the refresh service with its transaction (rotation, reuse detection, family revocation) and test it against the failure paths in section 3.4 before any endpoint depends on it.
+2. Build the session and refresh services with their transactions (sign-in, rotation, reuse detection, session revocation) and test them against the failure paths in section 3.4 before any endpoint depends on it.
 3. Write the permission classes and their tests before the endpoints that use them.
 4. Implement the four CSRF checks in section 5.2 for the refresh, sign-out, sign-in and registration endpoints.
 5. Implement the client refresh queue in section 5.3, and test the reload path.

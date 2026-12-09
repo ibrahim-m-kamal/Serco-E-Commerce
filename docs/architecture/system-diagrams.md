@@ -128,7 +128,7 @@ flowchart LR
         Ser["Serializers<br/>shape and validation"]
         Services["Service functions<br/>rules and transactions"]
         Selectors["Selectors<br/>read querysets"]
-        Models["Models<br/>23 tables across 9 modules"]
+        Models["Models<br/>27 tables across 9 modules"]
         URLs --> Views
         Views --> Perm
         Views --> Ser

@@ -56,6 +56,12 @@ Statuses are used consistently across the package: the same ID in `architecture-
 | AD-27 | Refund integrity: cumulative limit, idempotency, completed-only | **Approved** rules, proposed mechanics |
 | AD-28 | Security controls baseline: CSRF, XSS, headers, uploads, secrets, limits, audit | **Approved** |
 | AD-29 | The order payment status is a derived rollup, never a hand-set value | **Approved** |
+| AD-30 | A session entity, one per signed-in device, with an idle and an absolute deadline | **Approved** (owner, 9 December 2026) |
+| AD-31 | Three account states, and a token version that invalidates access tokens already issued | **Approved** (owner, 9 December 2026) |
+| AD-32 | One append-only audit trail for every administrative action, with two approved JSONB columns | **Approved** (owner, 9 December 2026) |
+| AD-33 | Per-administrator `ALLOW` and `DENY` rows over the role baseline | **Approved** (owner, 9 December 2026) |
+| AD-34 | Password reset by email for every actor, and one `account_token` table for reset and email change | **Approved** (owner, 9 December 2026) |
+| AD-35 | Business approval lives on the customer profile, with resubmission after a rejection | **Approved** (owner, 9 December 2026) |
 
 ---
 
@@ -419,7 +425,7 @@ Statuses are used consistently across the package: the same ID in `architecture-
 
 ---
 
-## AD-25 Refresh tokens rotate, are single use, and a reuse ends the family
+## AD-25 Refresh tokens rotate, are single use, and a reuse ends the session
 
 **Status:** **Approved** by the project owner on 9 December 2026, as part of the authentication decision.
 
@@ -430,9 +436,9 @@ Statuses are used consistently across the package: the same ID in `architecture-
 2. A refresh token rotated on every use, single use, with reuse detection and family revocation.
 3. A long-lived refresh token with no server-side record at all.
 
-**Decision.** Option 2.
+**Decision.** Option 2, amended the same day by AD-30: the chain lives inside a session, so the unit that is revoked is one device rather than a bare family id.
 
-**Consequences.** Every refresh costs one insert and one update, and the family id links the chain, so the rotation history is auditable. A token presented twice is treated as stolen: the whole family is revoked, which signs out the legitimate holder as well. That is the intended trade, because the alternative leaves an attacker with a working session. Two clients refreshing with the same token at the same moment is the reuse case, so the client must keep one refresh in flight and queue the rest. Option 3 was rejected because a token the server cannot revoke is a session the server cannot end, and because reuse cannot be detected without a row.
+**Consequences.** Every refresh costs one insert and one update, and `refresh_token.session_id` links the chain, so the rotation history is auditable. A token presented twice is treated as stolen: that session is revoked, which signs out the legitimate holder of that device as well. That is the intended trade, because the alternative leaves an attacker with a working session. Two clients refreshing with the same token at the same moment is the reuse case, so the client must keep one refresh in flight and queue the rest. The owner also decided there is no backend grace window: an ambiguous refresh is treated as a session expiry, and a rotated token is never reused. Option 3 was rejected because a token the server cannot revoke is a session the server cannot end, and because reuse cannot be detected without a row.
 
 ## AD-26 Refunds are their own records, full or partial
 
@@ -494,5 +500,95 @@ Statuses are used consistently across the package: the same ID in `architecture-
 
 **Consequences.** `sales_order.payment_status` is recomputed, in the same transaction, from the completed payments and the completed refunds, by one service function in `billing`. `payment.status` describes one attempt. `refund.status` describes one refund operation. No endpoint accepts a payment status as input. Option 3 was rejected because the rule would then exist in as many places as there are writers, and the first one to be forgotten produces an order that says `PAID` with a refund against it. The database keeps the three value lists as check constraints so an out-of-set value cannot be stored even by a migration.
 
+
+## AD-30 A session entity, one per signed-in device
+
+**Status:** **Approved** by the project owner on 9 December 2026.
+
+**Context.** The approved authentication design stored one `refresh_token` row per issued token, linked into a chain by a `family_id` UUID that had no row of its own. That answered "is this token still valid" and nothing else. It could not answer "where am I signed in", could not end one device without ending every device, and could not express two different deadlines, because a bare id cannot carry a start time, a last use or a device description.
+
+**Options considered.**
+1. Keep the bare `family_id` and derive the session list from the token rows.
+2. Add a `session` table, one row per sign-in, with the refresh tokens belonging to it.
+3. Keep one refresh token per device, not rotated, and treat the row as the session.
+
+**Decision.** Option 2.
+
+**Consequences.** A session holds `started_at`, `last_used_at`, `idle_expires_at`, `absolute_expires_at`, the device description and the revocation state. The idle window is one day from the last refresh and the absolute window is seven days from sign-in; rotation moves the first and never the second, and `ck_session_absolute_window` and `ck_session_idle_window` hold both in the row rather than in configuration. A detected reuse revokes that session only, so a replayed token on one device does not sign the customer out everywhere. `refresh_token.session_id` replaces `family_id`, and `user_agent` and `ip_address` move to the session, where they describe one device instead of being repeated on every rotation row. Option 1 was rejected because the session list would be a window function over the token table and the two deadlines would have no home. Option 3 was rejected because it gives up rotation, and with it reuse detection.
+
+## AD-31 Three account states, and a token version that invalidates access tokens already issued
+
+**Status:** **Approved** by the project owner on 9 December 2026.
+
+**Context.** `account.is_active` was a boolean. It could not distinguish a temporary suspension from a permanent closure, and the two are different events with different audit and support consequences. Separately, a password change revoked every refresh token but left access tokens alive for up to fifteen minutes, which is exactly the window an attacker who has just been locked out would use.
+
+**Options considered.**
+1. Keep `is_active`, and treat every inactive account the same.
+2. Add `account.status` with three values, and add `account.token_version` for access-token invalidation.
+3. Add a blacklist table of revoked access-token identifiers.
+
+**Decision.** Option 2.
+
+**Consequences.** `account.status` is `ACTIVE`, `SUSPENDED` or `DEACTIVATED`, with `ck_account_status` and `ix_account_role_status` in place of `ix_account_role_active`. The allowed transitions are enforced in the service layer, because a constraint can see a row's state but not the path it took. `account.token_version` is raised on a password change, a password reset, an email change, a forced sign-out, a suspension and a deactivation; the access token carries the version it was issued with and the permission layer compares it on every request, so invalidation is immediate and needs no per-request lookup of anything but the account row it already reads. Option 3 was rejected because a blacklist grows with every sign-out and has to be consulted on every request, which is a worse trade than one integer on a row that is read anyway.
+
+## AD-32 One append-only audit trail, with two approved JSONB columns
+
+**Status:** **Approved** by the project owner on 9 December 2026.
+
+**Context.** The design recorded stock movements and nothing else. No table answered "who suspended this customer, when, and what did the record say before". Business approval, permission changes, status changes, resets and content edits all need that answer, and an application log file does not survive a redeploy or a container.
+
+**Options considered.**
+1. A per-module history table for each entity that needs one.
+2. One central `audit_log`, with the changed fields stored in two `JSONB` columns.
+3. One central `audit_log`, with a fixed set of columns for every possible field.
+
+**Decision.** Option 2. The two `JSONB` columns are an explicitly approved exception to the design's no-`JSONB` convention, recorded as such in `database-schema.md` section 2.
+
+**Consequences.** Every administrative action writes one row, in the same transaction as the change, with the actor, the actor's role at the time, the action code, the target, the outcome, the reason and the values before and after. A refused action writes a `FAILURE` row after its transaction rolls back. `ck_audit_log_no_secrets` rejects a value map that carries a credential key, and `ck_audit_log_failure_changed_nothing` stops a failure claiming values after it. The table is append only: the application's role holds `INSERT` and `SELECT` and no `UPDATE` or `DELETE`. The action code is checked for shape but not against a closed list, because the set grows with each phase and a missing enum value would fail a real administrative action at run time. Option 1 was rejected because the same rule would be written once per module and the cross-cutting question ("what did this administrator do this month") would need a union over ten tables. Option 3 was rejected because a fixed column set cannot hold a shape that differs by action, and a serialised string could not be queried.
+
+## AD-33 Per-administrator `ALLOW` and `DENY` rows over the role baseline
+
+**Status:** **Approved** by the project owner on 9 December 2026.
+
+**Context.** Two administrators were identical. The only way to give one of them the refund queue was to give it to everybody, and there was no way to take one capability away from one administrator without inventing a fourth role.
+
+**Options considered.**
+1. Add more roles.
+2. A per-account permission table with `ALLOW` and `DENY` effects over the role baseline, from a code-defined catalogue.
+3. Django's built-in per-object permissions.
+
+**Decision.** Option 2.
+
+**Consequences.** `admin_permission` holds one row per administrator per capability, unique on `(account_id, permission_code)`, so a capability cannot be both granted and denied. `DENY` overrides the baseline, `ALLOW` adds to it, and the resolution order is fixed. The catalogue is defined in code and contains no Super Admin capability, so no row can reach a Super Admin action; `ck_admin_permission_not_self_grant` stops a grant that names its own holder, and the service refuses a row against a Super Admin's account. No row can bypass a control or an invariant: the permission layer gates endpoints and service methods and is never consulted by a constraint, a state machine or a server-side total. Option 1 was rejected because roles multiply and each combination has to be maintained. Option 3 was rejected because Django's permission tables are keyed to Django's own content types and are not part of this design.
+
+## AD-34 Password reset by email for every actor, and one `account_token` table
+
+**Status:** **Approved** by the project owner on 9 December 2026. This reverses the earlier position that password reset was out of scope.
+
+**Context.** A storefront with real customers needs a recovery path that does not depend on an administrator being awake. Administrators and Super Admins need one too, and a Super Admin has to be able to unblock an administrator without ever knowing their password. An email change needs the same proof of mailbox control, so the two flows need the same kind of token.
+
+**Options considered.**
+1. Two tables, one per purpose.
+2. One `account_token` table with a `purpose` column, single use, short lived, stored as a hash.
+3. A signed token with no server-side row.
+
+**Decision.** Option 2.
+
+**Consequences.** A reset link is valid for an hour and an email change link for a day; `ck_account_token_short_lived` caps both at a day. Single use is a conditional update inside the transaction that performs the change, so two requests cannot both consume one link. Issuing a token invalidates the account's earlier live token of the same purpose, so only the newest link works. An email change takes the new address from the token row, never from the request body, so a stolen session cannot redirect a confirmation. Confirming either one revokes every session and raises `token_version`. The request response is identical whether or not the address matches an account, so the endpoint cannot be used to enumerate customers. SMTP becomes a real deployment dependency, recorded as such in `architecture-overview.md`. Option 1 was rejected because the two flows share every rule and differ only in the purpose and the lifetime. Option 3 was rejected because a signed token cannot be made single use or invalidated when a new one is requested.
+
+## AD-35 Business approval lives on the customer profile
+
+**Status:** **Approved** by the project owner on 9 December 2026.
+
+**Context.** The design had no approval step: a business account was created and immediately held business privileges. Nothing recorded who accepted a company's commercial register number, or why an application was refused.
+
+**Options considered.**
+1. A separate `business_application` table with its own history.
+2. Four columns on `customer_profile`: `approval_status`, `reviewed_by_id`, `reviewed_at` and `rejection_reason`.
+3. A status column only, with the reviewer left to the audit trail.
+
+**Decision.** Option 2.
+
+**Consequences.** `approval_status` is `NOT_REQUIRED`, `PENDING_REVIEW`, `APPROVED` or `REJECTED`. An individual profile may only hold `NOT_REQUIRED`, a decided application must record who decided it and when, and a rejection must carry a reason the customer can act on. A rejected customer resubmits into `PENDING_REVIEW`, and the earlier decision survives in `audit_log`. A rejected registration stays a business profile; a rejected upgrade returns the profile to `INDIVIDUAL` with the company fields cleared, because the company-field constraint forbids them on an individual profile. Approval gates business privileges and never changes `account.role`. Option 1 was rejected because it would duplicate the company fields or need a second identity for the same company. Option 3 was rejected because the decision has to be readable from the row, not only from a trail someone has to join.
 
 **Package status: Pending Review.**
