@@ -1,0 +1,22 @@
+name: tmp restore diagram
+
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Write the diagram and remove the helpers
+        run: |
+          cat tmp-diagram-b64-1.txt tmp-diagram-b64-2.txt | tr -d '\n' | base64 -d > docs/architecture/architecture-diagrams.png
+          test "$(wc -c < docs/architecture/architecture-diagrams.png)" = "224467"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -q tmp-diagram-b64-1.txt tmp-diagram-b64-2.txt .github/workflows/tmp-restore-diagram.yml
+          git add docs/architecture/architecture-diagrams.png
+          git commit -m "docs(architecture): restore the v1.3 diagram render"
+          git push
