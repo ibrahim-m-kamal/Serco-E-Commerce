@@ -350,7 +350,7 @@ The reviewer identity is absent, for the same reason as DM-20.
 | --- | --- | --- | --- | --- |
 | `code` | `string` | No | `language.code` | ISO 639-1, for example `ar` or `en` |
 | `name` | `string` | No | `language.name` | The language's own name |
-| `is_default` | `boolean` | No | `language.is_default` | Exactly one row is true (`uq_language_default`) |
+| `is_default` | `boolean` | No | `language.is_default` | Exactly one row is true (`uq_language_default`). It mirrors `store_setting.default_language_code`, which is the only source for the translation fallback |
 | `is_active` | `boolean` | No | `language.is_active` | Only an active language may be requested |
 
 ### DM-27 `Category`
