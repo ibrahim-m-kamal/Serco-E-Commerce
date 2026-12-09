@@ -4,10 +4,10 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `key-workflows.md` |
-| Package | System Architecture Design Package v1.1 |
-| Version | 1.1 |
-| Status | **Pending Review** |
-| Date | 9 December 2026 |
+| Package | System Architecture Design Package v1.3 |
+| Version | 1.3 |
+| Status | **Approved** by the project owner on 10 December 2026 |
+| Date | 9 December 2026, corrected and approved 10 December 2026 |
 | Diagrams | 7 Mermaid sequence diagrams |
 | Depends on | `docs/database/database-schema.md` sections 4.1 to 4.8 |
 
@@ -310,6 +310,8 @@ sequenceDiagram
 
 There is no accepted-but-not-ordered state. Conversion is the acceptance, and it happens at most once.
 
+The `EXPIRED` transition is made by a scheduled management command, `quotations.expire_lapsed`, in one transaction per quotation. It is a separate command from the reservation job (`orders.expire_reservations`) and neither calls the other: both are invoked by the host scheduler, which is why the deployment runs two periodic jobs rather than one (AD-23, `system-diagrams.md` diagram 5). Expiry is not lazy. A quotation whose validity has passed is moved by the job, so a conversion attempt always reads a status that the database already holds, and the conversion service still refuses a lapsed validity itself in case the job has not run yet.
+
 ### 6.3 Why an RFQ cannot touch stock
 
 Three structural facts, not three promises:
@@ -350,26 +352,34 @@ sequenceDiagram
     C->>API: POST /api/v1/orders/{order_number}/payments/ with method SIMULATED_CARD
     API->>BS: record_payment(order, method, amount)
     BS->>DB: BEGIN and lock the order
-    alt the order is not CONFIRMED
+    alt the order is not CONFIRMED or DELIVERED
         BS->>DB: ROLLBACK
         API-->>C: 409 ORDER_STATE_CONFLICT
-    else the order is confirmed
-        BS->>DB: insert the payment with status PENDING
-        BS->>BS: simulate the outcome
-        alt the simulation succeeds
-            BS->>DB: payment COMPLETED with paid_at
-            BS->>DB: order payment_status PAID when the total is covered
-        else the simulation fails
-            BS->>DB: payment FAILED and the order stays UNPAID
+    else the order is confirmed or delivered
+        alt a successful payment already covers the total
+            BS->>DB: ROLLBACK
+            API-->>C: 409 PAYMENT_ALREADY_RECORDED
+        else the total is not covered yet
+            BS->>DB: insert the payment with status PENDING
+            BS->>BS: simulate the outcome
+            alt the simulation succeeds
+                BS->>DB: payment COMPLETED with paid_at
+                BS->>DB: order payment_status PAID when the total is covered
+            else the simulation fails
+                BS->>DB: payment FAILED and the order stays UNPAID
+            end
+            BS->>DB: COMMIT
+            API-->>C: 201 payment with its status
         end
-        BS->>DB: COMMIT
-        API-->>C: 201 payment with its status
     end
     A->>API: POST /api/v1/orders/{order_number}/cancel/
     API->>BS: void the invoice and refund, inside the cancellation transaction
     BS->>DB: invoice status VOID with every amount unchanged
+    BS->>DB: one refund row per completed payment, PENDING then COMPLETED
     BS->>DB: payment REFUNDED with refunded_at, order payment_status REFUNDED
 ```
+
+The guard is the approved rule, not a preference: a payment is recorded only against an order that already has an invoice, which is a `CONFIRMED` or `DELIVERED` order, and a second successful payment that would cover a total already covered is refused (`AQ-01`, `API-065`). That is why the rejection path never has a payment to refund, and why O4 in `architecture-overview.md` is closed.
 
 An administrator records a cash-on-delivery or bank-transfer payment through the same endpoint with the corresponding method. The response shape is the same.
 
@@ -502,7 +512,7 @@ There is one, in a different form. The cookie is `SameSite=Lax`, the server requ
 
 1. The customer, administrator or Super Admin posts their address to `auth/password/reset/`. The response is `202` whether or not the address matches an account.
 2. The service writes one `account_token` row: a 32-byte random token hashed into `token_hash`, `purpose = 'PASSWORD_RESET'`, 15 minutes of life (`AQ-16`), the requesting address and IP. In the same transaction it marks the account's earlier live reset token consumed, so only the newest link works.
-3. The raw token is emailed to the address on the account. It is never stored, logged or returned in a response.
+3. The raw token is emailed to the address on the account, from a callback registered with `transaction.on_commit`, so the message leaves only after the row is durable and a provider failure cannot roll the row back (AD-36). The raw token is never stored, logged or returned in a response; a failed send is logged and the customer requests a new link, which invalidates the old one.
 4. The customer follows the link and posts the token and a new password to `auth/password/reset/confirm/`.
 5. Inside one transaction the service consumes the token with `UPDATE ... WHERE consumed_at IS NULL`, sets the password, raises `account.token_version`, revokes every live session with `PASSWORD_RESET`, and writes the audit row. A zero row count from the update means another request won the race, and this one is refused.
 6. An assisted reset is the same flow with `requested_by_id` set to the Super Admin who triggered it and the audit action `PASSWORD_RESET_BY_ADMIN`. The administrator never sees or chooses the password; the link goes to the mailbox on the account.
@@ -513,6 +523,20 @@ There is one, in a different form. The cookie is `SameSite=Lax`, the server requ
 2. The service writes one `account_token` with `purpose = 'EMAIL_CHANGE'`, the pending address in `payload`, 15 minutes of life (`AQ-16`), and marks the account's earlier live email-change token consumed. The link is emailed to the **new** address, which is the proof that the customer controls it.
 3. The customer follows the link and posts only the token. The new address is read from the token row, never from the request body, so a stolen session cannot redirect the confirmation to an address the attacker controls.
 4. The transaction consumes the token, moves `account.email` (and `uq_account_email` refuses an address that is already taken), raises `token_version`, revokes every session with `EMAIL_CHANGED`, and writes the audit row.
+
+### 8.8 Closing an account, and coming back
+
+The two customer actions that change the account's own state are designed here, because both touch sessions, tokens and the audit trail.
+
+**Closing.** `POST /api/v1/me/close/` carries the current password. The service reads the customer's obligations first: a `PENDING_REVIEW` order or an unpaid invoice refuses the closure with `409 OBLIGATIONS_PENDING`, naming the document, and the endpoint never cancels an order to make the closure succeed (`A-15`). A customer who wants to close anyway cancels the order first, on their own action, and closes afterwards. When the closure proceeds, one transaction sets `status = DEACTIVATED`, revokes every live session with `ACCOUNT_DEACTIVATED`, raises `token_version` and writes the `ACCOUNT_DEACTIVATED` audit row.
+
+**Coming back.** `POST /api/v1/auth/reactivate/` is one endpoint with two calls, and neither opens a session (`AQ-04`).
+
+1. The first call carries the email, the password and `confirm = false`. The service verifies the password, then reads `status`. A `DEACTIVATED` account that the customer closed itself proceeds; a `SUSPENDED` account, or one an administrator closed, answers `403 REACTIVATION_NOT_PERMITTED`; a wrong password answers a generic `401 INVALID_CREDENTIALS` that says nothing about the account's state.
+2. When it proceeds, the service writes one `account_token` with `purpose = 'REACTIVATION'`, fifteen minutes of life like every other account token (`AQ-16`), and marks the account's earlier live reactivation token consumed. The link is emailed after the commit. No state changes, and the response is the account preview.
+3. The second call carries the same fields plus the token and `confirm = true`. Inside one transaction the service consumes the token conditionally, sets `status = ACTIVE`, raises `token_version` and writes `ACCOUNT_REACTIVATED_BY_CUSTOMER` with the previous and new status. A missing, expired, consumed or wrong-purpose token is `400 TOKEN_INVALID` and nothing changes.
+4. No session is issued and no cookie is set: the customer signs in afterwards through the normal sign-in, which is what makes the reactivation a restoration rather than a bypass.
+5. An administrator account cannot use this endpoint. A call from an administrator is refused with `403`, and a `FAILURE` row is written, so an attempt to restore an administratively closed account is visible in the trail.
 
 ## 9. Workflow 7: Refund, full and partial
 
@@ -631,13 +655,13 @@ A `FAILED` refund records `failure_reason` and stays visible on the payment. A `
 
 | # | Point | Effect on the workflows | Status |
 | --- | --- | --- | --- |
-| 1 | Whether a payment may be recorded before confirmation | Section 7 assumes payments are recorded only against a confirmed order. If payment before review is allowed, the rejection path needs a refund rule and the database assumptions need extending. | **Pending Approval** (O4 in `architecture-overview.md`) |
+| 1 | Whether a payment may be recorded before confirmation | **Answered, and the contract carries it**: a payment is recorded only against a `CONFIRMED` or `DELIVERED` order, `409 ORDER_STATE_CONFLICT` otherwise, and a second successful payment on a covered total is `409 PAYMENT_ALREADY_RECORDED`. Section 7.1 draws both guards. The rejection path therefore never holds a payment to refund. | **Accepted** (`AQ-01`, `API-065`, O4 in `architecture-overview.md`) |
 | 2 | Whether a guest may build a browser-side cart | **Answered on 9 December 2026: yes, in the browser only**, merged at sign in as section 3.3 describes. No backend transaction changes. | **Accepted** (O3) |
-| 3 | Whether the reservation stays in the design | If removed, workflow 2 becomes a validation step and the release paths disappear, but the double-sale guard goes with them | Approved as designed (database assumption A1); flagged for confirmation only |
+| 3 | Whether the reservation stays in the design | If removed, workflow 2 becomes a validation step and the release paths disappear, but the double-sale guard goes with them | **Approved as designed** (database assumption A1, AD-09) |
 | 4 | Whether a business account needs exactly one contact person or several | Workflow 8 assumes one, stored on the profile. Several would add a `customer_contact` table and change the application form and the review queue | **Answered 9 December 2026**: exactly one Contact Person per Business Customer for now (A-14) |
-| 5 | Whether a customer may close their account with a pending order or an unpaid invoice | If closure must be blocked, it is a service check in the status change and the closure endpoint, not a constraint | **Answered 9 December 2026**: closure is refused, and a pending order is cancelled only on the customer's explicit confirmation (A-15) |
+| 5 | Whether a customer may close their account with a pending order or an unpaid invoice | **Answered**: the closure is refused with `409 OBLIGATIONS_PENDING` naming the document, as a service check in the closure endpoint and not a constraint. The endpoint never cancels an order itself; the customer cancels first if they wish, then closes. Section 8.8 draws the flow (A-15, `API-018`) | **Accepted** |
 | 6 | Whether an administrator must change their password at first sign-in | Adds one nullable column and a check in the sign-in service; no transaction changes | **Answered 9 December 2026**: the temporary password must be changed at first sign-in (A-16), and the column `account.password_changed_at` is approved (`AQ-05`) |
-| 7 | Whether reading the audit trail is grantable to an ordinary administrator | Decides whether `audit.read` enters the permission catalogue; the read endpoint and its index are unchanged | **Answered 9 December 2026**: only a Super Admin may suspend or deactivate an Admin, and `audit.read` is delegable and audited (A-17, A-18) |
+| 7 | Whether reading the audit trail is grantable to an ordinary administrator, and who may suspend an administrator | Decides whether `audit.read` enters the permission catalogue, and whether an administrator's status is a Super Admin capability. The read endpoint and its index are unchanged either way | **Answered 9 December 2026**: `audit.read` is delegable and every read is audited (A-18); only a Super Admin may suspend or deactivate an administrator, and only a Super Admin may reactivate a suspended customer (A-17) |
 | 8 | Whether a reset or a sign-in checks an external compromised-password list | Adds an outbound call at reset time, and a privacy question about what is sent | **Answered 9 December 2026**: no external service; Django validators or an offline blocklist (A-19) |
 
-**Package status: Pending Review.**
+**Package status: Approved by the project owner on 10 December 2026.**
