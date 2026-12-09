@@ -4,10 +4,10 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `decision-change-map.md` |
-| Package | Use Case Design Package (Accounts and Authentication) v1.3 |
-| Version | 1.3 |
-| Status | **Approved** by the project owner on 10 December 2026 |
-| Date | 9 December 2026 |
+| Package | Use Case Design Package (Accounts and Authentication) v1.4 |
+| Version | 1.4 |
+| Status | **Approved** by the project owner on 10 December 2026, at version 1.4 after the independent review recorded in `decision-and-conflict-register.md` section 7 |
+| Date | 10 December 2026 |
 | Purpose | One table per decision, showing every document, section and element that changed because of it, so no change has to be found by searching |
 | Scope | Documentation only. No application code, no migration, no database connection |
 
@@ -40,7 +40,7 @@ The registers this map refers to are in `decision-and-conflict-register.md`: `A-
 | A-11 | Three account states in a column | `account.is_active` removed, `account.status` added, two check constraints and one index renamed |
 | A-12 | An email change revokes every session | The email change transaction, and the revocation reason set |
 | A-13 | Guest availability is on hand minus reserved, in stock above zero | No schema change; the definition is stated once and traced |
-| A-11 | Customer self-reactivation | New use case UC-AA-25 with its catalogue, permission-matrix and traceability rows; the transition recorded in `audit_log` |
+| `AQ-04`, `AQ-14` | Customer self-reactivation | New use case UC-AA-25 with its catalogue, diagram, permission-matrix and traceability rows; the two-call endpoint, the single-use `REACTIVATION` token and the `ACCOUNT_REACTIVATED_BY_CUSTOMER` audit row. The account state it restores is `A-11` |
 
 ## 3. Change map: database package
 
@@ -137,7 +137,7 @@ The registers this map refers to are in `decision-and-conflict-register.md`: `A-
 | Session end table | §3.4 | Rewritten with 13 rows, including reset, email change, session revocation by the customer, suspension, idle and absolute timeouts |
 | No grace window | §4 | The owner's decision stated, with the client's cross-tab single flight and the rule that a rotated token is never reused |
 | Client behaviour | §5.3 | The cross-tab lock and the "treat ambiguity as expiry" rule |
-| Token settings | §7.1 | Four rows added: `SESSION_IDLE_WINDOW`, `SESSION_ABSOLUTE_WINDOW`, `ACCOUNT_TOKEN_RESET_LIFETIME`, `ACCOUNT_TOKEN_EMAIL_CHANGE_LIFETIME`; the token version row now lists all six raising events; an account-states row added |
+| Token settings | §7.1 | Four rows added: `SESSION_IDLE_WINDOW`, `SESSION_ABSOLUTE_WINDOW` and, at the time, one lifetime per account-token purpose. The two per-purpose lifetimes were later replaced by the single `ACCOUNT_TOKEN_LIFETIME` under `AQ-16`, which is what section 7.1 now carries. The token version row lists all six raising events, and an account-states row was added |
 | Cookie settings | §7.2 | `Max-Age` described as the session's absolute deadline |
 | Password policy | §8.1 | The reset row is now in scope for every actor with an assisted reset available |
 | Audit logging | §8.7 | Rewritten: rows in `audit_log`, append only, `ck_audit_log_no_secrets`, the action catalogue in one module |
@@ -293,7 +293,7 @@ Stated so that the absence of a change is not mistaken for an oversight.
 
 1. **No business rule changed.** Prices, VAT at 14 percent, reservation at placement, deduction at confirmation, quotation conversion, refund rules, invoice immutability, and the guest rules are exactly as they were.
 2. **Two role values remain.** Super Admin is still `is_superuser` on an `ADMIN` account. Per-administrator permissions are a separate table, not a third role.
-3. **The access token still carries no role.** It carries the account id and the token version, and the role is read from the row on every request.
+3. **The access token still carries no role.** It carries the account id, the session identifier, the token version and the two times, and the role is read from the row on every request. The session check that goes with the identifier is `authentication-authorization.md` section 17.
 4. **No code, migration or SQL was written.** The database package describes a design. Nothing was executed against a database.
 5. **The requirements baseline was committed in the second pass.** A-20 and C-09 superseded A-08 the same day, and the file is at `docs/project-management/toolhub-requirements-v2.md`, verbatim as supplied.
 6. **The five product questions were answered in the second pass.** One contact person, closure with an open document, forced first password change, audit read grantability and the compromised-password check are A-14 to A-19, recorded in `database-schema.md` section 11 and in the register. C-10 and C-11 are both resolved: the sensitive-operation list was approved and the baseline now carries 28 rules.
@@ -303,7 +303,7 @@ Stated so that the absence of a change is not mistaken for an oversight.
 
 | # | Check | Result |
 | --- | --- | --- |
-| 1 | Every answer A-01 to A-13 appears in section 2 | Passed, thirteen rows |
+| 1 | Every answer A-01 to A-13 appears in section 2, and the reactivation row names the contract decisions behind it | Passed, thirteen answer rows and one contract-decision row |
 | 2 | Every change in sections 3 to 5 names a file and a section | Passed |
 | 3 | Every schema change names the table, column, type, nullability, constraint and index it touches | Passed for the ten new columns, the four new tables and the one renamed index |
 | 4 | Every placeholder in section 6 has been replaced in the file it came from | Passed; the placeholder strings no longer appear in any package document except this map, where they are quoted as the record of what changed |
@@ -311,3 +311,24 @@ Stated so that the absence of a change is not mistaken for an oversight.
 | 6 | The table and column counts agree across the database documents | Passed. 27 tables and 45 foreign keys in `database-schema.md`, `ERD.md` and `ERD-architecture-mapping.md`; 324 columns in `data-dictionary.md` |
 | 7 | The architecture documents and the schema agree on every new element | Passed for `session`, `audit_log`, `admin_permission` and `account_token`, each named in both packages with the same constraints |
 | 8 | The use case documents agree with both packages | Passed. Every conflict marker that pointed at a missing element now names the element |
+
+## 9. The independent review of 10 December 2026
+
+The review recorded in `decision-and-conflict-register.md` section 7 corrected thirty-one findings inside this package and referred one to the architecture and contract packages. This table is the map from each group of corrections to the places they landed, in the same shape as the rest of this document.
+
+| Group | Findings | What changed | Files and sections |
+| --- | --- | --- | --- |
+| Session behaviour | RF-01 | The `sid` claim, the per-request session check and the immediate effect of a revocation | Specification 5.1 and 5.2, UC-AA-05 BR3 and E5, UC-AA-09 BR4, `permission-matrix.md` section 7 |
+| Revocation reasons | RF-03, RF-04, RF-05 | `SESSION_REVOKED` for a session-list revocation, `ACCOUNT_SUSPENDED` for a suspension, `PASSWORD_RESET` for a reset, and the reasons with no producer recorded | UC-AA-09, UC-AA-19, UC-AA-20, `permission-matrix.md` section 7, `traceability-matrix.md` 6.4 |
+| Reactivation | RF-02, RF-13, RF-14, RF-30 | UC-AA-25 rewritten on the two-call endpoint with the `REACTIVATION` token, moved to Group 5, drawn in diagram 3, and its decisions cited correctly | Specification sections 4 and 10, `use-case-diagrams.md` 5 and 9, this map's section 2 |
+| Password gate | RF-07 | A new cross-cutting section, a sign-in flow for a temporary password, and the mechanism named in the creation flow | Specification 5.7, UC-AA-04 A6 and BR8, UC-AA-17 A3 |
+| Assisted reset | RF-06, RF-29 | The Super Admin triggers a reset and never sets or sees a password; the mailer named as a supporting actor | UC-AA-20, UC-AA-13 |
+| Legal information change | RF-08 | The rule kept and the mechanism marked deferred, with the write refused as `FIELD_NOT_WRITABLE` | UC-AA-14, UC-AA-10, `permission-matrix.md` 5.1 and 5.2 |
+| Business review | RF-09, RF-10 | Reject-with-reason replaces the paused application, resubmission has a flow, and reactivation of a deactivated customer is no longer an administrator action | UC-AA-02 A3, UC-AA-03 A2, A3 and E5 |
+| Endpoints | RF-11 | Every operation named with its `API-nn` identifier and path from the approved contract | The API operations row of every use case that calls an endpoint |
+| Counts and identifiers | RF-12, RF-15, RF-20, RF-21, RF-22 | Twenty five use cases, sixty decisions, and the headings and counts that stated otherwise | Specification 14, `traceability-matrix.md` 2.1, 6.2, 7.4, 8 and 9, `permission-matrix.md` 8.2, this package's README |
+| Error and reason vocabulary | RF-24, RF-25, RF-26 | The right code for a missing credential, the whole closed reason set in the refresh flow, and 404 for a session that is already gone | Specification 5.6 and UC-AA-22 E4, UC-AA-07 E2, UC-AA-09 E2 and E3 |
+| Residual statements | RF-16, RF-17, RF-18, RF-19, RF-23, RF-27, RF-28, RF-31 | The status cells, the C-10 and C-02 and C-07 and C-11 and email sentences, the two flags, the version typo and the guest-cart API row | Register D-11 and D-14, specification 2.1, 5.1 and UC-AA-01, `traceability-matrix.md` 3, 4 and 9, `permission-matrix.md` 11, UC-AA-20, UC-AA-23 |
+| Referred upward | RF-32 | Nothing here; the two contradictions are in the approved architecture and contract | `authentication-authorization.md` section 2 against section 17, API-014 |
+
+**No business rule changed in this pass either.** Every correction either applies an approved decision, an owner answer or a contract decision, or removes a sentence that contradicted one.
