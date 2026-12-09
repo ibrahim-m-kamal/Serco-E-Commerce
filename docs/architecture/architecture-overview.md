@@ -4,15 +4,37 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `architecture-overview.md` |
-| Package | System Architecture Design Package v1.2 |
-| Version | 1.2 |
-| Status | **Pending Review** |
-| Date | 9 December 2026 |
+| Package | System Architecture Design Package v1.3 |
+| Version | 1.3 |
+| Status | **Approved** by the project owner on 10 December 2026 |
+| Date | 9 December 2026, corrected and approved 10 December 2026 |
 | Audience | Project team, academic supervisor, project owner |
-| Depends on | `docs/database/ERD.md`, `docs/database/database-schema.md`, `docs/database/data-dictionary.md` (revision 5, 27 tables, 45 foreign keys), Requirements Baseline v2 |
+| Depends on | `docs/database/ERD.md`, `docs/database/database-schema.md`, `docs/database/data-dictionary.md` (revision 8, 27 tables, 45 foreign keys), `docs/api/api-contract-specification.md` (84 operations, approved 9 December 2026), Requirements Baseline V3 |
 | Scope | Architecture design and documentation only. No application code, no database changes. |
 
-> Status note: this package is **Pending Review**. It records what has been approved, what this phase recommends, and what is still open. Nothing in it is final, and no implementation should start until the project owner reviews it.
+> Status note: this package is **Approved** by the project owner on 10 December 2026, as version 1.3. It records what is decided, the reasoning behind each decision, and the two operational decisions that belong to the deployment phase. Implementation may start against it, and when reality forces a change the decision record changes first and the code second.
+
+## Changes in version 1.3
+
+Version 1.3 is a correction pass over the whole package, prepared on 10 December 2026 after an independent review of version 1.2. It closes the defects that review found and answers the questions the package had left open, using the approved API contract and the approved database design as the sources of truth wherever the two disagreed. It changes no business rule the owner has already decided, and it leaves every approval status exactly as the owner left it.
+
+| # | Change | Where it lands |
+| --- | --- | --- |
+| 1 | Email delivery is part of the system. Django's SMTP backend sends the three account links after the transaction commits, with one retry and a logged failure, and never inside the transaction. | AD-36, sections 8 and 9 below, `system-diagrams.md` diagrams 1 and 5, `authentication-authorization.md` section 8.4, `backend-modules.md` section 8, `.env.example` |
+| 2 | Customer reactivation is Super Admin only, as the permission matrix and the contract's `API-072` already say; an ordinary Admin may suspend and deactivate, not reinstate. | AD-37, `authentication-authorization.md` section 10.3, `api-architecture.md` section 9.9 |
+| 3 | O4 is closed on the contract's rule: a payment is recorded only against a confirmed or delivered order, `409 ORDER_STATE_CONFLICT` otherwise. | Section 12 O4 below, `api-architecture.md` section 9.8, `key-workflows.md` section 12 |
+| 4 | The four operations the contract adds beyond the endpoint map are designed: `auth/reactivate/`, `me/close/`, `cart/merge/` and `PATCH admin/accounts/{id}/`, with service functions, permission checks and screens. | AD-38, `api-architecture.md` sections 9.1, 9.5 and 9.9, `backend-modules.md` section 8, `key-workflows.md` sections 3.3, 8.6 and 8.8, `authentication-authorization.md` sections 3.4 and 10.3 |
+| 5 | The first-sign-in password gate has an owner: a DRF permission class, applied to every authenticated operation except the four the contract exempts. `auth/me/` returns the contract's field set. | AD-39, `authentication-authorization.md` section 10.2b, `api-architecture.md` sections 6 and 9.1 |
+| 6 | A guest receives `availability` and no quantity, as the contract requires. | `backend-modules.md` section 4.3, `api-architecture.md` section 5, `key-workflows.md` section 3.2 |
+| 7 | Rate limits are counted in a database-backed Django cache, so the count is shared across processes without a cache server and without a new business table. | AD-40, `authentication-authorization.md` section 8.2, section 9 below |
+| 8 | The audit trail's scope is stated as the contract defines it: administrative actions plus the security and document events the contract names, with the action-code catalogue in one place. | `authentication-authorization.md` section 8.7, `key-workflows.md` section 12 |
+| 9 | Two scheduled commands exist, not one: reservations expire and quotations expire. | AD-23, sections 9 and 12 below, `system-diagrams.md` diagram 5, `key-workflows.md` section 6.2 |
+| 10 | The open-decision register agrees with the rest of the package: every question in section 12 is recorded as answered. | Section 12 below, `key-workflows.md` section 12, `authentication-authorization.md` section 14 |
+| 11 | Counts, version fields, diagram coverage, `.env.example`, `README.md` and cross-references are corrected, and finding F5 records the schema document's stale A9. | Sections 11 and 13 below, every document header, `system-diagrams.md` diagram 4, `.env.example`, `README.md`, `docs/database/database-schema.md` |
+| 12 | The operational decisions are made: backup, restore and retention, and the performance and monitoring targets. | O15 and O16 in section 12 below, AD-41 and AD-42 |
+| 13 | Every permission row must name the Super Admin who wrote it. | `database-schema.md` revision 8 and decision R21, `authentication-authorization.md` section 10.2a |
+| 14 | The permission catalogue is stated at its approved 18 codes in both documents, and the contract's verification table records that its map and the architecture's map now agree. | `permission-matrix.md` section 8.2, `api-contract-specification.md` section 7 |
+| 15 | The package is approved, and every document says so. | Every document header and status line |
 
 ## Changes in version 1.2
 
@@ -44,7 +66,7 @@ Version 1.1 records the project owner's decisions of 9 December 2026 and carries
 
 ## 1. Purpose
 
-This document is the entry point to the ToolHub System Architecture Design Package v1.1. It explains what the system is, which decisions are already settled, how the pieces fit together, where the boundaries are, and which questions are still open.
+This document is the entry point to the ToolHub System Architecture Design Package v1.3. It explains what the system is, which decisions are already settled, how the pieces fit together, where the boundaries are, and which questions the project owner answered.
 
 The package answers one question for the project team: **what is the shape of the system we are about to build, and why is it shaped that way?**
 
@@ -59,7 +81,7 @@ It does not contain code, database changes, or implementation instructions. It d
 | 3 | `backend-modules.md` | How is the Django backend divided, and who owns what? |
 | 4 | `api-architecture.md` | How do the frontend and backend talk to each other? |
 | 5 | `authentication-authorization.md` | How do users sign in, and how are permissions enforced? |
-| 6 | `key-workflows.md` | How do the five main business workflows run, step by step? |
+| 6 | `key-workflows.md` | How do the seven main business workflows run, step by step? |
 | 7 | `architecture-decisions.md` | Which decisions were made, and on what grounds? |
 | 8 | `ERD-architecture-mapping.md` | Which module owns each database table, and why? |
 | 9 | `architecture-diagrams.png` | The high-level architecture diagram as an image |
@@ -70,14 +92,15 @@ The database design is **not** repeated in these documents. The approved files i
 
 ToolHub is a bilingual e-commerce application built on the real business context of Serco, an Egyptian trading business specialising in professional tools. The academic scope covers HAZET hand tools only.
 
-The system serves four kinds of user:
+The system serves five kinds of user:
 
 | Actor | Who they are | What they do in ToolHub |
 | --- | --- | --- |
-| Guest | An anonymous visitor with no account | Browses the catalog and reads product information. Sees no prices and no stock quantities. |
+| Guest | An anonymous visitor with no account | Browses the catalog and reads product information. Sees no prices and no stock quantities, and sees general availability as in stock or out of stock. |
 | Customer (individual) | A registered person buying for themselves | Sees prices and stock, manages a cart, places orders, requests quotations, views invoices and receipts. |
-| Customer (business) | A representative buying for a company | The same as an individual, plus company details stored on the account. |
-| Admin | An authorised administrative account | Manages products, categories, inventory, customers, orders, quotations and billing through the dashboard. |
+| Customer (business) | A representative buying for a company | The same as an individual, plus company details stored on the account and a business approval that a Super Admin reviews. |
+| Admin | An authorised administrative account with `is_superuser` false | Manages products, categories, inventory, customers, orders, quotations and billing through the dashboard, within the permissions its `ALLOW` and `DENY` rows leave it. |
+| Super Admin | An authorised administrative account with `is_superuser` true | Everything an Admin can do, plus the capabilities the permission catalogue excludes from ordinary administrators: administrator accounts and their `ALLOW` and `DENY` rows, reactivating a suspended customer, and reading the audit trail. |
 | Super Admin | An Admin with elevated permissions | Everything an Admin can do, plus creating other Admin accounts. |
 
 There are two role values, `CUSTOMER` and `ADMIN`. Super Admin is the `is_superuser` flag on an `ADMIN` account, not a third role. This is fixed by the approved database design and is reflected throughout this package.
@@ -183,9 +206,11 @@ The full component picture, the request and response flow, and the trust boundar
 - Delivery and courier tracking. An order is marked delivered by an administrator; there is no logistics integration.
 - Egyptian electronic invoicing, tax submission and credit notes.
 - Customer returns and exchanges. Cancelling a delivered order is refused by design.
-- Email or SMS notifications. The scope does not require them, so no notification channel is designed here.
+- SMS, marketing mail, and order or invoice notifications. No notification channel is designed for them. Email is used only where an approved account flow depends on it: the password reset, the email-change verification and the self-reactivation link. The delivery component is in section 9 and the decision is AD-36.
 - Multi-warehouse stock, multiple currencies, customer-specific price lists, product variants, kits and sets.
 - A public API for third parties. The API serves the two React areas only.
+
+**Operations, decided with the package.** The owner decided the operational baseline on 10 December 2026, so it is not discovered later: a nightly logical dump of the database kept for thirty days, one restore rehearsed before go-live, `audit_log` rows kept for twelve months, and the throttle cache counters kept for seven days (O15, AD-41). The performance and monitoring targets are p95 under 800 ms for catalog reads, under 1.5 s for checkout, an alert on any 5xx response, and a slow-query log for any query above 200 ms (O16, AD-42). These are operating commitments of the deployment, not properties of the code, and nothing in the architecture depends on the numbers being different.
 
 **Where the trust boundary sits.** The browser is outside the trust boundary. Every request is treated as untrusted input until DRF has authenticated it, checked permission, validated the payload and the service layer has re-read the authoritative values from the database. Hiding a button, guarding a React route, or validating a form in JavaScript improves the experience and provides no security.
 
@@ -201,7 +226,9 @@ The full component picture, the request and response flow, and the trust boundar
 | Module models (Django ORM) | Table definitions, relationships, model-level validation, queryset helpers | Mapping between Python objects and tables |
 | PostgreSQL | Storage, referential integrity, uniqueness, check constraints, row locks | Data integrity that the database can prove |
 | store_settings module | The single settings row: VAT rate, shipping fee, currency, default language, reservation window, seller details | Values that documents copy at issue time |
-| Reservation expiry job | Scheduled management command that releases lapsed reservations and cancels the orders | Time-based stock release |
+| Email delivery (Django SMTP backend) | Sends the password-reset, email-change and self-reactivation links, after the transaction commits, with one retry and a logged failure | The rendered message and the delivery outcome, never the token value |
+| Throttle counters (Django database cache) | Shared counters behind the sign-in, reset and write limits | Request counts with an expiry, in Django's own cache table |
+| Scheduled jobs | Two management commands run from the host scheduler: one releases lapsed reservations and cancels the orders, one moves lapsed quotations to `EXPIRED` | Time-based stock release and quotation expiry |
 
 ## 10. Architectural principles
 
@@ -218,7 +245,7 @@ These principles are applied consistently across the package, and each one is tr
 
 ## 11. Design assumptions
 
-The approved database design records 38 assumptions. The architecture depends on these in particular, and repeats them so a reader of this package is not surprised by them.
+The approved database design records 47 assumptions, A1 to A47. The architecture depends on these in particular, and repeats them so a reader of this package is not surprised by them.
 
 | # | Assumption | Where it comes from |
 | --- | --- | --- |
@@ -252,34 +279,35 @@ These are the questions this package could not close on its own. Each one carrie
 | O1 | Session authentication or JWT for the React clients? | **Decided by the owner on 9 December 2026: hybrid JWT.** Access token in memory, refresh token in a `Secure` `HttpOnly` cookie, rotation, single use, reuse detection, and revocation by session. Session authentication is documented as the alternative. | **Accepted** (AD-07, AD-25, AD-30) |
 | O2 | Keep the seven confirmed backend modules, or add two small ones for localization and store settings? | **Decided by the owner on 9 December 2026: nine modules**, with the ninth named `store_settings` and not `configuration`. `store_settings` owns global configuration and every other module consumes it through its interface. `accounts` depends on `localization` and not on `products`. | **Accepted** (AD-06) |
 | O3 | May a guest build a cart in the browser before signing in? | **In scope.** Client-side only, in `localStorage`, merged into the customer cart at sign in, because guest carts are never stored. The merge re-prices every line and caps it at the available quantity. | **Accepted**, workflow in `key-workflows.md` |
-| O4 | When may a simulated payment be recorded? The database issues the invoice at confirmation, but a payment row can point at any order, and the approved refund rules cover completed payments only. A payment taken on a pending order that is then rejected still has no rule, because a rejected order has no confirmed payment to refund. | Record payments only against a confirmed order, that is against an issued invoice, and refuse a pending order with 409. The alternative, allowing payment before review, needs a refund rule added to the rejection path. | **Still open.** The refund decision of 9 December 2026 did not settle it. |
-| O5 | Who may change the VAT rate in store configuration? | An Admin, like other settings, because historical documents snapshot the rate and cannot be affected. Optionally restrict the rate to Super Admin. | Proposed |
-| O6 | Where do invoice PDFs come from? | Rendered on demand from a template after the transaction commits, not stored as files. | Proposed |
-| O7 | One React build with two route trees, or two separate applications? | One build, with the admin area lazy-loaded and guarded by role. No state management library in v1.0. | Proposed |
-| O8 | Should the Django admin site be available? | Development only, for superusers, as a debugging aid. The React dashboard is the operational interface. | Proposed |
-| O9 | Error envelope and status codes | A single error object with `code`, `message` and `details`, and the status code table in `api-architecture.md`. | Proposed |
+| O4 | When may a simulated payment be recorded? The database issues the invoice at confirmation, but a payment row can point at any order, and the approved refund rules cover completed payments only. | **Decided, and the contract already carries it.** A payment is recorded only against a `CONFIRMED` or `DELIVERED` order; `PENDING_REVIEW` and `CANCELLED` answer `409 ORDER_STATE_CONFLICT`, and a second successful payment on the same order answers `PAYMENT_ALREADY_RECORDED`. The rejection path therefore never holds a payment to refund. | **Accepted** (`AQ-01`, `API-065`, `api-architecture.md` section 9.8) |
+| O5 | Who may change the VAT rate in store configuration? | **Answered by the approved catalogue.** Any Admin holding `settings.manage`, which the Admin baseline grants and a `DENY` row can remove. No Super-Admin-only restriction, because historical documents snapshot the rate and cannot be affected by a later change. | **Accepted** (`settings.manage`, `api-authentication-authorization.md` section 7.1) |
+| O6 | Where do invoice PDFs come from? | Rendered on demand from a template after the transaction commits, not stored as files. The endpoint is in the approved contract (`API-063`); the rendering library is an implementation choice. | **Accepted in principle** (AD-24) |
+| O7 | One React build with two route trees, or two separate applications? | One build, with the admin area lazy-loaded and guarded by role. No state management library in v1.0. This is the design `api-architecture.md` section 12 documents. | **Accepted** (AD-21) |
+| O8 | Should the Django admin site be available? | Development only, for superusers, as a debugging aid. The React dashboard is the operational interface, and the Django admin is never enabled in production. | **Accepted** (AD-43) |
+| O9 | Error envelope and status codes | A single error object with `code`, `message` and `details`, and the status code table in `api-architecture.md`. The approved contract adopts this envelope, so it is no longer a proposal. | **Accepted** (`api-contract-specification.md` section 3) |
+| O10 | Does a business account need exactly one contact person, or may it have several? | One, stored on the profile. Several would add a `customer_contact` table and change the application form and the review queue. | **Accepted** (`A-14`, `key-workflows.md` section 5.1) |
+| O11 | May a customer close their account while an order is pending or an invoice is unpaid? | No: the closure is refused with `409 OBLIGATIONS_PENDING`, which names the outstanding document, because closing would leave a document no one can act on. | **Accepted** (`A-15`, `API-018`, `key-workflows.md` section 8.8) |
+| O12 | Must an administrator change their password at first sign-in? | Required. `account.password_changed_at` is in the approved schema and the gate answers `403 PASSWORD_CHANGE_REQUIRED` on every authenticated operation except the four the contract exempts. | **Accepted** (`A-16`, `AQ-05`, AD-39) |
+| O13 | Is reading the audit trail a grantable permission, or never grantable to an ordinary administrator? | Grantable. `audit.read` is absent from the Admin baseline, a Super Admin may grant it, and every read is itself audited. | **Accepted** (`A-18`, `API-081`) |
+| O14 | Should a reset or a sign-in be checked against an external list of compromised passwords? | Not in v1.2. It adds an outbound dependency at reset time and a privacy question about what is sent to the service. | **Accepted** (`A-19`) |
+| O15 | What are the backup, restore and retention arrangements for the database and its documents? | **Decided by the owner on 10 December 2026:** a nightly logical dump kept for thirty days, one restore rehearsed before go-live, `audit_log` rows kept for twelve months, and the throttle cache counters kept for seven days. | **Accepted** (AD-41) |
+| O16 | What performance and monitoring targets apply? | **Decided by the owner on 10 December 2026:** p95 under 800 ms for catalog reads, under 1.5 s for checkout, an alert on any 5xx response, and a slow-query log for any query above 200 ms. | **Accepted** (AD-42) |
 
-| O10 | Does a business account need exactly one contact person, or may it have several? | One, stored on the profile as it is today. Several would add a `customer_contact` table and change the application form and the review queue. | **Open.** Needs a product answer; nothing in the schema blocks either option |
-| O11 | May a customer close their account while an order is pending or an invoice is unpaid? | No: refuse the closure with a message that names the outstanding order or invoice, because closing would leave a document no one can act on. | **Open.** If refused, it is a service check in the status change, not a constraint |
-| O12 | Must an administrator change their password at first sign-in? | Not required in v1.2. It would add `account.password_changed_at` and one check in the sign-in service. | **Answered as A-16: required, and approved.** The column `account.password_changed_at` is in the approved schema (`AQ-05`, `database-schema.md` section 3.1), and the gate is specified in `docs/api/api-authentication-authorization.md` section 3 |
-| O13 | Is reading the audit trail a grantable permission, or never grantable to an ordinary administrator? | Never grantable in v1.2: the trail is read by Super Admins only, because it is the record of what administrators did. | **Answered as A-18: grantable.** `audit.read` is absent from the Admin baseline, may be granted by a Super Admin, and every read is audited |
-| O14 | Should a reset or a sign-in be checked against an external list of compromised passwords? | Not in v1.2. It adds an outbound dependency at reset time and a privacy question about what is sent to the service. | **Open.** No schema change either way |
-
-O1 to O3 are now answered, and the answers are carried through the package. O4 is the one question left that changes how the system is built, and it needs an explicit answer before the billing endpoints are written. O5 to O9 are recommendations that can be accepted with a nod or changed later at low cost.
+Every question in this section is answered and carried through the package. O1 to O6 and O9 to O14 were answered by the project owner on 9 December 2026, O15 and O16 on 10 December 2026, and O7 and O8 were approved with the package on the same day. No decision in this package waits on a further answer, and a new question is added here rather than settled in a comment or a conversation.
 
 ## 13. Findings requiring review in the database package
 
-The database design was inspected in full and treated as authoritative. Three inconsistencies were found in it during version 1.0. Two of them are now corrected in the database documents themselves, in revision 4, because the owner asked for the database package to be updated rather than only described. The third is outside this package's authority.
+The database design was inspected in full and treated as authoritative. Four inconsistencies were found in it, three during version 1.0 and one during version 1.2. F1 to F3 are corrected or closed in the database documents themselves, because the owner asked for the database package to be updated rather than only described. F4 is corrected in revision 5. F5 was found in version 1.3 and is corrected in revision 7 of `database-schema.md`.
 
 | # | Finding | Effect | Recommendation |
 | --- | --- | --- | --- |
 | F1 | `ERD.md` assumption A9 said that accepting a quotation does not create an order and that "there is no link from `quotation` to `sales_order`". This contradicted the same document's relationship 14, its decision list, `database-schema.md` section 10 (R1) and section 4.6, all of which define `sales_order.quotation_id` as a unique link created by conversion. | Text only. The schema itself was consistent and supports conversion. | **Corrected in revision 4.** A9 now describes conversion at the quoted prices, with no inventory effect until an administrator confirms the resulting order. |
 | F2 | `ERD.md` assumption A26 described "payment status" as having four values, then listed the payment attempt states, mixing the order-level rollup with the attempt status. | Text only. No schema effect. | **Corrected in revision 4.** A26 now separates the three columns: `sales_order.payment_status` with four values, `payment.status` with five, and `refund.status` with four. |
 | F3 | Section 11 of the requirements baseline V3 still lists five open decisions (stock between order and confirmation, quotation conversion, Super Admin representation, cart and sessions, e-invoicing) that the database design has since answered. Two documents therefore disagree about what is still open. | Process risk: a reader may treat an answered question as open, or the reverse. | Closed on 9 December 2026. The answers are R1 to R6 of `database-schema.md` section 10 and they are recorded as formal decisions D-56 to D-60 in `decision-and-conflict-register.md`. The baseline file itself is historical and is not rewritten. |
-
 | F4 | `ERD.md` section 6 documented the command `npx @mermaid-js/mermaid-cli ... -w 4000` for regenerating `ERD.png`. Mermaid CLI 12.x rejects `-w`, so the documented command fails and the diagram cannot be re-rendered by following the instructions. | Documentation only; the diagram itself was correct. | **Corrected in revision 5, and the version re-pinned on 9 December 2026.** The command in `ERD.md` section 6 is now `npx --yes @mermaid-js/mermaid-cli@10.9.1 -i ERD.mmd -o ERD.png -b white -s 4`, and `ERD.png` was re-rendered with it for 27 entities. The 12.2.0 command that revision 5 named does not reproduce the published image: 12.x changes the default theme and the entity layout, so the version is pinned to the one that renders the diagram as reviewed. |
+| F5 | Finding F1 was recorded as closed in versions 1.1 and 1.2, but the same defect was still present in `database-schema.md` assumption A9, which said that accepting a quotation creates no order and that there is no link from `quotation` to `sales_order`. The same document's assumption A15 and section 4.6 define the conversion link, and its revision line claimed the correction was already carried. | Text only, and it is the text the architecture cites for quotation conversion. The DDL was consistent throughout. | **Corrected in revision 6.** A9 in `database-schema.md` now describes conversion at the quoted prices, with no inventory effect until an administrator confirms the resulting order. The architecture's own A11 is unchanged. |
 
-A fourth, smaller item was not an inconsistency but a naming gap. The database design labels its tables with nine module names, while the requirements baseline confirms seven modules. Section 12 O2 closed that gap: nine modules, with the ninth named `store_settings`. `backend-modules.md` documents the nine and the dependency direction between them.
+A fifth, smaller item was not an inconsistency but a naming gap. The database design labels its tables with nine module names, while the requirements baseline confirms seven modules. Section 12 O2 closed that gap: nine modules, with the ninth named `store_settings`. `backend-modules.md` documents the nine and the dependency direction between them.
 
 ## 14. How to read the package
 
@@ -295,11 +323,11 @@ Terminology is consistent across the files: module names are the Django app name
 
 ## 15. Status and next steps
 
-**Package status: Pending Review.**
+**Package status: Approved by the project owner on 10 December 2026.**
 
-The work that follows this phase, once the package is approved:
+The work that follows this phase, now that the package is approved:
 
-1. Answer O4 and O5, and note the outcome in `architecture-decisions.md`. O1 to O3 are already answered and recorded.
+1. Read section 12 as the record of the answers. Every question there is decided, and the decision record for each one is named beside it.
 2. Point at the record of the answers instead of editing the baseline, which is committed verbatim (finding F3): the pointer is in `traceability-matrix.md` section 1 and `database-schema.md` section 10 rows R1 to R6.
 3. Begin implementation with the Django project skeleton, the custom user model and its first migration, then the catalog, then cart and checkout, then confirmation and billing.
 4. Keep this package as the reference during implementation. When reality forces a change, change the decision record first and the code second.
