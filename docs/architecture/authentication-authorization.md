@@ -171,8 +171,7 @@ The consequences for the implementation are concrete:
 | `REFRESH_TOKEN_LIFETIME` | 7 days, matching the session's absolute deadline | A week is a reasonable session for a storefront, and the session is revocable at any moment |
 | `SESSION_IDLE_WINDOW` | 1 day | A device that has not refreshed in a day is signed out. The value is written into `session.idle_expires_at` on each refresh, so changing the setting cannot extend a session already in flight |
 | `SESSION_ABSOLUTE_WINDOW` | 7 days from sign-in | Rotation never extends it. `ck_session_absolute_window` holds the row to it |
-| `ACCOUNT_TOKEN_RESET_LIFETIME` | 1 hour | A reset link that sits in an inbox overnight is a link an attacker can use tomorrow |
-| `ACCOUNT_TOKEN_EMAIL_CHANGE_LIFETIME` | 24 hours | Long enough for a working day, short enough to be worth little to a thief. `ck_account_token_short_lived` caps every token at a day |
+| `ACCOUNT_TOKEN_LIFETIME` | 15 minutes | One lifetime for every out-of-band account token: a password reset, an email change verification and a self-reactivation alike, with no per-purpose value. Short enough that a link left in an inbox is worthless by the time it is read, and `ck_account_token_short_lived` still caps any token at a day as a second line of defence |
 | `ROTATE_REFRESH_TOKENS` | `True`, implemented by this design's own service rather than a library default | Rotation is the point of the refresh table, and the service owns the session and rotation logic |
 | `ALGORITHM` | HS256 with a secret from the environment | One deployment, one signing key. RS256 buys nothing without a second party verifying the tokens |
 | `SIGNING_KEY` | `JWT_SIGNING_KEY` in the environment, never in the repository | A secret in Git is a secret that has leaked |
@@ -217,7 +216,7 @@ Authentication is one control among several. These are the rest, and each one is
 | Hashing | Django's `PBKDF2-SHA256` by default, with Argon2 first if the team installs it. A salted, deliberately slow hash, never a fast digest, never a reversible form |
 | Validators | Django's four default validators: minimum length, common password, numeric-only, similarity to the account's own data |
 | Storage | The hash only. No plaintext anywhere, no password in a log, no password in an error message |
-| Reset | A single-use `account_token`, valid for an hour, delivered by email and invalidated on use. In scope for every actor as of v1.2, with an assisted reset available to a Super Admin |
+| Reset | A single-use `account_token`, valid for 15 minutes, delivered by email and invalidated on use. In scope for every actor as of v1.2, with an assisted reset available to a Super Admin |
 | Change | Requires the current password, revokes every session and raises the token version |
 
 ### 8.2 Rate limiting
@@ -439,8 +438,8 @@ These rules come from the approved database design (section 6) and are repeated 
 | Sign out | The session is revoked server-side, the cookie is cleared, and the access token is dropped from memory. Other devices stay signed in |
 | Session list | A customer sees their own sessions with device, start time, last use and address, and can end one or all of them |
 | Password change | Every session is revoked and the token version is raised |
-| Password reset | A single-use link, valid for an hour, delivered to the address on the account. Confirming it revokes every session and raises the token version |
-| Email change | A single-use link, valid for a day, sent to the new address, with the new address taken from the token row and never from the request body. Confirming it revokes every session and raises the token version |
+| Password reset | A single-use link, valid for 15 minutes, delivered to the address on the account. Confirming it revokes every session and raises the token version |
+| Email change | A single-use link, valid for 15 minutes, sent to the new address, with the new address taken from the token row and never from the request body. Confirming it revokes every session and raises the token version |
 | Reset request disclosure | The request response is the same whether or not the address matches an account, so the endpoint cannot be used to enumerate customers |
 | Assisted reset | A Super Admin may trigger a reset for an administrator. The administrator never sees or chooses the password; the link goes to the mailbox on the account, and the action is audited |
 | Throttling | Sign in, registration, refresh, password change and refunds are limited, per the table in section 8.2 |
