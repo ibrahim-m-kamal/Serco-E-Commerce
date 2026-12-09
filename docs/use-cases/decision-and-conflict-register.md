@@ -4,11 +4,11 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `decision-and-conflict-register.md` |
-| Package | Use Case Design Package (Accounts and Authentication) v1.3 |
-| Version | 1.3 |
-| Status | **Approved** by the project owner on 10 December 2026 |
-| Date | 9 December 2026 |
-| Contents | 60 design decisions, 20 owner answers of 9 December 2026, 11 conflicts (all resolved), 19 question IDs (all answered) |
+| Package | Use Case Design Package (Accounts and Authentication) v1.4 |
+| Version | 1.4 |
+| Status | **Approved** by the project owner on 10 December 2026, at version 1.4 after the independent review recorded in section 7 |
+| Date | 10 December 2026 |
+| Contents | 60 design decisions, 20 owner answers of 9 December 2026, 11 conflicts (all resolved), 19 question IDs (all answered), 32 review findings of 10 December 2026 (31 corrected here, 1 referred to the architecture and contract packages) |
 | Scope | The decision record for this phase. No implementation. The database package was updated to v1.2 and the architecture package to v1.3 to carry the answers recorded here |
 
 ## 1. How to read this register
@@ -41,10 +41,10 @@ Source abbreviations: **G1** to **G7** are the seven groups of the phase brief, 
 | D-08 | Sign in verifies credentials and account status. A wrong email and a wrong password produce the same generic error | G2 | UC-AA-04 | Applied |
 | D-09 | Hybrid JWT: access token in the body and in JavaScript memory, refresh token in a `Secure` `HttpOnly` cookie, refresh never in the body, no token in storage | G2 | UC-AA-04, UC-AA-07, spec 5.1 | Applied |
 | D-10 | Sign out of the current device revokes that refresh session and clears the cookie and the memory token. Sign out of all devices revokes every session | G2 | UC-AA-05, UC-AA-06 | Applied |
-| D-11 | An already issued access token stays usable until expiry, except for a suspended or deactivated account, which is rejected immediately, and except for sensitive operations | G2, G3 | UC-AA-05, UC-AA-06, UC-AA-19, matrix 7 | Applied. The sensitive-operation mechanism is C-10 |
+| D-11 | An already issued access token stays usable until expiry, except for a suspended or deactivated account, which is rejected immediately, and except for sensitive operations | G2, G3 | UC-AA-05, UC-AA-06, UC-AA-19, matrix 7 | Applied. C-10 is resolved: the sensitive-operation list is `authentication-authorization.md` section 16, and section 17 closes the window entirely by validating the session on every request |
 | D-12 | CSRF and cookie defence: `Secure`, `HttpOnly`, `SameSite`, Origin validation, CORS allowlist, POST only | G2 | UC-AA-04, UC-AA-05, UC-AA-07, spec 5.1 | Applied |
 | D-13 | Access token lifetime is 15 minutes | G3 | UC-AA-07 | Applied |
-| D-14 | Refresh idle timeout 1 day and absolute lifetime 7 days, whichever is reached first. Rotation does not reset the absolute limit, and the idle window extends only on a successful rotation | G3 | UC-AA-07 | Applied in the use case. Not representable in v1.1: C-05 |
+| D-14 | Refresh idle timeout 1 day and absolute lifetime 7 days, whichever is reached first. Rotation does not reset the absolute limit, and the idle window extends only on a successful rotation | G3 | UC-AA-07 | Applied. `session.idle_expires_at` and `session.absolute_expires_at` store both deadlines (C-05 resolved) |
 | D-15 | Rotation validates, issues a new pair, invalidates the old token and stores the new hash | G3 | UC-AA-07 | Applied |
 | D-16 | A raw refresh token is never stored in the database | G3 | UC-AA-07, spec 5.1 | Applied |
 | D-17 | Reuse of a rotated token revokes the affected family only, records a security event, requires re-authentication, and leaves other devices alone | G3 | UC-AA-07 | Applied |
@@ -72,7 +72,7 @@ Source abbreviations: **G1** to **G7** are the seven groups of the phase brief, 
 | D-39 | A deactivated administrator account retains its historical actions and audit records | G6 | UC-AA-19 | Applied |
 | D-40 | Reinstating a suspended administrator restores the account and its permissions, not its previous sessions | **Derived** from D-38 and D-39. The brief does not state it | UC-AA-19 A1 | Applied as a recommendation, not as an approved decision |
 | D-41 | An administrator may recover access through Forgot Password | G6 | UC-AA-20 | Applied. `account_token` with the `PASSWORD_RESET` purpose (C-08 resolved) |
-| D-42 | A Super Admin may assist a password reset for an administrator | G6 | UC-AA-20 | Applied. Needs no new storage |
+| D-42 | A Super Admin may assist a password reset for an administrator | G6 | UC-AA-20 | Applied. The Super Admin triggers a reset; the administrator completes it with a password of their own through the emailed token, and the Super Admin never sees the token or the password (`AQ-07`, C-08 resolved) |
 | D-43 | A customer can view their active sessions and devices, with device information and last active time | §5 | UC-AA-08 | Applied. `session` (C-04 resolved) |
 | D-44 | A customer can revoke a specific session | §5 | UC-AA-09 | Applied in the use case. Session identity is C-04 |
 | D-45 | A customer can revoke the current session | §5 | UC-AA-09, UC-AA-05 | Applied |
@@ -262,7 +262,7 @@ Each conflict keeps both sides as evidence. The requirement is not edited down t
 | **Option A** | One `account_token` table serving both purposes: `account_id`, `purpose` in (`EMAIL_CHANGE`, `PASSWORD_RESET`), `token_hash CHAR(64)`, `target_email`, `expires_at`, `used_at`, `created_at`. Plus an email delivery path |
 | **Option B** | `account_token` for the email change only, and administrator recovery limited to the Super Admin assisted reset, which needs no email |
 | **Option C** | Defer both and record them as open questions |
-| **Recommendation** | **Option B** for this phase. The assisted reset needs nothing new: a Super Admin sets a new password and every family is revoked with `PASSWORD_CHANGED`, which the schema already supports. The email change still needs the token table, so the table is added either way; what option B avoids is the mail dependency. If the owner wants self service Forgot Password, that is option A plus an SMTP provider, and it is a scope decision rather than a design one |
+| **Recommendation** | **Option B** for this phase. The assisted reset needs nothing new: a Super Admin sets a new password and every family is revoked with `PASSWORD_CHANGED`, which the schema already supports. *(Superseded on 10 December 2026: the owner's later decision `AQ-07` keeps the trigger with the Super Admin and has the administrator choose the password, and a reset revokes with `PASSWORD_RESET`. The resolution row below records what was actually decided.)* The email change still needs the token table, so the table is added either way; what option B avoids is the mail dependency. If the owner wants self service Forgot Password, that is option A plus an SMTP provider, and it is a scope decision rather than a design one |
 | **Decision needed** | Yes. Two decisions: whether an `account_token` table is added, and whether an email delivery path enters the project's scope |
 | **Resolution, 9 December 2026** | **Resolved, 9 December 2026: reset is in scope for every actor, and `account_token` is approved.** One `account_token` table serves all three purposes, `PASSWORD_RESET`, `EMAIL_CHANGE` and `REACTIVATION`; every token is single use, purpose bound and stored only as a hash, and all three purposes share one 15-minute lifetime from issuance under `AQ-16`, consumed by a conditional update inside the transaction that performs the change. A Super Admin may trigger an assisted reset for an administrator. SMTP becomes a real deployment dependency. Carried in `database-schema.md` sections 3.27 and 4.10, AD-34, `key-workflows.md` sections 8.6 and 8.7, `api-architecture.md` section 9.1, and UC-AA-13 and UC-AA-20. |
 
@@ -368,14 +368,14 @@ Questions Q-01 to Q-10 are the numbered batch sent to the project owner during t
 
 - **It does not resolve a conflict silently.** Every conflict keeps both the requirement and the evidence for the schema side, and every one is marked as needing the owner's decision.
 - **It does not redesign the database or the architecture by itself.** The options were stated with their costs and the owner chose. The resulting edits are listed in `decision-change-map.md`, and each resolution row names the table, column or constraint that carries the answer.
-- **It does not reopen an approved decision.** D-01 to D-55 are applied as given. Where a decision cannot be implemented, the conflict says so rather than proposing a different decision.
+- **It does not reopen an approved decision.** D-01 to D-60 are applied as given. Where a decision cannot be implemented, the conflict says so rather than proposing a different decision.
 - **It does not treat a documentation gap as a design gap.** C-09 is a documentation finding, and it is recorded as one rather than as a schema problem.
 
 ## 6. Validation performed on this register
 
 | # | Check | Result |
 | --- | --- | --- |
-| 1 | Every decision referenced by a use case or a matrix exists here | Passed. `D-01` to `D-55`, all 55 referenced and all 55 defined |
+| 1 | Every decision referenced by a use case or a matrix exists here | Passed. `D-01` to `D-60`, all 60 defined, and every one that a use case or a matrix cites is among them |
 | 2 | Every conflict referenced by another document exists here | Passed. `C-01` to `C-11`, all defined; `C-01` to `C-09` are referenced by other documents, and `C-10` and `C-11` were resolved on 9 December 2026 |
 | 3 | Every question referenced by another document exists here | Passed. `Q-07`, `Q-08`, `Q-09a`, `Q-09b`, `Q-10a`, `Q-10b`, `Q-10c`, `Q-11`, `Q-12`, `Q-13`, `Q-14`, `Q-14b` are referenced; `Q-01` to `Q-06` and `Q-15` are defined here for completeness. All nineteen question IDs are answered |
 | 4 | Every conflict cites a section that exists in the cited document | Passed. Each was opened and read: `database-schema.md` sections 1.1, 2, 3.1, 3.2, 3.22, 12; `authentication-authorization.md` sections 2, 3.2, 3.4, 4, 7.1, 8.1, 8.7, 10.2, 11, 13, 14; `architecture-decisions.md` AD-05, AD-23, AD-28; `backend-modules.md` 4.1; `key-workflows.md` 8.3, 8.4; `api-architecture.md` 9.1; `architecture-overview.md` finding F3 |
@@ -383,5 +383,56 @@ Questions Q-01 to Q-10 are the numbered batch sent to the project owner during t
 | 6 | Approved decisions, conflicts and questions are visually and structurally distinct | Passed. Three separate registers, three separate ID prefixes |
 | 7 | A recommendation is given for every item | Passed. Ten conflicts and fifteen questions all carry one |
 | 8 | Every applied answer names the artifact that carries it | Passed. Section 2.2 names the table, column, constraint or document for each of the twenty answers, and `decision-change-map.md` lists every edit made outside `docs/use-cases/`, including the database and architecture revisions and the committed baseline |
+
+## 7. The independent review of 10 December 2026
+
+The package was reviewed again on 10 December 2026, against the approved API contract v1.1 and architecture v1.3 rather than against this package's own summary of them. Thirty-two findings were raised: one critical, ten major, nineteen minor and two observations. Thirty-one are corrected in the documents of this package at version 1.4, and one is referred to the architecture and contract packages because the defect is in their text.
+
+Severity follows the brief's own definition. A critical finding makes the documented system unsafe or unworkable. A major finding blocks approval or creates substantial implementation risk. A minor finding is a localized inconsistency or a documentation defect. An observation is an improvement that did not block approval.
+
+| ID | Severity | Finding | Where it was | Correction |
+| --- | --- | --- | --- | --- |
+| RF-01 | Critical | The package said a revoked session's access token stays usable until it expires, while the approved architecture and contract validate the session on every request and stop it at once | `permission-matrix.md` section 7; specification 5.1; UC-AA-05 BR3; UC-AA-09 BR4 | All four now state the `sid` claim and the per-request session check (`authentication-authorization.md` section 17, `api-contract-specification.md` section 3), and the matrix's contrary sentence is withdrawn |
+| RF-02 | Major | UC-AA-25 restored a closed account on the password alone and never mentioned the single-use `REACTIVATION` token or the two-call shape the owner approved | UC-AA-25 | Rewritten: two calls on `POST auth/reactivate/` (API-015), password plus emailed token (`AQ-14`), `403 REACTIVATION_NOT_PERMITTED`, `400 TOKEN_INVALID`, `FAILURE` row for an administrator attempt, throttle, no session |
+| RF-03 | Major | Revoking a device from the session list used `LOGOUT`, so `SESSION_REVOKED` had no producer and the trail could not tell the two events apart | UC-AA-09 step 3 and BR3 | `SESSION_REVOKED`, as `authentication-authorization.md` section 3.4, `api-architecture.md` section 9.1 and API-007 define it |
+| RF-04 | Major | A suspension revoked sessions with `ACCOUNT_SUSPENDED` **or** `ADMIN_REVOKED`, and the postcondition and the matrix chose `ADMIN_REVOKED`, which the architecture assigns to a forced sign-out | UC-AA-19 step 3, its postcondition, `permission-matrix.md` section 7 | Suspension uses `ACCOUNT_SUSPENDED` everywhere; UC-AA-19 BR6 and `traceability-matrix.md` section 6.4 record that `ADMIN_REVOKED` has no operation in this release |
+| RF-05 | Major | A password reset revoked sessions with `PASSWORD_CHANGED`, so a reset could not be told from a change in the audit trail | UC-AA-20 steps 5 and 6, BR1 | `PASSWORD_RESET`, as `authentication-authorization.md` section 3.4 requires |
+| RF-06 | Major | The assisted reset had the Super Admin set a password, or read a generated one, and pass it on. The approved decision is that nobody sets another person's password | UC-AA-20 assisted scenario, BR4, E5 | The Super Admin triggers a token and the administrator chooses the password through the emailed link (`AQ-07`); `PASSWORD_RESET_BY_ADMIN` and `PASSWORD_RESET_COMPLETED` are the two audit actions |
+| RF-07 | Major | The first-sign-in password gate the owner approved had no flow, no code and no mechanism in the package | Specification 5, UC-AA-04, UC-AA-17 A3 | New section 5.7, new UC-AA-04 A6 and BR8, and UC-AA-17 A3 names `account.password_changed_at`, `must_change_password` and `403 PASSWORD_CHANGE_REQUIRED` (A-16, `AQ-05`) |
+| RF-08 | Major | UC-AA-14, UC-AA-10 E4 and the matrix documented a live legal-information change request and approval, which the approved contract defers with no storage and no endpoint | UC-AA-14, UC-AA-10, `permission-matrix.md` 5.1 and 5.2 | The rule stays (D-33); the mechanism is marked deferred with `AQ-06`, and a profile write is `400 FIELD_NOT_WRITABLE` |
+| RF-09 | Major | UC-AA-03 E5 told an ordinary administrator to reactivate a deactivated customer through `PATCH customers/{id}/`, which the matrix and the contract reserve to a Super Admin, and only from `SUSPENDED` | UC-AA-03 E5 | Rewritten: a self-closed account returns through UC-AA-25, a suspended one through API-072 by a Super Admin, and an administrator is refused with 403 |
+| RF-10 | Major | UC-AA-03 A2 was marked open on Q-09a, which is answered, and described a paused application that no approval state can store; the resubmission the owner approved had no use case | UC-AA-03 A2, UC-AA-02 | A2 becomes reject-with-reason plus resubmission; UC-AA-02 gains A3, the resubmission flow on API-024, with the earlier decision kept in `audit_log` (A-01, A-09) |
+| RF-11 | Major | Ten use cases still deferred their endpoints to "the API contract phase" after the contract was approved, and two flows had no endpoint named for a step they contain | UC-AA-06, 08, 09, 13, 14, 15, 16, 18, 19, 20, 21, 22, 25 | Every operation is named with its `API-nn` identifier and path, including API-073 in UC-AA-03 and API-009 in UC-AA-20 |
+| RF-12 | Minor | The use case count was stated as twenty four in five places while the catalogue holds twenty five | Specification header, 14.1 and 14.3; `traceability-matrix.md` 7.4, 8 and 9.1 | Twenty five everywhere, with group 5 counted as eight |
+| RF-13 | Minor | UC-AA-25 appeared in no diagram although the diagrams document claims every use case is drawn | `use-case-diagrams.md` diagrams 3 and 9 | Added to diagram 3 and to the consistency table |
+| RF-14 | Minor | UC-AA-25 was filed in section 12, the Group 7 section, while the catalogue, the matrix and the change map place it in Group 5 | Specification section 12 | Moved to the end of section 10, Group 5, with its identifier unchanged |
+| RF-15 | Minor | The register's own validation said `D-01` to `D-55` while it holds sixty decisions | Register 5 and 6 | `D-01` to `D-60`, and the count is the real one |
+| RF-16 | Minor | Two decision status cells still pointed at conflicts that are resolved | Register D-11, D-14 | Both now name the column or the section that carries the answer |
+| RF-17 | Minor | The specification still described C-10 as unsettled and used a provisional sensitive-operation list | Specification 5.1 | The approved list (`authentication-authorization.md` section 16) and the per-request session check (section 17) replace it |
+| RF-18 | Minor | UC-AA-01's success postcondition made the audit record conditional on C-02, which is resolved, and implied registration is audited | UC-AA-01 | The postcondition now says no `audit_log` row is written, and why |
+| RF-19 | Minor | Four traceability rows still described C-07, C-10, C-11 or the v1.1 email gap as open | `traceability-matrix.md` 3, 4 and 9 | Each now states the resolved position |
+| RF-20 | Minor | The list of use cases with no baseline rule behind them omitted UC-AA-25 | `traceability-matrix.md` 6.2 | Added, traced to A-11, A-15, AQ-04 and AQ-14 |
+| RF-21 | Minor | A section heading claimed to hold the 28 baseline rules above a table of the eleven this domain carries | `traceability-matrix.md` 2.1 | Heading corrected |
+| RF-22 | Minor | The matrix said the first thirteen permission codes predate `AQ-13`, which added five of those thirteen | `permission-matrix.md` 8.2 | Corrected to the first eight, with `audit.read` and the four `admins.*` codes named as the remainder |
+| RF-23 | Minor | A validation row attributed `account.status` to C-04 and C-06 instead of the owner's answer that created it | `permission-matrix.md` 11 row 9 | Cites Q-10a and A-11, and C-06 is described as the account-wide token lever it is |
+| RF-24 | Minor | A guest calling a customer endpoint was refused with `NOT_AUTHENTICATED`, which the approved error table reserves for a credential that is present and unusable | Specification 5.6 and UC-AA-22 E4 | `AUTHENTICATION_REQUIRED`, and 5.6 now distinguishes it from `NOT_AUTHENTICATED`, `SESSION_INVALID`, `ACCOUNT_INACTIVE`, `PASSWORD_CHANGE_REQUIRED` and `TOKEN_INVALID` |
+| RF-25 | Minor | The refresh exception flow enumerated four revocation reasons and left the rest of the closed set undefined | UC-AA-07 E2 | Only `ROTATED` is reuse; every other reason in the closed set refuses without a new write |
+| RF-26 | Minor | Revoking an already revoked session answered 409, which API-007 does not define | UC-AA-09 E2, E3 | 404, from the scoped lookup over live sessions, which is the contract's error set |
+| RF-27 | Minor | The actor table said the four human actors map onto two role values plus one boolean flag | Specification 2.1 | Two flags, `is_staff` and `is_superuser` |
+| RF-28 | Minor | A scenario heading dated the self-service reset to "v1.21" | UC-AA-20 | v1.2, the version that brought it into scope for every actor |
+| RF-29 | Minor | Two use cases listed email delivery as unavailable, although SMTP is an approved deployment dependency | UC-AA-13, UC-AA-20 | The mailer is named as a supporting actor, with C-08 recorded as resolved |
+| RF-30 | Minor | The change map gave two different rows the same answer identifier, and UC-AA-25's related decisions cited only `A-11` | `decision-change-map.md` 2, UC-AA-25 | The reactivation row is attributed to `AQ-04` and `AQ-14`, and UC-AA-25 cites A-11, A-15, AQ-04 and AQ-14 |
+| RF-31 | Observation | UC-AA-23's API row said "None" while the approved contract maps the use case to the four cart operations | UC-AA-23 | The row keeps "None" for the guest cart and now explains what API-042 to API-045 are and when the guest cart reaches them |
+| RF-32 | Observation | Referred upward: `authentication-authorization.md` section 2 says the access token carries no session identifier while its section 17 requires a `sid` claim; and API-014's behaviour cell contains a sentence saying the administrator never sees or chooses the password, against the rest of the same cell and `AQ-07` | Architecture package section 2, contract API-014 | Not edited here. Both documents are approved, and the correction belongs to their owners; this package follows section 17 and `AQ-07` |
+
+### 7.1 The judgment calls this review made
+
+Three findings needed a decision rather than a correction, and each is grounded in an approved document rather than in a preference.
+
+1. **"Request more information" became "reject with a reason and resubmit".** `customer_profile.approval_status` holds four values and none of them is a paused state, so the old A2 could not be stored. The owner's answers A-01 and A-09 already define the path that works: a rejection carries a reason, the customer corrects the data and resubmits, and the earlier decision stays in `audit_log`. No new state, column or rule was invented, and the customer's ordinary rights are untouched throughout.
+2. **The legal information change flow is deferred, not deleted.** `AQ-06` records that the flow has no storage and no endpoint, so the use case cannot document a working approval. The rule stays (D-33), the catalogue code stays (`customers.legal.review`), and the mechanism is marked deferred with the decision that defers it.
+3. **`ADMIN_REVOKED` is left with no producer rather than given a use case.** The approved contract has no operation that ends another administrator's sessions without changing the account status. Writing a use case for it would have invented an endpoint, so the reason stays in the closed set and the gap is recorded in `traceability-matrix.md` section 6.4.
+
+None of the three changes an approved business rule. Each one either applies an approved answer or records where the approved packages stop.
 
 **Document status: Approved. Package status: Approved by the project owner on 10 December 2026.**
