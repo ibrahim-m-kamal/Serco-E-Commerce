@@ -79,7 +79,7 @@ The registers this map refers to are in `decision-and-conflict-register.md`: `A-
 | Permission constraints | §3.26 `admin_permission` | `ck_admin_permission_code_format`, `ck_admin_permission_effect`, `ck_admin_permission_not_self_grant`; unique `uq_admin_permission_account_code (account_id, permission_code)` |
 | Permission indexes | §3.26 `admin_permission` | `ix_admin_permission_code (permission_code)` |
 | Token table | §3.27 `account_token` (new) | 11 columns: `id`, `account_id`, `purpose`, `token_hash`, `payload`, `expires_at`, `consumed_at`, `requested_by_id`, `requested_ip`, `created_at`, `updated_at` |
-| Token constraints | §3.27 `account_token` | `ck_account_token_hash`, `ck_account_token_purpose`, `ck_account_token_expiry`, `ck_account_token_short_lived` (`<= created_at + INTERVAL '24 hours'`), `ck_account_token_payload`; unique `uq_account_token_hash` |
+| Token constraints | §3.27 `account_token` | `ck_account_token_hash`, `ck_account_token_purpose`, `ck_account_token_expiry`, `ck_account_token_short_lived` (`<= created_at + INTERVAL '15 minutes'`), `ck_account_token_payload`; unique `uq_account_token_hash` |
 | Token indexes | §3.27 `account_token` | `ix_account_token_account_purpose`, `ix_account_token_expiry` |
 | Rotation rewritten | §4.8 | Eight steps, session-aware: the session is loaded with the token, a reuse revokes that session only, the three deadlines are checked separately, rotation moves the idle deadline and never the absolute one |
 | Sign-in transaction | §4.9 (new) | Five steps, creating the session and its first token in one transaction |
@@ -91,7 +91,7 @@ The registers this map refers to are in `decision-and-conflict-register.md`: `A-
 | Assumptions added | §9 | A39 to A47: reset for all actors, one `account_token`, three states, token version, audit trail, `admin_permission`, business approval, no grace window, guest availability |
 | Decisions resolved | §10 | R10 to R18 added, and R9 moved back into sequence |
 | Open decisions | §11 | Rewritten: five open product questions and two documentation gaps, each with what it would change |
-| Validation counts | §12 | 27 tables, 45 relationships, 40 FK columns; rows 21 to 25 added for the new invariants |
+| Validation counts | §12 | 27 tables, 45 relationships, 45 FK columns; rows 21 to 25 added for the new invariants |
 | Traceability | §13 | Rule 28 rewritten for sessions; a trace table from R10 to R17 to their tables; the statement that no rule number outside the quoted RBv2 set is used |
 | Scope note | §14 | The v1.2 additions named |
 
@@ -99,7 +99,7 @@ The registers this map refers to are in `decision-and-conflict-register.md`: `A-
 
 | Change | Section | Exact element |
 | --- | --- | --- |
-| Version and counts | header | `Design version` 1.2; `Revision` 5; `Tables documented` 27; `Columns documented` 323 |
+| Version and counts | header | `Design version` 1.2; `Revision` 5; `Tables documented` 27; `Columns documented` 324 |
 | Account columns | §1 `account` | `status` and `token_version` rows replace `is_active` |
 | Approval columns | §2 `customer_profile` | `approval_status`, `reviewed_by_id`, `reviewed_at`, `rejection_reason` |
 | Refresh token columns | §22 `refresh_token` | `session_id` replaces `account_id`; `family_id`, `user_agent`, `ip_address` removed; the reason list widened to 13 values |
@@ -120,8 +120,8 @@ The registers this map refers to are in `decision-and-conflict-register.md`: `A-
 | Entity overview | §2 | Rows 24 to 27 |
 | Relationships | §3 | Row 33 replaced; rows 38 to 45 added, so the table lists 45 |
 | Assumptions | §5 | A11, A24, A32, A37 and A38 amended; A39 to A47 added |
-| Regeneration command | §6 | Corrected to `npx --yes @mermaid-js/mermaid-cli@12.2.0 -i ERD.mmd -o ERD.png -b white -s 2`, with a line saying the old `-w 4000` flag is rejected by 12.x |
-| Rendered image | `docs/database/ERD.png` | Re-rendered from the updated Mermaid block, 1568 by 2048 at scale 2, white background. Inspected: 27 entity boxes render, the four new ones are present, no overlapping clusters |
+| Regeneration command | §6 | Pinned to `npx --yes @mermaid-js/mermaid-cli@10.9.1 -i ERD.mmd -o ERD.png -b white -s 4`, with a line saying the old `-w 4000` flag is gone and why the version is pinned: 12.x changes the default theme and the entity layout |
+| Rendered image | `docs/database/ERD.png` | Re-rendered from the updated Mermaid block, 3136 by 2464 at scale 4, white background. Inspected: 27 entity boxes render, the four new ones are present, no overlapping clusters |
 
 ## 4. Change map: architecture package
 
@@ -308,6 +308,6 @@ Stated so that the absence of a change is not mistaken for an oversight.
 | 3 | Every schema change names the table, column, type, nullability, constraint and index it touches | Passed for the ten new columns, the four new tables and the one renamed index |
 | 4 | Every placeholder in section 6 has been replaced in the file it came from | Passed; the placeholder strings no longer appear in any package document except this map, where they are quoted as the record of what changed |
 | 5 | No document in the package still describes the session as a token family | Passed. The remaining uses of "family" are in this map and in the register's evidence fields, where they describe what the earlier revision said |
-| 6 | The table and column counts agree across the database documents | Passed. 27 tables and 45 foreign keys in `database-schema.md`, `ERD.md` and `ERD-architecture-mapping.md`; 323 columns in `data-dictionary.md` |
+| 6 | The table and column counts agree across the database documents | Passed. 27 tables and 45 foreign keys in `database-schema.md`, `ERD.md` and `ERD-architecture-mapping.md`; 324 columns in `data-dictionary.md` |
 | 7 | The architecture documents and the schema agree on every new element | Passed for `session`, `audit_log`, `admin_permission` and `account_token`, each named in both packages with the same constraints |
 | 8 | The use case documents agree with both packages | Passed. Every conflict marker that pointed at a missing element now names the element |
