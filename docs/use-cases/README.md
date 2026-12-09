@@ -25,7 +25,7 @@
 ## How to read it
 
 1. Start with the specification, section 2, for the actors and the four things that are easy to confuse: account, profile, role and business approval status.
-2. Read the use case catalogue in section 4. It is one table, twenty four rows, and it is the index into everything else.
+2. Read the use case catalogue in section 4. It is one table, twenty five rows, and it is the index into everything else.
 3. Read the group you care about. Section 5 holds the cross-cutting behaviour that applies to every use case, so a use case does not repeat it.
 4. Open the diagrams next to the specification, not instead of it. The diagrams are a view of the specification and carry the same identifiers.
 5. Read the decision register before proposing a change to the schema or the architecture. It records what was decided and why, and section 4.1 gives the status of every question.
