@@ -319,7 +319,7 @@ Every use case in the specification appears in exactly one detailed diagram, and
 | UC-AA-23 Manage the Guest Cart | 5 | Guest |
 | UC-AA-24 Merge the Guest Cart at Sign-In | 2, 5 (extends 04) | Customer |
 
-Twenty four use cases, twenty four rows, no orphan in either direction.
+Twenty five use cases, twenty five rows, no orphan in either direction.
 
 ## 10. What the diagrams deliberately leave out
 
