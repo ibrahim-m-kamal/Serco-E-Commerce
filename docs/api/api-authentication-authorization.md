@@ -35,6 +35,8 @@ Four rules follow and none of them is optional:
 3. The access token carries `sub` (the account) and `sid` (the session) and **no role and no permission**. Permission is read from the account row on every request.
 4. A `401` from an endpoint carrying a Bearer token means the access token is missing or expired; the client refreshes once and replays. A `401` from `auth/refresh/` means the session is gone.
 
+**One lifetime for every out-of-band account token.** A password reset token, an email change verification token and a self-reactivation token all live 15 minutes from issuance (`AQ-16`). There is no per-purpose lifetime. Each is single use, stored as a hash, and bound to its purpose; an expired token is refused even if it was never used; and issuing a replacement for the same account and purpose invalidates the one already active. The token design is the approved `account_token` row, with no new table and no new column, and the access JWT's own 15-minute lifetime is a separate thing that this policy does not touch.
+
 ## 3. What every authenticated request validates
 
 `authentication-authorization.md` section 17 defines four checks, and this contract applies all four before any handler runs.
@@ -319,7 +321,7 @@ A denial beats a grant, so an explicit restriction cannot be silently overridden
 
 ## 13. Questions and validation
 
-The questions that bore on this document are decided: `AQ-03` (RFQ eligibility), `AQ-05` (the first-sign-in password gate, dependent on a database revision), `AQ-07` (the assisted reset), `AQ-09` (who may read the audit trail), `AQ-13` (the catalogue, extended by five codes), `AQ-14` (the reactivation token) and `AQ-15` (which removed `refunds.request`). One question opened by `AQ-14` remains: `AQ-16`, the token's lifetime. Each is stated in full in `api-contract-specification.md` section 14.
+The questions that bore on this document are decided: `AQ-03` (RFQ eligibility), `AQ-05` (the first-sign-in password gate, dependent on a database revision), `AQ-07` (the assisted reset), `AQ-09` (who may read the audit trail), `AQ-13` (the catalogue, extended by five codes), `AQ-14` (the reactivation token), `AQ-15` (which removed `refunds.request`) and `AQ-16` (one 15-minute lifetime for every out-of-band token). No question remains open. Each is stated in full in `api-contract-specification.md` section 14.
 
 | # | Check | Result |
 | --- | --- | --- |
