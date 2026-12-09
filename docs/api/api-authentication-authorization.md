@@ -185,7 +185,7 @@ A customer response therefore differs from an administrator response for the **s
 
 ### 7.1 The catalogue and the endpoints it gates
 
-The catalogue is the closed set of `permission-matrix.md` section 8.2, extended by the owner's `AQ-13` decision with six codes: nineteen in total. No code reaches a Super Admin capability, and the six additions are all in the Admin baseline and all deniable, so an administrator can now be restricted from changing a price or processing a refund, which section 8.1 of the matrix requires.
+The catalogue is the closed set of `permission-matrix.md` section 8.2, extended by the owner's `AQ-13` decision with five codes, because `AQ-15` removed the sixth: eighteen in total. No code reaches a Super Admin capability, and the six additions are all in the Admin baseline and all deniable, so an administrator can now be restricted from changing a price or processing a refund, which section 8.1 of the matrix requires.
 
 | Code | In the Admin baseline | Endpoints it gates |
 | --- | --- | --- |
@@ -202,7 +202,6 @@ The catalogue is the closed set of `permission-matrix.md` section 8.2, extended 
 | `inventory.read` | Yes, deniable | API-038, API-039, API-041 |
 | `invoices.read` | Yes, deniable | API-061, API-062, API-063 (administrator path) |
 | `refunds.process` | Yes, deniable | API-067, API-068 |
-| `refunds.request` | Yes, deniable, meaning flagged (`AQ-15`) | **No endpoint.** An Admin-initiated refund request has no approved workflow, so the code gates nothing until `AQ-15` is answered |
 | `audit.read` | No, grantable by a Super Admin | API-081 |
 | `admins.create` | Never | API-076, API-077 (reached only with `is_superuser`) |
 | `admins.permissions` | Never | API-079, API-080 (reached only with `is_superuser`) |
@@ -215,7 +214,7 @@ The catalogue is the closed set of `permission-matrix.md` section 8.2, extended 
 
 What remains outside the catalogue is fixed by role and deliberately so: the customer-record reads and writes that the matrix already covers (`customers.read`, `customers.deactivate`, `customers.business.review`), the order actions under `orders.manage`, and the Super Admin capabilities, which no custom permission may reach. A read permission never implies a write: `inventory.read` does not permit `inventory.adjust`, and `invoices.read` does not permit a void.
 
-**One code is in the catalogue and gates nothing.** `refunds.request` has no approved workflow behind it: the schema and `backend-modules.md` section 8 describe a customer-initiated request (`API-066`) and administrator processing (`API-067`, `API-068`), and nothing describes an administrator opening a request on a customer's behalf. The code is present because the owner's decision adds it, it is in the Admin baseline, and an `ALLOW` or `DENY` row on it changes no outcome until `AQ-15` is answered. It must not be read as authorization to create a refund.
+**`refunds.request` is not in the catalogue.** The owner's `AQ-15` decision removed it: the schema and `backend-modules.md` section 8 describe a customer-initiated request (`API-066`) and administrator processing (`API-067`, `API-068`), and nothing describes an administrator opening a request on a customer's behalf, so a code with no workflow behind it would be a permission that authorizes nothing. `refunds.process` remains for the processing workflow. A future Admin-initiated request needs its own workflow approval before a code for it can exist, and none is invented here.
 
 ### 7.3 The effective permission of one administrator
 
@@ -320,7 +319,7 @@ A denial beats a grant, so an explicit restriction cannot be silently overridden
 
 ## 13. Questions and validation
 
-The questions that bore on this document are decided: `AQ-03` (RFQ eligibility), `AQ-05` (the first-sign-in password gate, dependent on a database revision), `AQ-07` (the assisted reset), `AQ-09` (who may read the audit trail) and `AQ-13` (the catalogue, extended by six codes). Two remain open and both touch this document: `AQ-14`, how a closed account proves its identity, and `AQ-15`, what `refunds.request` authorizes. Each is stated in full in `api-contract-specification.md` section 14.
+The questions that bore on this document are decided: `AQ-03` (RFQ eligibility), `AQ-05` (the first-sign-in password gate, dependent on a database revision), `AQ-07` (the assisted reset), `AQ-09` (who may read the audit trail), `AQ-13` (the catalogue, extended by five codes), `AQ-14` (the reactivation token) and `AQ-15` (which removed `refunds.request`). One question opened by `AQ-14` remains: `AQ-16`, the token's lifetime. Each is stated in full in `api-contract-specification.md` section 14.
 
 | # | Check | Result |
 | --- | --- | --- |
