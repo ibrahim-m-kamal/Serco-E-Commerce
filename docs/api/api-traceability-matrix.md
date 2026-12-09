@@ -119,7 +119,7 @@ This document uses the identifiers the approved package already defines, and inv
 | API-076 | `GET /api/v1/admin/accounts/` | Administration | UC-AA-17, UC-AA-19 | RB-09 | D-20, D-21, A-17 | `account`, `admin_permission` | — |
 | API-077 | `POST /api/v1/admin/accounts/` | Administration | UC-AA-17 | RB-09 | D-20, D-21, A-16, A-04 | `account`, `audit_log` | `ADMIN_ACCOUNT_CREATED` |
 | API-078 | `PATCH /api/v1/admin/accounts/{id}/` | Administration | UC-AA-19 | RB-28 | D-38, D-39, D-40, A-11, A-17 | `account`, `session`, `refresh_token`, `audit_log` | `ADMIN_STATUS_CHANGED` |
-| API-079 | `GET /api/v1/admin/accounts/{id}/permissions/` | Administration | UC-AA-18 | RB-09 | D-22, D-23, D-24, A-03, A-18 | `admin_permission`, `account` | `AUDIT_LOG_READ` |
+| API-079 | `GET /api/v1/admin/accounts/{id}/permissions/` | Administration | UC-AA-18 | RB-09 | D-22, D-23, D-24, A-03, A-18 | `admin_permission`, `account` | `ADMIN_PERMISSIONS_READ` |
 | API-080 | `PUT /api/v1/admin/accounts/{id}/permissions/` | Administration | UC-AA-18 | RB-09 | D-22, D-23, D-24, A-03 | `admin_permission`, `audit_log` | `ADMIN_PERMISSIONS_REPLACED` |
 | API-081 | `GET /api/v1/admin/audit-log/` | Administration | UC-AA-21 | RB-28 | D-37, A-02, A-18, C-02 | `audit_log` | `AUDIT_LOG_READ` |
 | API-082 | `GET /api/v1/admin/settings/` | Administration | — | RB-06, RB-19, RB-20 | O5 | `store_setting` | — |
@@ -262,7 +262,7 @@ This document uses the identifiers the approved package already defines, and inv
 | 9 | Every table named by an endpoint exists in `database-schema.md` | Passed, all 27 tables accounted for |
 | 10 | Every endpoint names a module that owns the tables it touches | Passed against `backend-modules.md` section 5 |
 | 11 | Every endpoint maps to a service function in `backend-modules.md` section 8, or is a read served directly by a selector | Passed |
-| 12 | The counts in the five documents agree: 84 operations, 81 models, 48 error codes, 16 questions all decided | Passed |
+| 12 | The counts in the five documents agree: 84 operations, 81 models, 48 error codes, 16 of 17 questions decided and one open (`AQ-17`) | Passed |
 
 ## 9. What has no endpoint, and why
 
@@ -299,6 +299,6 @@ The matrix is only useful if it becomes assertions. These are the obligations it
 
 The trace is complete for the operations the contract defines, and it is complete for the approved package it serves: 25 of 25 use cases and 28 of 28 baseline rules are covered by at least one operation.
 
-It is **not** a statement that the API is approved. All sixteen questions the review raised are decided and their decisions are applied, but one thing still stands between this package and implementation: `AQ-05` needs a database revision that is proposed and approved nowhere (section 14.3 of the contract).
+It is **not** a statement that the API is approved. Sixteen of the seventeen questions raised are decided and their decisions are applied. Two things still stand between this package and implementation, and both are database revisions proposed and approved nowhere: `AQ-05` (section 14.3 of the contract) and `AQ-17`, the open question about the `account_token` purpose value (section 14.5).
 
 **Document status: Pending Review. Package status: Pending Review.**
