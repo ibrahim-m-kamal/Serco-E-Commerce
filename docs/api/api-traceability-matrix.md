@@ -262,13 +262,13 @@ This document uses the identifiers the approved package already defines, and inv
 | 9 | Every table named by an endpoint exists in `database-schema.md` | Passed, all 27 tables accounted for |
 | 10 | Every endpoint names a module that owns the tables it touches | Passed against `backend-modules.md` section 5 |
 | 11 | Every endpoint maps to a service function in `backend-modules.md` section 8, or is a read served directly by a selector | Passed |
-| 12 | The counts in the five documents agree: 84 operations, 81 models, 47 error codes, 13 open questions | Passed |
+| 12 | The counts in the five documents agree: 84 operations, 81 models, 48 error codes, 15 questions of which 13 are decided and 2 are open | Passed |
 
 ## 9. What has no endpoint, and why
 
 | Item | Why there is no endpoint | Where it is recorded |
 | --- | --- | --- |
-| A legal company information change request and its review | No table exists to hold a pending request, so no endpoint can be specified against it | `AQ-06`; `customers.legal.review` in the catalogue therefore gates nothing yet |
+| A legal company information change request and its review | The flow is deferred by the owner's decision, so there is no table to specify an endpoint against, and no endpoint is invented | `AQ-06`; `customers.legal.review` in the catalogue therefore gates nothing until a future change request adds the storage and the flow |
 | Reservation expiry (`orders.expire_reservations`) | A scheduled job, not a client goal | `database-schema.md` section 4.4 |
 | Quotation expiry (`quotations.expire_lapsed`) | A scheduled job | `database-schema.md` section 4.5, `api-contract-specification.md` section 6.2 |
 | The Django admin site | Development only, for superusers (`architecture-overview.md` O8) | Not part of `/api/v1/` |
@@ -289,7 +289,7 @@ The matrix is only useful if it becomes assertions. These are the obligations it
 | Role field refusal | A payload carrying `role`, `is_staff` or a price is refused, on every create and update | `RB-08`, `RB-09`, `RB-13` |
 | State transitions | One test per row of the two transition tables in `api-contract-specification.md` section 6, including every refused transition | 20 rows |
 | Idempotency | One test per row of the idempotency table, section 7 | 10 rows |
-| Error register | One test per code in `api-error-handling.md` section 4, asserting the status and the code | 47 codes |
+| Error register | One test per code in `api-error-handling.md` section 4, asserting the status and the code | 48 codes |
 | Audit | One test per audited action asserting exactly one row, and none when the transaction rolls back | `NFR-AA-08` |
 | Money | Every amount asserted as a two-decimal string, never a number | `RB-25` |
 | Snapshots | Changing a product price leaves an issued order and invoice unchanged | `RB-16`, `RB-24` |
@@ -299,6 +299,6 @@ The matrix is only useful if it becomes assertions. These are the obligations it
 
 The trace is complete for the operations the contract defines, and it is complete for the approved package it serves: 25 of 25 use cases and 28 of 28 baseline rules are covered by at least one operation.
 
-It is **not** a statement that the API is approved. Thirteen API design questions are open, one of them (`AQ-01`) blocks the billing module, and two of them (`AQ-05`, `AQ-06`) each need a database revision before the endpoints they touch can be finished.
+It is **not** a statement that the API is approved. All thirteen questions the first draft raised are decided and their decisions are applied, but three things still stand between this package and implementation: `AQ-05` needs a database revision that is proposed and not approved, and `AQ-14` and `AQ-15` are open (section 14 of the contract).
 
 **Document status: Pending Review. Package status: Pending Review.**
