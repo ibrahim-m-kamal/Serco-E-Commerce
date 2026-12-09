@@ -6,7 +6,7 @@
 | Document | `docs/api/api-traceability-matrix.md` |
 | Package | API Contract Design Package v1.0 |
 | Version | 1.0 |
-| Status | **Pending Review. Not approved while the API design questions in `api-contract-specification.md` section 14 are open** |
+| Status | **Approved by the project owner on 9 December 2026, as part of the complete API Contract** |
 | Date | 9 December 2026 |
 | Depends on | `api-contract-specification.md`, `api-data-models.md`, `api-authentication-authorization.md`, `api-error-handling.md`, `docs/use-cases/traceability-matrix.md`, `docs/project-management/toolhub-requirements-v2.md` section 8 |
 | Scope | Every endpoint traced forward to its use case, rule, decision and table, and every use case and baseline rule traced back to the endpoints that satisfy it |
@@ -32,7 +32,7 @@ This document uses the identifiers the approved package already defines, and inv
 | Question | Answer |
 | --- | --- |
 | How many operations does the contract define? | 84, in nine modules |
-| How many trace to a use case? | 49. Every one of the 25 use cases is covered by at least one operation |
+| How many trace to a use case? | 49. Every one of the 25 use cases is covered by at least one operation. The 49 is the count of distinct `API-nnn` identifiers named in those 25 rows, each counted once: an operation named by two use cases counts once, a use case row is not an operation, and non-API steps in a row are not counted. The other 35 of the 84 are the operations in the row below |
 | How many trace only to baseline rules, decisions and workflows? | 35: catalog administration, inventory, orders, quotations, billing and part of administration. Those domains have no use case in the approved package, and their absence is deliberate, not an oversight: `accounts-authentication-use-case-specification.md` section 14.2 records "Confirm an order, respond to a quotation — Orders and Quotations domain, out of scope for this phase", and section 5.4 places the order and quotation invariants in the database design instead. The API contract specifies those operations because the architectural endpoint map and the baseline require them, and it traces them to `RB-nn`, to `key-workflows.md` and to the schema's transaction sections |
 | Is any operation traced to nothing? | No. Every operation carries at least one of `UC-AA-nn` or `RB-nn`, and every one names a service function in `backend-modules.md` section 8 |
 | Is any approved rule left with no operation? | No. 27 of the 28 baseline rules attach to named operations, and `RB-25` is the wire-format rule that every amount-bearing response obeys; section 5 shows the mapping, and section 9 lists what has no endpoint on purpose |
@@ -204,7 +204,7 @@ This document uses the identifiers the approved package already defines, and inv
 | `A-11` | Three account states | API-002, API-015, API-018, API-072, API-078 |
 | `A-04`, `C-06` | `token_version` invalidates live access tokens | API-005, API-009, API-011, API-013, API-018, API-072, API-078 |
 | `A-15`, `D-35`, `D-36` | Closure is deactivation, refused while obligations exist | API-018 |
-| `A-16` | First sign-in must change the temporary password | API-077, and `AQ-05` |
+| `A-16` | First sign-in must change the temporary password | API-077, API-002, API-012, API-013, and the approved `AQ-05` |
 | `A-17` | Only a Super Admin suspends or deactivates an administrator | API-072, API-078 |
 | `A-18`, `C-02` | `audit_log` is central and append-only; the read is grantable and audited | API-079, API-081 |
 | `A-32`, `D-48`, `D-49`, `D-50` | A guest cart is browser-side and merged at sign-in | API-042 to API-046 |
@@ -262,7 +262,7 @@ This document uses the identifiers the approved package already defines, and inv
 | 9 | Every table named by an endpoint exists in `database-schema.md` | Passed, all 27 tables accounted for |
 | 10 | Every endpoint names a module that owns the tables it touches | Passed against `backend-modules.md` section 5 |
 | 11 | Every endpoint maps to a service function in `backend-modules.md` section 8, or is a read served directly by a selector | Passed |
-| 12 | The counts in the five documents agree: 84 operations, 81 models, 48 error codes, 16 of 17 questions decided and one open (`AQ-17`) | Passed |
+| 12 | The counts in the five documents agree: 84 operations, 81 models, 48 error codes, 17 of 17 questions decided | Passed |
 
 ## 9. What has no endpoint, and why
 
@@ -299,6 +299,6 @@ The matrix is only useful if it becomes assertions. These are the obligations it
 
 The trace is complete for the operations the contract defines, and it is complete for the approved package it serves: 25 of 25 use cases and 28 of 28 baseline rules are covered by at least one operation.
 
-It is **not** a statement that the API is approved. Sixteen of the seventeen questions raised are decided and their decisions are applied. Two things still stand between this package and implementation, and both are database revisions proposed and approved nowhere: `AQ-05` (section 14.3 of the contract) and `AQ-17`, the open question about the `account_token` purpose value (section 14.5).
+It **is** a statement that the API is approved: the project owner approved the complete package on 9 December 2026. All seventeen questions are decided, and the two database revisions the package depended on are approved as well: `AQ-05` (section 14.3 of the contract) and `AQ-17`, the `account_token` purpose value (section 14.5). The trace covers 84 operations, 25 of 25 use cases and 28 of 28 baseline rules.
 
-**Document status: Pending Review. Package status: Pending Review.**
+**Document status: Approved (project owner, 9 December 2026). Package status: Approved.**
