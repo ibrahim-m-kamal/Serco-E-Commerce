@@ -4,9 +4,9 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `permission-matrix.md` |
-| Package | Use Case Design Package (Accounts and Authentication) v1.1 |
-| Version | 1.1 |
-| Status | **Pending Review** |
+| Package | Use Case Design Package (Accounts and Authentication) v1.3 |
+| Version | 1.3 |
+| Status | **Approved** by the project owner on 10 December 2026 |
 | Date | 9 December 2026 |
 | Depends on | `docs/architecture/authentication-authorization.md` sections 10 and 11, `docs/database/database-schema.md` sections 3.1 and 3.2, `accounts-authentication-use-case-specification.md` |
 | Scope | Who may do what in the Accounts and Authentication domain, separated into four axes |
@@ -197,18 +197,25 @@ The catalogue is a closed set defined in code, and it is what makes "never a Sup
 | Code | Operation | In the Admin baseline | Deniable | Grantable beyond the baseline |
 | --- | --- | --- | --- | --- |
 | `customers.read` | List and read customers | Yes | Yes | n/a, already in the baseline |
-| `customers.deactivate` | Deactivate a customer account, and reactivate one a Super Admin suspended | Yes | Yes | n/a |
+| `customers.deactivate` | Suspend or deactivate a customer account. Reactivating a suspended account is a Super Admin capability and not a code, and a customer who closed their own account returns only through `auth/reactivate/` | Yes | Yes | n/a |
 | `customers.business.review` | Approve or reject a business registration | Yes | Yes | n/a |
 | `customers.legal.review` | Approve or reject a legal company information change | Yes | Yes | n/a |
 | `orders.manage` | Confirm, reject, cancel, deliver | Yes | Yes | n/a |
 | `inventory.adjust` | Adjust stock | Yes | Yes | n/a |
 | `settings.manage` | Read and update store settings | Yes | Yes | n/a |
 | `dashboard.read` | Read the dashboard summary | Yes | Yes | n/a |
+| `catalog.manage` | Create and update categories, products and product images | Yes | Yes | n/a |
+| `quotations.manage` | Respond to an RFQ and reject one | Yes | Yes | n/a |
+| `inventory.read` | Read stock positions and the stock ledger | Yes | Yes | n/a |
+| `invoices.read` | Read invoices and download their PDFs | Yes | Yes | n/a |
+| `refunds.process` | Complete, fail or reject a refund | Yes | Yes | n/a |
 | `audit.read` | Read the administrative audit trail | **No** | n/a | Yes, by a Super Admin, and every read is audited (A-18, Q-14b) |
 | `admins.create` | Create an administrator account | No | n/a | **Never** |
 | `admins.permissions` | Manage administrator permissions | No | n/a | **Never** |
 | `admins.suspend` | Suspend or reactivate an administrator | No | n/a | **Never** |
 | `admins.reset` | Perform an assisted password reset | No | n/a | **Never** |
+
+**The closed set is 18 codes.** The first thirteen predate the owner's `AQ-13` decision, which added `catalog.manage`, `quotations.manage`, `inventory.read`, `invoices.read` and `refunds.process`; `AQ-15` removed `refunds.request`, so it appears nowhere. `docs/api/api-authentication-authorization.md` section 7.1 lists the same 18 codes against the endpoints each one gates, and the two lists must agree: a code here that is missing there, or the reverse, is a defect in one of them.
 
 ### 8.3 What a custom permission can never do
 
@@ -265,4 +272,4 @@ The order matters: a denial beats a grant, so an explicit restriction cannot be 
 | 9 | Every row that depends on a resolved conflict names the column that carries it | Passed. Business eligibility names `customer_profile.approval_status` (C-01), immediate token invalidation names `account.token_version` (C-06), custom permissions name `admin_permission` (C-03), and the account status row names `account.status` (C-04, C-06) |
 | 10 | Every operation named here maps to a use case or is explicitly out of scope | Passed. Section 5.4 names the other domains, and every other row maps to a `UC-AA-nn` |
 
-**Document status: Pending Review. Package status: Pending Review.**
+**Document status: Approved. Package status: Approved by the project owner on 10 December 2026.**
