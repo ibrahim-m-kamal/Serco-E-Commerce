@@ -62,7 +62,7 @@ A **successful** response never carries an `error` key, and an error response ne
 
 ## 4. The code register
 
-**Twenty-two codes come from the approved documents or are named there for the first time.** Twenty are quoted from `api-architecture.md` sections 4, 6 and 9, `authentication-authorization.md` sections 4 and 5, and the use cases: `VALIDATION_ERROR`, `AUTHENTICATION_REQUIRED`, `NOT_AUTHENTICATED`, `TOKEN_EXPIRED`, `REFRESH_INVALID`, `PERMISSION_DENIED`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `INSUFFICIENT_STOCK`, `ORDER_STATE_CONFLICT`, `INVALID_TRANSITION`, `CART_EMPTY`, `RESERVATION_EXPIRED`, `QUOTATION_EXPIRED`, `REFUND_EXCEEDS_BALANCE`, `PAYMENT_NOT_REFUNDABLE`, `TOKEN_INVALID`, `UNSUPPORTED_MEDIA_TYPE`, `THROTTLED`, `SERVER_ERROR`. Two more, `SESSION_INVALID` and `INVALID_CREDENTIALS`, are named here for the first time because the approved documents describe the failure without naming a code for it. **The remaining twenty-five are added by this phase**, each with the failure it names and the endpoints that can return it, so that a reviewer can reject any one of them individually (`AQ-10`). One of the twenty-five, `PASSWORD_CHANGE_REQUIRED`, exists only if `AQ-05` is answered as recommended.
+**Twenty-two codes come from the approved documents or are named there for the first time.** Twenty are quoted from `api-architecture.md` sections 4, 6 and 9, `authentication-authorization.md` sections 4 and 5, and the use cases: `VALIDATION_ERROR`, `AUTHENTICATION_REQUIRED`, `NOT_AUTHENTICATED`, `TOKEN_EXPIRED`, `REFRESH_INVALID`, `PERMISSION_DENIED`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `INSUFFICIENT_STOCK`, `ORDER_STATE_CONFLICT`, `INVALID_TRANSITION`, `CART_EMPTY`, `RESERVATION_EXPIRED`, `QUOTATION_EXPIRED`, `REFUND_EXCEEDS_BALANCE`, `PAYMENT_NOT_REFUNDABLE`, `TOKEN_INVALID`, `UNSUPPORTED_MEDIA_TYPE`, `THROTTLED`, `SERVER_ERROR`. Two more, `SESSION_INVALID` and `INVALID_CREDENTIALS`, are named here for the first time because the approved documents describe the failure without naming a code for it. **The remaining twenty-six are added by this phase**, each with the failure it names and the endpoints that can return it, so that a reviewer can reject any one of them individually (`AQ-10`). One of the twenty-six, `PASSWORD_CHANGE_REQUIRED`, depends on the `AQ-05` database revision (section 14.3 of the contract) and is returned only once that revision is approved. The twenty-sixth, `PAYMENT_ALREADY_RECORDED`, was added when `AQ-10` was decided, and section 4.1 records the review that found it missing.
 
 | Code | Status | Meaning | Endpoints that can return it |
 | --- | --- | --- | --- |
@@ -90,7 +90,8 @@ A **successful** response never carries an `error` key, and an error response ne
 | `NOT_FOUND` | 404 | The resource does not exist, or it exists and is not the caller's. The two cases are deliberately indistinguishable | Every endpoint with an identifier in the path |
 | `METHOD_NOT_ALLOWED` | 405 | The method is not defined on this path | Any endpoint called with an undefined method |
 | `INSUFFICIENT_STOCK` | 409 | The requested quantity is above the available quantity, or an adjustment would take on hand below zero | API-040, API-047, API-050, API-058 |
-| `ORDER_STATE_CONFLICT` | 409 | The order is not in the state the action requires, or a stock commit already happened | API-050, API-051, API-052, API-053, API-058, API-065 |
+| `ORDER_STATE_CONFLICT` | 409 | The order is not in the state the action requires, or a stock commit already happened. On `API-065` it also covers a payment attempted on a `PENDING_REVIEW` or `CANCELLED` order (`AQ-01`) | API-050, API-051, API-052, API-053, API-058, API-065 |
+| `PAYMENT_ALREADY_RECORDED` | 409 | The order already carries a completed payment, and a second successful payment would double-count the money. A repeat of the same request with the same idempotency key returns the first response instead of this code (`AQ-01`) | API-065 |
 | `INVALID_TRANSITION` | 409 | The action does not exist from the current state at all: cancelling a delivered order, delivering a pending one | API-052, API-053 |
 | `RESERVATION_EXPIRED` | 409 | The reservation deadline passed before confirmation | API-050 |
 | `CART_EMPTY` | 409 | Checkout found no lines, usually because the same cart was just checked out | API-047 |
@@ -115,6 +116,21 @@ A **successful** response never carries an `error` key, and an error response ne
 | `SERVER_ERROR` | 500 | An unexpected failure. The detail is logged, never returned | Any endpoint |
 
 **One status per code.** A code never appears under two statuses, and a status never carries a code that is not in its row of section 3. A test asserts both directions of that mapping.
+
+### 4.1 The review `AQ-10` required
+
+The owner's decision was to review this register before adding to it. The review found one genuinely missing code and no duplicate worth removing.
+
+| Pair considered | Verdict |
+| --- | --- |
+| `AUTHENTICATION_REQUIRED` and `NOT_AUTHENTICATED`, both `401` | Kept apart. The first is a missing credential, the second a credential that is present and unusable, and a client treats them differently: one sends the user to sign in, the other clears a corrupt header. Both are quoted from the approved documents |
+| `PAYMENT_NOT_PERMITTED` and `ORDER_STATE_CONFLICT`, `403` and `409` | Kept apart. One is a refusal of the caller, the other of the order's state, and conflating them would make a permission problem look like a state problem |
+| `TOKEN_INVALID` and `TOKEN_EXPIRED`, `400` and `401` | Kept apart. A wrong-purpose token is a malformed request; an expired one is an authentication failure |
+| `INVALID_TRANSITION` and `ORDER_STATE_CONFLICT` | Kept apart. The first is a document lifecycle move that the state machine forbids, the second the order-specific guard that money and stock depend on |
+| A duplicate successful payment | **Genuinely missing.** No code named it, and `ORDER_STATE_CONFLICT` would misdescribe a conflict between two payments rather than between an action and a state. `PAYMENT_ALREADY_RECORDED` was added |
+| `VALIDATION_ERROR` for a business rule | Rejected. The owner's decision keeps `VALIDATION_ERROR` for field-level input, so every business-rule refusal keeps a distinct code |
+
+**No code was removed and no code was renamed.** Every code in this register maps to exactly one status, several codes share a status, and the five documents use the same names and the same mapping.
 
 ## 5. Field errors
 
@@ -237,7 +253,7 @@ Every code each endpoint can return, generated from the endpoint register so tha
 | API-062 | `GET invoices/{invoice_number}/` | `NOT_FOUND`, `SESSION_INVALID` |
 | API-063 | `GET invoices/{invoice_number}/pdf/` | `NOT_FOUND`, `SESSION_INVALID` |
 | API-064 | `GET orders/{order_number}/payments/` | `NOT_FOUND`, `SESSION_INVALID` |
-| API-065 | `POST orders/{order_number}/payments/` | `VALIDATION_ERROR`, `PAYMENT_NOT_PERMITTED`, `ORDER_STATE_CONFLICT`, `NOT_FOUND`, `THROTTLED` |
+| API-065 | `POST orders/{order_number}/payments/` | `VALIDATION_ERROR`, `PAYMENT_NOT_PERMITTED`, `ORDER_STATE_CONFLICT`, `PAYMENT_ALREADY_RECORDED`, `NOT_FOUND`, `THROTTLED` |
 | API-066 | `GET payments/{payment_id}/refunds/` | `NOT_FOUND`, `SESSION_INVALID` |
 | API-067 | `POST payments/{payment_id}/refunds/` | `VALIDATION_ERROR`, `REFUND_EXCEEDS_BALANCE`, `PAYMENT_NOT_REFUNDABLE`, `NOT_FOUND`, `PERMISSION_DENIED`, `THROTTLED` |
 | API-068 | `POST refunds/{refund_number}/process/` | `VALIDATION_ERROR`, `REFUND_STATE_CONFLICT`, `NOT_FOUND`, `PERMISSION_DENIED` |
@@ -253,7 +269,7 @@ Every code each endpoint can return, generated from the endpoint register so tha
 | API-078 | `PATCH admin/accounts/{id}/` | `VALIDATION_ERROR`, `PERMISSION_DENIED`, `ACCOUNT_STATE_CONFLICT`, `SELF_TARGET_FORBIDDEN`, `LAST_SUPER_ADMIN`, `NOT_FOUND` |
 | API-079 | `GET admin/accounts/{id}/permissions/` | `NOT_FOUND`, `PERMISSION_DENIED` |
 | API-080 | `PUT admin/accounts/{id}/permissions/` | `VALIDATION_ERROR`, `PERMISSION_CODE_UNKNOWN`, `SELF_GRANT_FORBIDDEN`, `NOT_FOUND`, `PERMISSION_DENIED` |
-| API-081 | `GET admin/audit-log/` | `VALIDATION_ERROR`, `PERMISSION_DENIED` |
+| API-081 | `GET admin/audit-log/` | `VALIDATION_ERROR`, `PERMISSION_DENIED`, `AUDIT_RANGE_TOO_LARGE` |
 | API-082 | `GET admin/settings/` | `PERMISSION_DENIED` |
 | API-083 | `PATCH admin/settings/` | `VALIDATION_ERROR`, `PERMISSION_DENIED` |
 | API-084 | `GET health/` | `—` |
