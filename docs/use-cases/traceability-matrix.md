@@ -1,4 +1,4 @@
-# ToolHub Requirements Traceability: Accounts and Authentication
+| Does the repository refer to one? | Yes, repeatedly. `database-schema.md` section 13 is titled "Requirement traceability" and cites **"requirements baseline v3, section 8"** rules 1 to 28 by number, all of which the committed file carries (C-11 resolved). `architecture-overview.md` finding F3 refers to the same baseline's section 11 |**Updated 9 December 2026.** The baseline was revised in place to version 3 and now carries 28 numbered rules in its section 8, so rows 26 to 28 of `database-schema.md` section 13 have a source and C-11 is closed. Rules 1 to 25 are unchanged in number and meaning; BR-26 to BR-28 are the three that were added.The 28 rules in `database-schema.md` section 13 are `RB-01` to `RB-28` with the same order and the same subjects, so every existing citation in the database package remains valid. This package replaces `R-n` with `RB-nn` in one pass, and nothing else changes.# ToolHub Requirements Traceability: Accounts and Authentication
 
 | Field | Value |
 | --- | --- |
