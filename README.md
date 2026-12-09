@@ -52,14 +52,16 @@ The planned web frontend will communicate with a Django REST Framework backend o
 
 ## Database Design
 
-Database design is in progress. The entity-relationship diagram will be maintained at [docs/database/ERD.png](docs/database/ERD.png) once available.
+The database design is published in `docs/database/`: `ERD.md` with its rendered [ERD.png](docs/database/ERD.png), `database-schema.md` and `data-dictionary.md`. The API contract is in `docs/api/`, and the architecture package is in `docs/architecture/`, starting from `architecture-overview.md`.
 
 ## Documentation Structure
 
 ```text
 docs/
-├── database/            # Data model and ERD materials
-├── architecture/        # Architecture and technical design
+├── database/            # Data model, schema and data dictionary
+├── api/                 # Approved API contract, data models, errors and traceability
+├── architecture/        # Architecture package: overview, diagrams, modules, decisions
+├── use-cases/           # Use cases, permission matrix and the decision register
 ├── ui-ux/               # User experience and interface design
 ├── testing/             # Test planning and results
 ├── project-management/  # Planning and project tracking
