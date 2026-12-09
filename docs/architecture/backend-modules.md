@@ -4,16 +4,16 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `backend-modules.md` |
-| Package | System Architecture Design Package v1.1 |
-| Version | 1.1 |
-| Status | **Pending Review** |
-| Date | 9 December 2026 |
+| Package | System Architecture Design Package v1.3 |
+| Version | 1.3 |
+| Status | **Approved** by the project owner on 10 December 2026 |
+| Date | 9 December 2026, corrected and approved 10 December 2026 |
 | Depends on | `docs/database/database-schema.md`, `docs/database/ERD.md` |
 | Scope | Module design and structure. No application code is written in this phase. |
 
 ## 1. Purpose
 
-This document divides the Django backend into modules, gives each module one clear responsibility, assigns every one of the 21 database tables to exactly one owner, and states which modules may call which.
+This document divides the Django backend into modules, gives each module one clear responsibility, assigns every one of the 27 database tables to exactly one owner, and states which modules may call which.
 
 The goal is not a perfect domain model. It is a division the team can hold in their heads: when a rule needs to change, there is one obvious file to open, and when two modules disagree, there is a written rule about which one is right.
 
@@ -98,7 +98,7 @@ Every write follows the same path. Knowing this path is what stops a rule from b
 
 ### 4.1 `accounts`
 
-**Responsibility.** Everything about who a person is and what they may do: the account, the customer profile, the delivery addresses, the session and the token pair that authenticate a request, the single-use account tokens behind a password reset and an email change, the per-administrator permissions, the audit trail, and the permission classes the rest of the API relies on.
+**Responsibility.** Everything about who a person is and what they may do: the account, the customer profile, the delivery addresses, the session and the token pair that authenticate a request, the single-use account tokens behind a password reset, an email change and a self-reactivation, the per-administrator permissions, the audit trail, the mailer that delivers the account links, and the permission classes the rest of the API relies on.
 
 **Main features.**
 - Public registration, which always creates a `CUSTOMER` account and its profile in one transaction.
@@ -107,6 +107,10 @@ Every write follows the same path. Knowing this path is what stops a rule from b
 - The customer's session list: read the devices that are signed in, end one, or sign out everywhere.
 - Password recovery for every actor: a request that emails a single-use link, and a confirmation that sets the password, revokes every session and raises the token version. A Super Admin may trigger the same reset for an administrator, who never sees or chooses the password.
 - Email change: a request that emails a single-use link to the new address, and a confirmation that moves the login identifier, revokes every session and raises the token version.
+- Self-reactivation of an account the customer closed, in two calls of one endpoint: a preview that verifies the password and emails a single-use token, and a confirmation that restores the account and issues no session. An account an administrator suspended or closed is never reactivated this way.
+- Self-closure of the customer's own account, refused while an order or an invoice is outstanding.
+- Administrator status: a Super Admin suspends or reinstates an administrator account, with a refusal on the caller's own account and on the last active Super Admin.
+- The mailer: one function that renders and sends an account link, called after the transaction commits, with one retry and a logged failure.
 - Business approval: the customer's submission, the administrator's review queue, and the approve or reject decision with a reason, including resubmission after a rejection.
 - Per-administrator permissions: the `ALLOW` and `DENY` rows a Super Admin writes over the Admin role baseline, and the resolution the permission classes apply.
 - The audit trail: one append-only row for every administrative action, success or failure, with the values before and after and never a credential.
@@ -118,7 +122,7 @@ Every write follows the same path. Knowing this path is what stops a rule from b
 
 **Database entities owned.** `account`, `customer_profile`, `address`, `session`, `refresh_token`, `account_token`, `admin_permission`, `audit_log`.
 
-**APIs exposed.** Registration, sign in, refresh, sign out, current account, password change, password reset request and confirmation, email change request and confirmation, session list and revocation, profile, addresses, business application and resubmission, customer list for administrators, customer suspension and reactivation, the business review queue and its decision, administrator account creation, administrator permission read and write, and the audit trail read. The full list is in `api-architecture.md`.
+**APIs exposed.** Registration, sign in, refresh, sign out, current account, password change, password reset request and confirmation, email change request and confirmation, self-reactivation, self-closure, session list and revocation, profile, addresses, business application and resubmission, customer list for administrators, customer suspension, deactivation and reactivation, administrator status, the business review queue and its decision, administrator account creation, administrator permission read and write, and the audit trail read. The full list is in `api-architecture.md` sections 9.1 and 9.9.
 
 **Depends on.** `localization`, to validate and read the preferred language code.
 
@@ -138,7 +142,10 @@ Every write follows the same path. Knowing this path is what stops a rule from b
 11. The raw refresh token and the raw account token are never stored, logged or returned in a response body. Only their SHA-256 hashes reach the database.
 12. A business application is reviewed. `customer_profile.approval_status` starts at `PENDING_REVIEW`, becomes `APPROVED` or `REJECTED` with a reviewer, a time and a reason, and returns to `PENDING_REVIEW` when a rejected customer resubmits. A rejected registration stays a business profile; a rejected upgrade returns the profile to `INDIVIDUAL` with the company fields cleared.
 13. Only a Super Admin writes `admin_permission` rows. The effective permission set is the Admin baseline minus every `DENY` plus every `ALLOW`, and no row can bypass a control or an invariant.
-14. Every administrative action in this module writes an `audit_log` row in the same transaction, and a refused one writes a `FAILURE` row after its transaction rolls back.
+14. Every administrative action in this module writes an `audit_log` row in the same transaction, and a refused one writes a `FAILURE` row after its transaction rolls back. The action codes, the target types and the outcomes are the approved catalogue in `docs/api/api-authentication-authorization.md` section 8, which is the one place they are listed.
+15. Self-reactivation runs in two calls on one endpoint. The first verifies the password, refuses a `SUSPENDED` account or one an administrator closed with `403 REACTIVATION_NOT_PERMITTED`, writes a `REACTIVATION` purpose `account_token` and emails it, and changes no state. The second consumes the token, sets `ACTIVE`, raises `token_version` and issues no session: the customer signs in afterwards like anyone else. A missing, expired, consumed or wrong-purpose token is `400 TOKEN_INVALID`, and a failed attempt changes nothing.
+16. Self-closure requires the current password. It is refused with `409 OBLIGATIONS_PENDING`, naming the document, while a `PENDING_REVIEW` order or an unpaid invoice exists, and it never cancels an order on its own. On success the account is `DEACTIVATED`, every session is revoked with `ACCOUNT_DEACTIVATED`, `token_version` is raised and the closure is audited.
+17. An administrator's status is changed by a Super Admin only. The caller may not target their own account (`409 SELF_TARGET_FORBIDDEN`) and the last active Super Admin may not be suspended (`409 LAST_SUPER_ADMIN`). Suspension revokes every session of the target with `ADMIN_REVOKED` and raises its `token_version`; reinstatement restores the account and its permission rows, never its sessions. A customer's status is changed by an Admin holding `customers.deactivate`, but reactivation is Super Admin only and only from `SUSPENDED`.
 
 ### 4.2 `localization`
 
@@ -196,7 +203,7 @@ Every write follows the same path. Knowing this path is what stops a rule from b
 5. A product cannot be activated without a default-language translation.
 6. At most one image per product is primary; secondary images are ordered by `display_order`.
 7. `product.price` excludes VAT. The catalog never applies tax; documents do.
-8. The public product serializer omits price and stock entirely. It does not send nulls or zeros, so no client can render a misleading value.
+8. The public product serializer omits price, currency and every stock quantity. It sends one stock field to a guest: `availability`, `IN_STOCK` or `OUT_OF_STOCK`, derived from the quantity on hand without disclosing it. That is the field the approved contract requires (`API-031`, `RB-11`), and it lets a guest see whether a product can be bought without revealing how many are left. A customer serializer adds `price`, `currency` and `available_quantity`.
 
 ### 4.4 `inventory`
 
@@ -468,14 +475,19 @@ The functions below are the public surface of each module. A view calls one of t
 | `accounts` | `rotate_refresh_token` | atomic | hashes, looks up, checks the session and its two deadlines, detects reuse, revokes a session, issues the successor |
 | `accounts` | `revoke_session` | atomic | one device: logout or the customer's session list |
 | `accounts` | `revoke_all_sessions` | atomic | password change, password reset, email change, suspension, deactivation, forced sign-out; raises the token version |
-| `accounts` | `request_password_reset` | atomic | writes an `account_token`, invalidates the account's earlier live reset token, sends the email |
+| `accounts` | `request_password_reset` | atomic | writes an `account_token`, invalidates the account's earlier live reset token, queues the email for after the commit |
 | `accounts` | `confirm_password_reset` | atomic | consumes the token conditionally, sets the password, revokes every session, raises the token version |
-| `accounts` | `request_email_change` | atomic | writes an `account_token` with the pending address in `payload`, sends the email to the new address |
+| `accounts` | `request_email_change` | atomic | writes an `account_token` with the pending address in `payload`, queues the email to the new address for after the commit |
 | `accounts` | `confirm_email_change` | atomic | consumes the token, moves the address from `payload`, revokes every session, raises the token version |
 | `accounts` | `change_password` | atomic | requires the current password, revokes every session, raises the token version |
 | `accounts` | `submit_business_application` | atomic | sets `PENDING_REVIEW`, or returns a rejected application to it |
 | `accounts` | `review_business_application` | atomic | approve or reject with a reason; a rejected upgrade returns the profile to individual |
-| `accounts` | `set_account_status` | atomic | suspend, reactivate or deactivate; revokes sessions and raises the token version |
+| `accounts` | `set_account_status` | atomic | suspends, reactivates or deactivates a customer; reactivation is Super Admin only and only from `SUSPENDED`; revokes sessions and raises the token version |
+| `accounts` | `set_admin_status` | atomic | Super Admin only; suspends or reinstates an administrator, refuses the caller and the last active Super Admin, revokes sessions with `ADMIN_REVOKED` |
+| `accounts` | `request_reactivation` | atomic | verifies the password, refuses a suspended or administratively closed account, writes a `REACTIVATION` token and emails it; changes no state |
+| `accounts` | `confirm_reactivation` | atomic | consumes the `REACTIVATION` token, sets `ACTIVE`, raises the token version, issues no session, audits the change |
+| `accounts` | `close_account` | atomic | requires the current password, refuses while an order or an invoice is outstanding, deactivates, revokes every session, raises the token version |
+| `accounts` | `send_account_link` | after commit | renders and sends one account link through the mailer, with one retry and a logged failure |
 | `accounts` | `set_admin_permission` | atomic | Super Admin only; writes the row and its audit entry |
 | `accounts` | `effective_permissions` | read only | baseline minus `DENY` plus `ALLOW` |
 | `accounts` | `record_audit` | caller's transaction | appends one `audit_log` row |
@@ -516,6 +528,8 @@ The functions below are the public surface of each module. A view calls one of t
 | `store_settings` | `current` | read only | returns the settings row |
 | `store_settings` | `update_settings` | atomic | validates and saves |
 
+Two rows say "after commit" on purpose. A mail send is a network call to a provider, and the package's own rule is that nothing slow happens inside a transaction (section 10 of `architecture-overview.md`, AD-14). The service writes its rows, registers the send with `transaction.on_commit`, and returns; a provider failure is logged at error level and does not roll back the token. The API still answers `202`, as the approved contract specifies, so a failed send is invisible to the caller: the remedy is to request the link again, which invalidates the previous token for that purpose.
+
 Several functions say "caller's transaction" on purpose. `inventory.reserve`, `commit`, `release` and `restore`, `billing.issue_invoice`, `void_invoice` and `refund_remaining`, and `orders.place_order_from_quotation` must run inside the transaction opened by the orchestrating service. They must not open their own, because a nested commit would let a half-finished checkout become visible.
 
 ## 9. Why there are nine modules, and how they depend on each other
@@ -530,6 +544,8 @@ The requirements baseline confirms seven modules: `accounts`, `products`, `inven
 
 No other module exists. Everything the confirmed scope needs fits the nine, including the two additions v1.1 brings: `refresh_token` inside `accounts`, because a credential is an accounts concern, and `refund` inside `billing`, because it is a money operation against a payment.
 
+There is no `notifications` module either. The only messages the system sends are account links, all of them sent by account flows, so the mailer is a module-level helper in `accounts` (`accounts/mail.py`) rather than a tenth app. A separate module would add a dependency edge from `accounts` to it for one function, and would suggest a notification capability the scope does not have. If a later phase adds order or invoice mail, that is the point at which an adapter module earns its place, and it is recorded as a new decision rather than grown quietly inside `accounts` (AD-36).
+
 ## 10. Recommendations for the implementation phase
 
 1. **Start with `accounts`, `localization` and `store_settings`.** They are the foundation, the custom user model ships in the first migration, and the settings row is seeded there.
@@ -541,6 +557,7 @@ No other module exists. Everything the confirmed scope needs fits the nine, incl
 7. **Keep the expiry job small and idempotent.** One transaction per order, a bounded batch, and a re-check of the status inside the lock.
 8. **Build the refresh service before the first authenticated endpoint.** Rotation, reuse detection and session revocation are the parts that are expensive to retrofit, and their tests are the ones a reviewer will ask to see.
 9. **Write the refund service against the payment lock, not against a read.** Two partial refunds that each read the balance without a lock will both succeed and both be wrong.
-10. **Test the three status columns separately.** A test that asserts `sales_order.payment_status`, `payment.status` and `refund.status` after a partial refund, a final refund and a failed refund catches the conflation the design forbids.
+10. **Send every account link after the commit, and test the failure path.** A test that a provider exception leaves the token row in place and answers `202` is cheaper than discovering the coupling in production.
+11. **Test the three status columns separately.** A test that asserts `sales_order.payment_status`, `payment.status` and `refund.status` after a partial refund, a final refund and a failed refund catches the conflation the design forbids.
 
-**Package status: Pending Review.**
+**Package status: Approved by the project owner on 10 December 2026.**
