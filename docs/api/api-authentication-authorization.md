@@ -161,7 +161,7 @@ Checks 3 and 4 are why revoking a session stops an access token immediately, eve
 
 ## 6. Field-level visibility
 
-`permission-matrix.md` section 10 assigns this matrix to the API contract phase. The rule: **an internal field is absent from the response, not null.** The choice is `AQ-11`.
+`permission-matrix.md` section 10 assigns this matrix to the API contract phase. The rule: **an internal field is absent from the response, not null**, and `AQ-11` decides it: the seven fields the owner named are omitted from every customer-facing model, and the omission is enforced in the response models rather than in the interface. Two safe fields carry what a customer actually needs to know: `failure_code` on a failed payment and `customer_message` on a failed or rejected payment or refund.
 
 | Field | Customer | Admin | Super Admin | Note |
 | --- | --- | --- | --- | --- |
@@ -172,7 +172,8 @@ Checks 3 and 4 are why revoking a session stops an access token immediately, eve
 | `quotation.admin_note`, `responded_by` | absent | present | present | |
 | `refund.internal_note`, `failure_reason` | absent | present | present | `api-architecture.md` section 9.8 already omits the internal note |
 | `refund.requested_by`, `processed_by`, `idempotency_key` | absent | present | present | |
-| `refund.reason`, `amount`, `status`, dates | present | present | present | The customer sees what was refunded and why |
+| `refund.reason`, `amount`, `status`, dates, `customer_message` | present | present | present | The customer sees what was refunded, why, and the safe explanation of a rejection (`AQ-11`) |
+| `payment.failure_code`, `payment.customer_message` | present | present | present | A closed code and one safe sentence. The internal failure reason is never exposed (`AQ-11`) |
 | `customer_profile.reviewed_by_id` | absent | present | present | `api-architecture.md` section 9.2: the customer does not receive the reviewer's identity |
 | `customer_profile.rejection_reason` | present | present | present | The customer needs to know what to correct |
 | `account.password`, token hashes, `session.user_agent` | never | never | never | Not a field of any response model |
@@ -184,7 +185,7 @@ A customer response therefore differs from an administrator response for the **s
 
 ### 7.1 The catalogue and the endpoints it gates
 
-The catalogue is the closed set of `permission-matrix.md` section 8.2. Thirteen codes, no more, and no code reaches a Super Admin capability.
+The catalogue is the closed set of `permission-matrix.md` section 8.2, extended by the owner's `AQ-13` decision with six codes: nineteen in total. No code reaches a Super Admin capability, and the six additions are all in the Admin baseline and all deniable, so an administrator can now be restricted from changing a price or processing a refund, which section 8.1 of the matrix requires.
 
 | Code | In the Admin baseline | Endpoints it gates |
 | --- | --- | --- |
@@ -196,17 +197,25 @@ The catalogue is the closed set of `permission-matrix.md` section 8.2. Thirteen 
 | `inventory.adjust` | Yes, deniable | API-040 |
 | `settings.manage` | Yes, deniable | API-082, API-083 |
 | `dashboard.read` | Yes, deniable | API-069 |
+| `catalog.manage` | Yes, deniable | API-029, API-030, API-033 to API-037 |
+| `quotations.manage` | Yes, deniable | API-057, API-060 |
+| `inventory.read` | Yes, deniable | API-038, API-039, API-041 |
+| `invoices.read` | Yes, deniable | API-061, API-062, API-063 (administrator path) |
+| `refunds.process` | Yes, deniable | API-067, API-068 |
+| `refunds.request` | Yes, deniable, meaning flagged (`AQ-15`) | **No endpoint.** An Admin-initiated refund request has no approved workflow, so the code gates nothing until `AQ-15` is answered |
 | `audit.read` | No, grantable by a Super Admin | API-081 |
 | `admins.create` | Never | API-076, API-077 (reached only with `is_superuser`) |
 | `admins.permissions` | Never | API-079, API-080 (reached only with `is_superuser`) |
 | `admins.suspend` | Never | API-078 (reached only with `is_superuser`) |
 | `admins.reset` | Never | API-014 (reached only with `is_superuser`) |
 
-### 7.2 Operations outside the catalogue
+### 7.2 Operations outside the catalogue, and what `AQ-13` changed
 
-The catalogue is closed, so every administrative operation it does not name is **fixed by role**: every active administrator may perform it and no `DENY` row can remove it. Those operations are catalog writes (API-029, API-030, API-033 to API-037), inventory and invoice reads (API-038, API-039, API-041, API-061 to API-064), RFQ response and rejection (API-057, API-060), and refunds (API-067, API-068).
+`AQ-13` closed the gap this section used to describe. Catalog writes, inventory and invoice reads, RFQ responses and refund processing now have codes, so an administrator can be denied each of them with a `DENY` row, which is what `permission-matrix.md` section 8.1 asks of a custom permission.
 
-**This is a consequence the owner should see.** `permission-matrix.md` section 8.1 requires that a custom permission can *restrict* what an administrator may do; under a closed catalogue an administrator cannot be denied the ability to change a price or process a refund. The contract does not widen the catalogue on its own authority. The gap is `AQ-13`.
+What remains outside the catalogue is fixed by role and deliberately so: the customer-record reads and writes that the matrix already covers (`customers.read`, `customers.deactivate`, `customers.business.review`), the order actions under `orders.manage`, and the Super Admin capabilities, which no custom permission may reach. A read permission never implies a write: `inventory.read` does not permit `inventory.adjust`, and `invoices.read` does not permit a void.
+
+**One code is in the catalogue and gates nothing.** `refunds.request` has no approved workflow behind it: the schema and `backend-modules.md` section 8 describe a customer-initiated request (`API-066`) and administrator processing (`API-067`, `API-068`), and nothing describes an administrator opening a request on a customer's behalf. The code is present because the owner's decision adds it, it is in the Admin baseline, and an `ALLOW` or `DENY` row on it changes no outcome until `AQ-15` is answered. It must not be read as authorization to create a refund.
 
 ### 7.3 The effective permission of one administrator
 
@@ -311,12 +320,12 @@ A denial beats a grant, so an explicit restriction cannot be silently overridden
 
 ## 13. Questions and validation
 
-Four open questions bear directly on this document: `AQ-03` (RFQ eligibility), `AQ-05` (the first-sign-in password gate), `AQ-07` (the assisted reset mechanism) and `AQ-09` (who may read the audit trail). `AQ-13` covers the catalogue gap in section 7.2. Each is stated in full in `api-contract-specification.md` section 14.
+The questions that bore on this document are decided: `AQ-03` (RFQ eligibility), `AQ-05` (the first-sign-in password gate, dependent on a database revision), `AQ-07` (the assisted reset), `AQ-09` (who may read the audit trail) and `AQ-13` (the catalogue, extended by six codes). Two remain open and both touch this document: `AQ-14`, how a closed account proves its identity, and `AQ-15`, what `refunds.request` authorizes. Each is stated in full in `api-contract-specification.md` section 14.
 
 | # | Check | Result |
 | --- | --- | --- |
 | 1 | Every endpoint names an actor and a permission check | Passed, 84 of 84 in section 5 |
-| 2 | Every actor row agrees with `permission-matrix.md` sections 4 to 7 | Passed, except the two conflicts recorded as `AQ-03` and `AQ-09` |
+| 2 | Every actor row agrees with `permission-matrix.md` sections 4 to 7 | Passed. The two conflicts it found are decided: RFQ eligibility follows the matrix and the approval status (`AQ-03`), and the audit read keeps `A-18` (`AQ-09`) |
 | 3 | No endpoint grants a guest a price or a stock quantity | Passed. API-031 and API-032 omit the fields; no other guest endpoint returns a product |
 | 4 | No endpoint accepts a role or privilege field outside API-077 | Passed. `FIELD_NOT_WRITABLE` is specified on API-017 and API-077 |
 | 5 | Every sensitive operation re-validates from the database | Passed, section 9 |
