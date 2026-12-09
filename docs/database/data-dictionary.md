@@ -8,11 +8,11 @@
 | Revision | 5, version 1.2: the session, the audit trail, per-administrator permissions, the account verification token, three account states, the token version and business approval. Revision 4, version 1.1: hybrid JWT authentication with refresh-token rotation and reuse detection, refunds as their own records, and the wider payment statuses. Revision 3 covered quotation conversion, privilege escalation, cart ownership, e-invoicing out of scope, contact person and VAT at 14 percent; revision 2 covered stock reservation, seller details and the order lifecycle |
 | Status | **Pending Review** |
 | Tables documented | 27 |
-| Columns documented | 323 |
+| Columns documented | 324 |
 
 This document explains what each table holds, what every column means, and the rules a value must satisfy. It is written for a reader who has the schema in front of them but has not memorised the business rules, so it repeats the meaning of each field rather than pointing at `database-schema.md` for it.
 
-It documents 27 tables and 323 columns, exactly the set defined in `database-schema.md`. If a field is not here, it is not in the design.
+It documents 27 tables and 324 columns, exactly the set defined in `database-schema.md`. If a field is not here, it is not in the design.
 
 ## How to use this document
 
@@ -84,10 +84,10 @@ Every table has the same four parts: what the table is for, a column-by-column e
 | `contact_person_phone` | `VARCHAR(20)` | Direct phone number of the company's contact person. | `+201001234567` | NULL for an individual. For a business account, at least one of this column and contact_person_email must be filled. |  |
 | `contact_person_email` | `VARCHAR(254)` | Email address of the company's contact person. | `mahmoud@alnasser.example` | NULL for an individual. Stored lower case; at least one of this column and contact_person_phone must be filled for a business account. |  |
 | `preferred_language_code` | `VARCHAR(5)` | Interface and document language for this customer. | `ar` | Must reference an active language. | FK to `language.code` (ON DELETE RESTRICT) |
-| `approval_status` | `VARCHAR(20)` | Business approval state: `NOT_REQUIRED`, `PENDING_REVIEW`, `APPROVED` or `REJECTED`. It gates business privileges and never changes the account's role. | `PENDING_REVIEW` | CHECK: value in ('NOT_REQUIRED','PENDING_REVIEW','APPROVED','REJECTED'); an individual profile may only hold `NOT_REQUIRED`. |  |
 | `reviewed_by_id` | `BIGINT` | Administrator who approved or rejected the application. | `7` | Required once the status is `APPROVED` or `REJECTED`. | FK to `account.id` (ON DELETE SET NULL) |
 | `reviewed_at` | `TIMESTAMPTZ` | When the decision was taken. | `2026-12-09 11:20:00+02` | Required once the status is `APPROVED` or `REJECTED`. |  |
 | `rejection_reason` | `TEXT` | Why the application was rejected, in words the customer can act on. | `Commercial register number does not match the company name.` | Required when the status is `REJECTED`. |  |
+| `approval_status` | `VARCHAR(20)` | Business approval state: `NOT_REQUIRED`, `PENDING_REVIEW`, `APPROVED` or `REJECTED`. It gates business privileges and never changes the account's role. | `PENDING_REVIEW` | CHECK: value in ('NOT_REQUIRED','PENDING_REVIEW','APPROVED','REJECTED'); an individual profile may only hold `NOT_REQUIRED`. |  |
 | `created_at` | `TIMESTAMPTZ` | Row creation timestamp (UTC). | `2026-12-09 08:15:22+02` | Set by the database on insert; never edited by hand. |  |
 | `updated_at` | `TIMESTAMPTZ` | Last modification timestamp (UTC). | `2026-12-09 08:40:03+02` | Set on insert and refreshed on every update (Django auto_now). |  |
 
@@ -147,7 +147,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 
 ## 4. `language`
 
-**What it is for.** Lists the languages the application serves and marks the fallback language. Translation tables reference it so a translation cannot point at a language the application does not support.
+**What it is for.** Lists the languages the application serves and records which one the catalog presents as the default. The translation fallback is `store_setting.default_language_code`, which this flag mirrors; the flag is not read for the fallback. Translation tables reference it so a translation cannot point at a language the application does not support.
 
 **Why it exists.** Rule 22 needs a defined language set and a defined fallback for missing translations.
 
@@ -157,7 +157,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 | --- | --- | --- | --- | --- | --- |
 | `code` | `VARCHAR(5)` | ISO 639-1 language code, used as the primary key. | `ar` | Lower-case ISO 639-1 code. |  |
 | `name` | `VARCHAR(50)` | Language name as its speakers write it. | `العربية` | Shown in the language switcher. |  |
-| `is_default` | `BOOLEAN` | Whether this language is the fallback when a translation is missing. | `false` | Exactly one language is the default. |  |
+| `is_default` | `BOOLEAN` | Whether this language is the default the catalog presents. It mirrors `store_setting.default_language_code` and is not the fallback source. | `false` | At most one row is true (`uq_language_default`), and it is the row `store_setting.default_language_code` names. |  |
 | `is_active` | `BOOLEAN` | Whether the language is offered in the interface. | `true` | Required |  |
 | `created_at` | `TIMESTAMPTZ` | Row creation timestamp (UTC). | `2026-12-09 08:15:22+02` | Set by the database on insert; never edited by hand. |  |
 | `updated_at` | `TIMESTAMPTZ` | Last modification timestamp (UTC). | `2026-12-09 08:40:03+02` | Set on insert and refreshed on every update (Django auto_now). |  |
@@ -171,7 +171,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 
 **Notes.**
 
-- Seeded with ('ar','العربية',false) and ('en','English',false); the default row is set by data, not by code.
+- Seeded with ('ar','العربية',true) and ('en','English',false), and `store_setting.default_language_code` is seeded to `'ar'`, so the flag and the setting name the same language from the first migration. A later change to the setting through `PATCH admin/settings/` (`API-083`) must move the flag to the same row in the same transaction, because `uq_language_default` allows only one.
 - Adding a third language later needs no schema change.
 
 ## 5. `category`
@@ -291,7 +291,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 
 **Notes.**
 
-- Fallback order: requested language, then the default language from language.is_default.
+- Fallback order: requested language, then the default language from `store_setting.default_language_code`.
 - The two GIN indexes need the pg_trgm extension, created by the first migration. They serve ILIKE '%term%' and the similarity operators, which is the documented search strategy in section 5.
 - Description is nullable, so the GIN index is smaller than it looks: rows with no description are not indexed.
 
@@ -680,14 +680,14 @@ Every table has the same four parts: what the table is for, a column-by-column e
 | Column | Data type | Meaning | Example | Validation | Relationship |
 | --- | --- | --- | --- | --- | --- |
 | `id` | `BIGINT` | Internal surrogate key. | `1` | Required |  |
-| `sales_order_id` | `BIGINT` | Order being paid. | `250` | Required | FK to `sales_order.id` (ON DELETE CASCADE) |
+| `sales_order_id` | `BIGINT` | Order being paid. | `250` | Required | FK to `sales_order.id` (ON DELETE RESTRICT) |
 | `method` | `VARCHAR(20)` | Simulated payment method chosen by the customer. | `CASH_ON_DELIVERY` | CHECK: value in ('CASH_ON_DELIVERY','BANK_TRANSFER','SIMULATED_CARD'). |  |
 | `status` | `VARCHAR(20)` | Outcome of this payment attempt. `PARTIALLY_REFUNDED` and `REFUNDED` describe a completed payment that has been refunded in part or in full. | `PARTIALLY_REFUNDED` | CHECK: value in ('PENDING','COMPLETED','FAILED','PARTIALLY_REFUNDED','REFUNDED'). |  |
 | `amount` | `NUMERIC(12,2)` | Amount this payment covers. | `5034.00` | CHECK amount > 0; must equal the order total for a completed payment. |  |
+| `paid_at` | `TIMESTAMPTZ` | When the payment completed. | `2026-12-09 12:00:00+02` | Required when status = 'COMPLETED'. |  |
 | `currency` | `CHAR(3)` | Currency of the payment. | `EGP` | ISO 4217 code, upper case. |  |
 | `reference` | `VARCHAR(64)` | Simulated transaction reference generated by the application. | `SIM-20261209-000123` | Nullable |  |
 | `paid_at` | `TIMESTAMPTZ` | When the payment completed. | `2026-12-09 12:00:00+02` | Required when status = 'COMPLETED'. |  |
-| `refunded_amount` | `NUMERIC(12,2)` | Sum of the completed refunds recorded against this payment. Never edited directly: incremented in the transaction that completes a refund. | `1200.00` | CHECK refunded_amount >= 0 AND refunded_amount <= amount; must be zero unless the status is PARTIALLY_REFUNDED or REFUNDED. |  |
 | `refunded_at` | `TIMESTAMPTZ` | When the first completed refund against this payment was recorded. | `2026-12-10 09:12:00+02` | Required when status is 'PARTIALLY_REFUNDED' or 'REFUNDED'. |  |
 | `created_at` | `TIMESTAMPTZ` | Row creation timestamp (UTC). | `2026-12-09 08:15:22+02` | Set by the database on insert; never edited by hand. |  |
 | `updated_at` | `TIMESTAMPTZ` | Last modification timestamp (UTC). | `2026-12-09 08:40:03+02` | Set on insert and refreshed on every update (Django auto_now). |  |
@@ -715,7 +715,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 - A refund never edits `amount` or `paid_at`. It adds a `refund` row and increments `refunded_amount`, which moves `status` to `PARTIALLY_REFUNDED` or `REFUNDED`.
 - Cancelling a confirmed order creates one refund per completed payment for its remaining balance, in the same transaction as the cancellation. A cancelled order that was never paid keeps `payment_status = 'UNPAID'`.
 - A payment that is `PENDING` or `FAILED` can never be refunded. Its refunded total stays at zero.
-- No card number, CVV, expiry or gateway token column exists anywhere in this design (rule 18).
+- An order that carries payments cannot be deleted: `sales_order_id` is ON DELETE RESTRICT, the same rule `invoice` and `refund` follow. Cancelling an order or refunding a payment changes a status; neither deletes a financial row.
 
 ## 19. `quotation`
 
@@ -820,7 +820,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 | `vat_rate` | `NUMERIC(5,4)` | VAT rate as a fraction of the price, applied to new orders, invoices and quotations. | `0.1400` | CHECK 0 <= vat_rate <= 1. Stored as a fraction, so 14 percent is 0.1400 and an amount is line_subtotal * vat_rate. Documents snapshot the value they used; changing it never rewrites history. |  |
 | `shipping_fee` | `NUMERIC(12,2)` | Fixed shipping fee applied to new orders. | `75.00` | CHECK shipping_fee >= 0. |  |
 | `currency` | `CHAR(3)` | Currency used for all prices and documents. | `EGP` | ISO 4217 code, upper case. |  |
-| `default_language_code` | `VARCHAR(5)` | Language used when a translation is missing and when no language is requested. | `ar` | Required | FK to `language.code` (ON DELETE RESTRICT) |
+| `default_language_code` | `VARCHAR(5)` | Language used when a translation is missing and when no language is requested. It is the only source for the translation fallback. | `ar` | Required | FK to `language.code` (ON DELETE RESTRICT) |
 | `reservation_window_hours` | `SMALLINT` | How long an order holds its stock reservation before the expiry job releases it. | `48` | CHECK reservation_window_hours >= 1 AND reservation_window_hours <= 720. Read at order placement; changing it never alters an existing order's deadline. |  |
 | `seller_legal_name` | `VARCHAR(200)` | Seller legal name printed on invoices. | `Serco - الشركة المصرية المتحدة للتجارة` | Required |  |
 | `seller_address` | `TEXT` | Seller address printed on invoices. | `14 El Horreya Street, Giza, Egypt` | Required |  |
@@ -1052,7 +1052,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 | `purpose` | `VARCHAR(20)` | `PASSWORD_RESET`, `EMAIL_CHANGE` or `REACTIVATION`. | `PASSWORD_RESET` | CHECK against the three values; must match the endpoint that consumes it. |  |
 | `token_hash` | `CHAR(64)` | Lower-case hexadecimal SHA-256 of the raw token. | `4a1f...` | Required; 64 lower-case hex characters; UNIQUE. |  |
 | `payload` | `VARCHAR(254)` | For an email change, the address the account would move to. | `new.address@example.com` | Required for `EMAIL_CHANGE`. |  |
-| `expires_at` | `TIMESTAMPTZ` | When the link stops working. | `2026-12-09 13:04:00+02` | Required; after `created_at`; no more than a day after it. |  |
+| `expires_at` | `TIMESTAMPTZ` | When the link stops working: 15 minutes after `created_at`, the same lifetime for `PASSWORD_RESET`, `EMAIL_CHANGE` and `REACTIVATION` (`AQ-16`). | `2026-12-09 12:19:00+02` | Required; after `created_at`; no more than 15 minutes after it, whatever the purpose. |  |
 | `consumed_at` | `TIMESTAMPTZ` | When the token was used. | `2026-12-09 12:11:00+02` | Nullable while the token is still usable. |  |
 | `requested_by_id` | `BIGINT` | The Super Admin who triggered an assisted reset. | `1` | Nullable for a self-service request. | FK to `account.id` (ON DELETE SET NULL) |
 | `requested_ip` | `INET` | Address the request came from. | `197.31.x.x` | Nullable. |  |
@@ -1062,7 +1062,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 **Rules that apply across columns.**
 
 - The stored value is a hash, never a token and never a truncated one. (`ck_account_token_hash`)
-- No token lives longer than a day. (`ck_account_token_short_lived`)
+- No token lives longer than 15 minutes, whatever its purpose. (`ck_account_token_short_lived`, `AQ-16`)
 - An email change token always carries the address it is confirming. (`ck_account_token_payload`)
 
 **Connections.** A token belongs to one account and names the administrator who requested it, when an administrator did. Consumption is a conditional update inside the transaction that performs the change, so a link cannot be used twice.
