@@ -501,7 +501,7 @@ There is one, in a different form. The cookie is `SameSite=Lax`, the server requ
 ### 8.6 Password reset, including an assisted reset
 
 1. The customer, administrator or Super Admin posts their address to `auth/password/reset/`. The response is `202` whether or not the address matches an account.
-2. The service writes one `account_token` row: a 32-byte random token hashed into `token_hash`, `purpose = 'PASSWORD_RESET'`, an hour of life, the requesting address and IP. In the same transaction it marks the account's earlier live reset token consumed, so only the newest link works.
+2. The service writes one `account_token` row: a 32-byte random token hashed into `token_hash`, `purpose = 'PASSWORD_RESET'`, 15 minutes of life (`AQ-16`), the requesting address and IP. In the same transaction it marks the account's earlier live reset token consumed, so only the newest link works.
 3. The raw token is emailed to the address on the account. It is never stored, logged or returned in a response.
 4. The customer follows the link and posts the token and a new password to `auth/password/reset/confirm/`.
 5. Inside one transaction the service consumes the token with `UPDATE ... WHERE consumed_at IS NULL`, sets the password, raises `account.token_version`, revokes every live session with `PASSWORD_RESET`, and writes the audit row. A zero row count from the update means another request won the race, and this one is refused.
@@ -510,7 +510,7 @@ There is one, in a different form. The cookie is `SameSite=Lax`, the server requ
 ### 8.7 Email change
 
 1. The signed-in customer posts the new address and their current password to `auth/email/change/`. The password is required because the address is the login identifier.
-2. The service writes one `account_token` with `purpose = 'EMAIL_CHANGE'`, the pending address in `payload`, a day of life, and marks the account's earlier live email-change token consumed. The link is emailed to the **new** address, which is the proof that the customer controls it.
+2. The service writes one `account_token` with `purpose = 'EMAIL_CHANGE'`, the pending address in `payload`, 15 minutes of life (`AQ-16`), and marks the account's earlier live email-change token consumed. The link is emailed to the **new** address, which is the proof that the customer controls it.
 3. The customer follows the link and posts only the token. The new address is read from the token row, never from the request body, so a stolen session cannot redirect the confirmation to an address the attacker controls.
 4. The transaction consumes the token, moves `account.email` (and `uq_account_email` refuses an address that is already taken), raises `token_version`, revokes every session with `EMAIL_CHANGED`, and writes the audit row.
 
