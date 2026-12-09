@@ -180,7 +180,7 @@ No `role`, `is_staff`, `is_superuser`, `status` or `approval_status` field exist
 | `customer_type` | `CustomerType` | YES | `customer_profile.customer_type` | `null` for an administrator, who has no profile |
 | `approval_status` | `ApprovalStatus` | YES | `customer_profile.approval_status` | `null` for an administrator |
 | `preferred_language_code` | `string` | YES | `customer_profile.preferred_language_code` | |
-| `must_change_password` | `boolean` | No | — | **No column exists.** See AQ-05. Reserved in the model, not specified until the question is answered |
+| `must_change_password` | `boolean` | No | — | **No column exists.** Derived from `account.password_changed_at` once the `AQ-05` database revision is approved (section 14.3 of the contract); never client-writable, and not returned until that revision is approved |
 | `date_joined` | `timestamp` | No | `account.date_joined` | |
 | `last_login` | `timestamp` | YES | `account.last_login` | |
 
@@ -206,7 +206,7 @@ The raw `user_agent` is **not** returned (NFR-AA-12: minimised metadata). The `r
 | --- | --- | --- | --- | --- |
 | `email` | `string` | No | `account.email` | |
 | `password` | `string` | No | — | Verified without opening a session |
-| `confirm` | `boolean` | No | — | `false` asks for the preview; `true` performs the transition. The shape is AQ-04 |
+| `confirm` | `boolean` | No | — | `false` asks for the preview and changes nothing; `true` performs the transition (`AQ-04`). The identity check is the account password, throttled per account; whether the password alone is sufficient proof is `AQ-14` |
 
 ### DM-14 `ReactivationPreview`
 
@@ -759,7 +759,9 @@ An issued invoice is immutable (`RB-16`, `D-60`): no field in this model is writ
 | `refunded_amount` | `money` | No | `payment.refunded_amount` | What is already refunded against this attempt |
 | `refundable_amount` | `money` | No | Computed | `amount - refunded_amount`, present only when `status = COMPLETED` (`RB-26`) |
 | `reference` | `string` | YES | `payment.reference` | A bank transfer reference. **Never** a card number (`RB-18`) |
-| `paid_at` | `timestamp` | YES | `payment.paid_at` | |
+| `paid_at` | `timestamp` | YES | `payment.paid_at` | Set only when the attempt completed, and the timestamp the revenue figure uses |
+| `failure_code` | `string` | YES | Derived from the recorded failure | A closed machine-readable value drawn from the register in `api-error-handling.md` section 4. Present only on a `FAILED` attempt. Replaces the internal reason, which is never exposed (`AQ-11`) |
+| `customer_message` | `string` | YES | Server-rendered | One sentence the customer can act on, written for them, never an internal exception message (`AQ-11`) |
 | `refunded_at` | `timestamp` | YES | `payment.refunded_at` | |
 | `created_at` | `timestamp` | No | `payment.created_at` | |
 
@@ -785,6 +787,7 @@ Any card-shaped field (`card_number`, `cvv`, `expiry`, `card_token`) is refused 
 | `requested_at` | `timestamp` | No | `refund.requested_at` | |
 | `processed_at` | `timestamp` | YES | `refund.processed_at` | |
 | `completed_at` | `timestamp` | YES | `refund.completed_at` | |
+| `customer_message` | `string` | YES | Server-rendered | The safe explanation of a `FAILED` or `REJECTED` refund, written for the customer (`AQ-11`) |
 | `internal_note` | `string` | **Admin only** | `refund.internal_note` | Omitted for a customer (`api-architecture.md` section 9.8) |
 | `failure_reason` | `string` | **Admin only** | `refund.failure_reason` | |
 | `requested_by` | `object` | **Admin only** | `account` via `requested_by_id` | |
@@ -817,8 +820,7 @@ Only `COMPLETE` moves money: it raises `payment.refunded_amount` and recomputes 
 
 | Field | Type | Null | Source | Notes |
 | --- | --- | --- | --- | --- |
-| `id` | `integer` | No | `customer_profile.id` | The customer identifier (AQ-02) |
-| `account_id` | `integer` | No | `account.id` | Present so an administrator can reach the account-level facts |
+| `id` | `integer` | No | `customer_profile.id` | **The** customer reference (`AQ-02`). No `account_id` is exposed: the account identity is not part of a customer representation, and every administrator path addresses the profile |
 | `email` | `string` | No | `account.email` | |
 | `first_name` | `string` | No | `account.first_name` | |
 | `last_name` | `string` | No | `account.last_name` | |
@@ -973,7 +975,7 @@ The response is resolved for the target administrator, not for the caller, so a 
 | `pending_quotations` | `integer` | No | Count of `quotation` where `status IN (SUBMITTED, UNDER_REVIEW)` | |
 | `low_stock_products` | `integer` | No | Count of `inventory` below the low-stock threshold | |
 | `unpaid_confirmed_orders` | `integer` | No | Count of `sales_order` where `status IN (CONFIRMED, DELIVERED)` and `payment_status = UNPAID` | |
-| `revenue_current_month` | `object` | No | `{currency, gross_paid, refunded, net}` | Every figure computed by query, never stored. The definition is AQ-12 |
+| `revenue_current_month` | `object` | No | `{currency, gross_paid, refunded, net}` | Every figure computed by query, never stored. `gross_paid` sums `payment.amount` where `status = COMPLETED` and `paid_at` falls in the current month; `refunded` sums `refund.amount` where `status = COMPLETED` and `completed_at` falls in the same month; `net` is the difference. A pending or failed refund reduces nothing, and no order or invoice total is substituted for a completed payment (`AQ-12`). Month boundaries use `Africa/Cairo` |
 
 ### DM-81 `Health`
 
@@ -1102,13 +1104,13 @@ The response is resolved for the target administrator, not for the caller, so a 
 
 ## 16. What this document deliberately leaves open
 
+Three questions the first draft carried are now decided and are not repeated here: the customer identifier is `customer_profile.id` with no `account_id` exposed (`AQ-02`), revenue is completed payments minus completed refunds on completion timestamps in `Africa/Cairo` (`AQ-12`), and a payment is recorded only against a `CONFIRMED` or `DELIVERED` order (`AQ-01`). What remains genuinely open is storage, not shape:
+
 | Item | Why it is not specified here | Where it is decided |
 | --- | --- | --- |
-| `must_change_password` in DM-11 | A-16 requires the gate; the approved schema has no column to carry it | AQ-05 |
-| The customer identifier in DM-67, DM-70 | `account.id` and `customer_profile.id` are both plausible and both are returned today | AQ-02 |
-| The legal company information change request model | There is no table for a pending request, so no model can be written against it | AQ-06 |
-| The `revenue_current_month` definition in DM-80 | "Revenue" is not defined in any approved document | AQ-12 |
-| Whether a payment may be recorded before confirmation | O4 is still open, and DM-63 depends on the answer | AQ-01 |
+| `must_change_password` in DM-11 | `A-16` requires the gate and the approved schema has no column to carry it, so the field is specified and withheld until the database revision is approved | `AQ-05`, section 14.3 of the contract |
+| The legal company information change request model | The flow is deferred by the owner's decision, so no model exists and no field of it can be written | `AQ-06`, section 14.4 of the contract |
+| How a closed account proves its identity in DM-13 | The approved documents name no mechanism, and this document will not invent one | `AQ-14`, section 14.2 of the contract |
 
 ## 17. The operations that exchange no JSON model
 
