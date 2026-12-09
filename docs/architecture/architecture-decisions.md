@@ -4,8 +4,8 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `architecture-decisions.md` |
-| Package | System Architecture Design Package v1.3 |
-| Version | 1.3 |
+| Package | System Architecture Design Package v1.3.1 |
+| Version | 1.3.1 |
 | Status | **Approved** by the project owner on 10 December 2026 |
 | Date | 9 December 2026, corrected and approved 10 December 2026 |
 | Records | 43 decision records |
