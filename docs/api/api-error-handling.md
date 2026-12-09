@@ -6,7 +6,7 @@
 | Document | `docs/api/api-error-handling.md` |
 | Package | API Contract Design Package v1.0 |
 | Version | 1.0 |
-| Status | **Pending Review. Not approved while the API design questions in `api-contract-specification.md` section 14 are open** |
+| Status | **Approved by the project owner on 9 December 2026, as part of the complete API Contract** |
 | Date | 9 December 2026 |
 | Depends on | `docs/architecture/api-architecture.md` sections 6 and 7, `docs/use-cases/accounts-authentication-use-case-specification.md` section 5.6, `docs/architecture/authentication-authorization.md` sections 5 and 8 |
 | Scope | One error envelope, one status per code, a closed register of codes, and what an error must never contain |
@@ -62,7 +62,7 @@ A **successful** response never carries an `error` key, and an error response ne
 
 ## 4. The code register
 
-**Twenty-two codes come from the approved documents or are named there for the first time.** Twenty are quoted from `api-architecture.md` sections 4, 6 and 9, `authentication-authorization.md` sections 4 and 5, and the use cases: `VALIDATION_ERROR`, `AUTHENTICATION_REQUIRED`, `NOT_AUTHENTICATED`, `TOKEN_EXPIRED`, `REFRESH_INVALID`, `PERMISSION_DENIED`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `INSUFFICIENT_STOCK`, `ORDER_STATE_CONFLICT`, `INVALID_TRANSITION`, `CART_EMPTY`, `RESERVATION_EXPIRED`, `QUOTATION_EXPIRED`, `REFUND_EXCEEDS_BALANCE`, `PAYMENT_NOT_REFUNDABLE`, `TOKEN_INVALID`, `UNSUPPORTED_MEDIA_TYPE`, `THROTTLED`, `SERVER_ERROR`. Two more, `SESSION_INVALID` and `INVALID_CREDENTIALS`, are named here for the first time because the approved documents describe the failure without naming a code for it. **The remaining twenty-six are added by this phase**, each with the failure it names and the endpoints that can return it, so that a reviewer can reject any one of them individually (`AQ-10`). One of the twenty-six, `PASSWORD_CHANGE_REQUIRED`, depends on the `AQ-05` database revision (section 14.3 of the contract) and is returned only once that revision is approved. The twenty-sixth, `PAYMENT_ALREADY_RECORDED`, was added when `AQ-10` was decided, and section 4.1 records the review that found it missing.
+**Twenty-two codes come from the approved documents or are named there for the first time.** Twenty are quoted from `api-architecture.md` sections 4, 6 and 9, `authentication-authorization.md` sections 4 and 5, and the use cases: `VALIDATION_ERROR`, `AUTHENTICATION_REQUIRED`, `NOT_AUTHENTICATED`, `TOKEN_EXPIRED`, `REFRESH_INVALID`, `PERMISSION_DENIED`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `INSUFFICIENT_STOCK`, `ORDER_STATE_CONFLICT`, `INVALID_TRANSITION`, `CART_EMPTY`, `RESERVATION_EXPIRED`, `QUOTATION_EXPIRED`, `REFUND_EXCEEDS_BALANCE`, `PAYMENT_NOT_REFUNDABLE`, `TOKEN_INVALID`, `UNSUPPORTED_MEDIA_TYPE`, `THROTTLED`, `SERVER_ERROR`. Two more, `SESSION_INVALID` and `INVALID_CREDENTIALS`, are named here for the first time because the approved documents describe the failure without naming a code for it. **The remaining twenty-six are added by this phase**, each with the failure it names and the endpoints that can return it, so that a reviewer can reject any one of them individually (`AQ-10`). One of the twenty-six, `PASSWORD_CHANGE_REQUIRED`, is the first-sign-in gate the approved `AQ-05` revision enables (section 14.3 of the contract), and it is returned on every authenticated operation except `API-009`, `API-012`, `API-013` and `API-004`. The twenty-sixth, `PAYMENT_ALREADY_RECORDED`, was added when `AQ-10` was decided, and section 4.1 records the review that found it missing.
 
 | Code | Status | Meaning | Endpoints that can return it |
 | --- | --- | --- | --- |
@@ -86,7 +86,7 @@ A **successful** response never carries an `error` key, and an error response ne
 | `BUSINESS_NOT_APPROVED` | 403 | The operation needs an approved business customer and the caller is not one (`AQ-03`) | API-054, API-058 |
 | `PAYMENT_NOT_PERMITTED` | 403 | The payment method is not one this actor may use | API-065 |
 | `REACTIVATION_NOT_PERMITTED` | 403 | The account is `SUSPENDED`, or was closed by an administrator, so self-reactivation does not apply (`UC-AA-25` A2) | API-015 |
-| `PASSWORD_CHANGE_REQUIRED` | 403 | A first sign-in must change the temporary password before anything else. **Conditional on `AQ-05`** | Every endpoint except API-012, API-013, API-004 |
+| `PASSWORD_CHANGE_REQUIRED` | 403 | A first sign-in must change the temporary password before anything else: `account.password_changed_at` is NULL (`A-16`, `AQ-05`) | Every authenticated endpoint except API-009, API-012, API-013, API-004 |
 | `NOT_FOUND` | 404 | The resource does not exist, or it exists and is not the caller's. The two cases are deliberately indistinguishable | Every endpoint with an identifier in the path |
 | `METHOD_NOT_ALLOWED` | 405 | The method is not defined on this path | Any endpoint called with an undefined method |
 | `INSUFFICIENT_STOCK` | 409 | The requested quantity is above the available quantity, or an adjustment would take on hand below zero | API-040, API-047, API-050, API-058 |
@@ -315,4 +315,4 @@ Every code each endpoint can return, generated from the endpoint register so tha
 | 5 | No error body can carry a secret, a stack trace or another customer's data | Passed by rule, section 8; asserted by test in the implementation phase |
 | 6 | Every code named in `api-contract-specification.md` section 5 is registered here | Passed |
 
-**Document status: Pending Review. Package status: Pending Review.**
+**Document status: Approved (project owner, 9 December 2026). Package status: Approved.**
