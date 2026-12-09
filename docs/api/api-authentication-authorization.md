@@ -279,10 +279,10 @@ A denial beats a grant, so an explicit restriction cannot be silently overridden
 | Sensitive class | Endpoints | What the request additionally does |
 | --- | --- | --- |
 | Credential changes | API-009, API-013, API-010, API-011 | Re-validates the session and the account row; a change of password, reset or email requires the current password or the token |
-| Permission and authorization changes | API-080, and API-072 when it changes a customer's state | Re-validates the caller's `is_superuser` from the row, not from the token |
+| Permission and authorization changes | API-079, API-080, and API-072 when it changes a customer's state | Re-validates the caller's `is_superuser` from the row, not from the token |
 | Account status changes | API-018, API-072, API-078, API-015 | Re-validates status and authorization at the moment of the request |
 | Super Admin-assisted resets | API-014 | Re-validates `is_superuser` and the target's state |
-| Audit log access, including reads | API-079, API-081 | Every read writes `AUDIT_LOG_READ` |
+| Audit log access, including reads | API-081 | Every read writes `AUDIT_LOG_READ`. API-079 is a permission read, not a trail read: it is gated by `admins.permissions` and audited as `ADMIN_PERMISSIONS_READ` |
 | Session management | API-005, API-007 | Re-validates that the session named still belongs to the caller |
 
 **Re-authentication.** The approved documents require the current password for the three credential changes and for account closure, and require nothing more for the others. This contract does not invent a second factor: it applies what is approved, and it records that "high-risk credential and privilege changes additionally ask the actor to re-authenticate" (`authentication-authorization.md` section 16) is satisfied by the current-password check on API-013, API-018 and API-010. A broader re-authentication step would be a new security requirement, not an API detail.
@@ -321,7 +321,7 @@ A denial beats a grant, so an explicit restriction cannot be silently overridden
 
 ## 13. Questions and validation
 
-The questions that bore on this document are decided: `AQ-03` (RFQ eligibility), `AQ-05` (the first-sign-in password gate, dependent on a database revision), `AQ-07` (the assisted reset), `AQ-09` (who may read the audit trail), `AQ-13` (the catalogue, extended by five codes), `AQ-14` (the reactivation token), `AQ-15` (which removed `refunds.request`) and `AQ-16` (one 15-minute lifetime for every out-of-band token). No question remains open. Each is stated in full in `api-contract-specification.md` section 14.
+The questions that bore on this document are decided: `AQ-03` (RFQ eligibility), `AQ-05` (the first-sign-in password gate, dependent on a database revision), `AQ-07` (the assisted reset), `AQ-09` (who may read the audit trail), `AQ-13` (the catalogue, extended by five codes), `AQ-14` (the reactivation token), `AQ-15` (which removed `refunds.request`) `AQ-16` (one 15-minute lifetime for every out-of-band token) and `AQ-17`, which is the one question still open: the `account_token` purpose value the reactivation token needs, recorded as a proposed database revision in section 14.5 of the contract. Each is stated in full in `api-contract-specification.md` section 14.
 
 | # | Check | Result |
 | --- | --- | --- |
