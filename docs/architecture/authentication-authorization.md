@@ -177,6 +177,7 @@ The consequences for the implementation are concrete:
 | `ALGORITHM` | HS256 with a secret from the environment | One deployment, one signing key. RS256 buys nothing without a second party verifying the tokens |
 | `SIGNING_KEY` | `JWT_SIGNING_KEY` in the environment, never in the repository | A secret in Git is a secret that has leaked |
 | Token version | `account.token_version`, raised on a password change, a password reset, an email change, a forced sign-out, a suspension and a deactivation | One write invalidates every access token of an account, without a per-request blacklist |
+| Session identifier | `sid`, the identifier of the `session` row the access token was issued for. Validated on every authenticated request, so revoking a session stops the tokens already issued for it immediately rather than at their fifteen-minute expiry. |
 | Account states | `account.status` in `ACTIVE`, `SUSPENDED`, `DEACTIVATED` | Only `ACTIVE` may sign in. A suspension and a closure are different events and are recorded differently |
 
 ### 7.2 Cookie settings
@@ -354,7 +355,7 @@ The role gives a baseline. `admin_permission` adjusts that baseline per administ
 6. A Super Admin holds every capability implicitly, and the catalogue contains no Super Admin capability, so there is no code an ordinary administrator could be granted that would reach a Super Admin action. A row against a Super Admin's account is refused by the service.
 7. Only a Super Admin writes these rows, an administrator may read their own, and `ck_admin_permission_not_self_grant` stops a grant that names its own holder. Every write writes an `audit_log` row in the same transaction.
 
-The catalogue itself is defined in one module and listed in `docs/use-cases/decision-and-change-map.md`. Codes follow `resource` or `resource.action`, for example `refund.approve` or `customer.suspend`.
+The catalogue itself is defined in one module and listed in `docs/use-cases/permission-matrix.md` section 8.2. Codes follow `resource` or `resource.action`, with a plural resource name, for example `customers.read`, `customers.business.review` or `audit.read`.
 
 ### 10.3 Access matrix
 
@@ -449,7 +450,7 @@ These rules come from the approved database design (section 6) and are repeated 
 | Logging | Sign-in success and failure, refresh reuse, sign-out and refunds are logged with identifiers, never with a password or a token |
 | Administrator sessions | Same lifetimes as customer sessions: a one-day idle window and a seven-day absolute window. A shorter access lifetime for the dashboard is a reasonable later addition and is recorded as an open point in section 14. |
 
-## 14. Decisions resolved, and what is still open
+## 14. Decisions resolved
 
 The project owner answered the questions this document raised. Each answer is recorded with the change it caused, so the reasoning does not have to be reconstructed later.
 
@@ -479,7 +480,7 @@ Still open with the project owner. None of these blocks the design, and each is 
 | 4 | Is reading the audit trail a grantable permission, or never grantable to an ordinary administrator? | It decides whether `audit.read` enters the permission catalogue. The table is unchanged either way |
 | 5 | Should a reset or a sign-in be checked against an external list of compromised passwords? | An outbound dependency, and a privacy question about sending a password prefix to a third party |
 
-Two documentation gaps are recorded rather than closed: the requirements baseline v2 is not in this repository, so no rule number outside the quoted section 8 set is used anywhere; and "sensitive operation" is used in the access rules without a definition, so the permission catalogue names operations explicitly instead of relying on the phrase.
+Two documentation gaps that this document used to record are now closed: the requirements baseline is committed at `docs/project-management/toolhub-requirements-v2.md`, now at version 3 with 28 rules in section 8 and no identifiers of its own, so citations use its section and rule numbers as quoted, and C-11 is closed; and "sensitive operation" is now defined in section 16, so the permission catalogue names operations explicitly instead of relying on the phrase (C-10, resolved).
 
 ## 15. What the implementation phase must do first
 
@@ -490,5 +491,33 @@ Two documentation gaps are recorded rather than closed: the requirements baselin
 5. Implement the client refresh queue in section 5.3, and test the reload path.
 6. Add the privilege-escalation tests described in section 11, because they are cheap now and expensive to retrofit.
 7. Add the CSP and the upload rules from sections 6 and 8.5, and wire `pip-audit` and `npm audit` into CI.
+
+## 16. Sensitive operations
+
+A sensitive operation is one where a stolen or stale token does real damage, so the request is judged on the live state of the account and the session, not only on the token. The closed list:
+
+1. **Credential changes.** Password change, password reset and email change.
+2. **Permission and authorization changes.** Granting, revoking or modifying a role or a custom permission.
+3. **Account status changes.** Deactivation, reactivation, suspension and unsuspension.
+4. **Super Admin-assisted password resets.** The assisted reset in UC-AA-19.
+5. **Audit Log access, including reads.** Every read of `audit_log` is itself an audited action.
+6. **Session management.** Revoking one session, or all sessions.
+
+Every operation on that list validates the current session state and the current authorization of the actor, read from the database at the moment of the request. A valid signature and an unexpired `exp` are necessary and are not sufficient. High-risk credential and privilege changes additionally ask the actor to re-authenticate. Delegating Audit Log read permission to a regular Admin grants the read and nothing else: it never carries a Super Admin-only capability, and the read itself writes an `audit_log` row.
+
+## 17. Session identifier claim and per-request validation
+
+Every access JWT carries a `sid` claim: the identifier of the `session` row it was issued for. One token belongs to one session, and a session belongs to one account.
+
+Every authenticated request checks four things before the handler runs:
+
+1. The JWT signature verifies and `exp` has not passed.
+2. `account.status = 'ACTIVE'` for the account in `sub`.
+3. The `session` row named by `sid` exists.
+4. That session belongs to the account in `sub`, is not revoked and has not passed its idle or absolute expiry.
+
+Because check 3 and check 4 read the row on every request, revoking a session stops every access token issued for it at once, even one whose fifteen-minute lifetime has not elapsed. This closes the window that `account.token_version` alone left open, and `token_version` stays as the account-wide lever for credential changes and forced sign-out.
+
+The previously approved authentication decisions are unchanged: the access JWT lives in JavaScript memory only, the refresh token is a `Secure` `HttpOnly` cookie, refresh tokens rotate with reuse detection, the idle timeout is one day, the absolute session lifetime is seven days, rotation never extends the absolute lifetime, sessions are managed per device, and one session or all sessions can be revoked.
 
 **Document status: Pending Review. Package status: Pending Review.**

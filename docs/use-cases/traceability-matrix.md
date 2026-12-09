@@ -4,8 +4,8 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `traceability-matrix.md` |
-| Package | Use Case Design Package (Accounts and Authentication) v1.0 |
-| Version | 1.0 |
+| Package | Use Case Design Package (Accounts and Authentication) v1.1 |
+| Version | 1.1 |
 | Status | **Pending Review** |
 | Date | 9 December 2026 |
 | Depends on | `accounts-authentication-use-case-specification.md`, `permission-matrix.md`, `docs/database/database-schema.md` section 13, `docs/architecture/architecture-decisions.md` |
@@ -17,10 +17,10 @@ The brief asks for a traceability matrix linking existing requirement identifier
 
 | Question | Finding |
 | --- | --- |
-| Is there a requirements baseline in the repository? | **No.** `docs/project-management/`, `docs/testing/` and `docs/ui-ux/` contain only a `.gitkeep` placeholder, in the current tree and in the full history of `main`. There is no SRS, no functional requirement list, no non functional requirement list and no business rules document |
-| Does the repository refer to one? | Yes, repeatedly. `database-schema.md` section 13 is titled "Requirement traceability" and cites **"requirements baseline v2, section 8"** rules 1 to 28 by number. `architecture-overview.md` finding F3 refers to the same baseline's section 11 |
-| Are those rule numbers usable as identifiers? | Yes, with a caveat. They are stable within the database package, and the package quotes enough of each rule's subject to be unambiguous. They are not the baseline's own section numbering, they are citations of it |
-| Are there FR or NFR identifiers anywhere? | No. Not in the repository, not in the database package, not in the architecture package |
+| Is there a requirements baseline in the repository? | **Yes, since 9 December 2026.** The owner approved committing it (A-20, C-09) and it is at `docs/project-management/toolhub-requirements-v2.md`, verbatim as supplied. Until that commit `docs/project-management/`, `docs/testing/` and `docs/ui-ux/` held only a `.gitkeep`, in the tree and in the full history of `main`, and there was no SRS and no requirement list of any kind |
+| Does the repository refer to one? | Yes, repeatedly. `database-schema.md` section 13 is titled "Requirement traceability" and cites **"requirements baseline v2, section 8"** rules 1 to 28 by number, of which the committed file carries 25 (C-11). `architecture-overview.md` finding F3 refers to the same baseline's section 11 |
+| Are those rule numbers usable as identifiers? | Yes, with a caveat. They are the section and rule numbers of the committed file, quoted with enough of each rule's subject to be unambiguous. The file itself carries no identifiers, so a citation is a section and rule number, never an ID of its own |
+| Are there FR or NFR identifiers anywhere? | No. The committed baseline carries none, and neither the database package nor the architecture package invents one |
 | What does the brief forbid? | Fabricating requirement IDs |
 
 Two decisions follow, and both are recorded as findings rather than fixes:
@@ -28,7 +28,7 @@ Two decisions follow, and both are recorded as findings rather than fixes:
 1. **This package traces to `R-n`, defined as rule n of the requirements baseline v2 section 8 as quoted in `database-schema.md` section 13.** That is a real reference to real text that exists in the repository. It is not an invented identifier.
 2. **Where a requirement comes from the phase brief rather than from the baseline, it is traced to its decision record `D-nn`, not to an `R-n`.** Several Accounts and Authentication requirements, including multi device session management and custom administrator permissions, have no counterpart in the 28 rules, because the baseline predates them. Pretending otherwise would be the fabrication the brief forbids.
 
-The gap is closed: the project owner approved committing the baseline, and it is committed verbatim as `docs/project-management/toolhub-requirements-v2.md` (A-20, C-09). It carries no requirement identifiers, so the trace below keeps citing its section and rule numbers and no substitute identifier is invented. Section 7 records what that means for the proposed scheme.
+The gap is closed: the project owner approved committing the baseline, and it is committed verbatim as `docs/project-management/toolhub-requirements-v2.md` (A-20, C-09). It carries no requirement identifiers, so the trace below keeps citing its section and rule numbers and no substitute identifier is invented. Section 7 records what that means for the proposed scheme. Its section 11 still lists five open decisions that the design has since answered; the committed file is frozen as supplied, so that mapping is recorded in `database-schema.md` section 10 rows R1 to R6 and in finding F3 of the architecture package, not edited into the baseline.
 
 ## 2. The requirement sources that actually exist
 
@@ -106,9 +106,9 @@ Every use case, the database entities it touches, and the architecture component
 | Use case | Actor | Key business rules | Database entities and fields | Architecture and security components |
 | --- | --- | --- | --- | --- |
 | UC-AA-01 | Guest | BR1 to BR6 | `account`, `customer_profile`, `cart`, `language`; `uq_account_email`, `ck_account_role_staff` | `accounts.register_customer` (atomic), password validators, registration throttle, Origin and header checks |
-| UC-AA-02 | Guest | BR1 to BR6 | `account`, `customer_profile` (`customer_type`, company fields), `cart`; `ck_customer_profile_company_fields`, `ck_customer_profile_contact_reachable` | `accounts.register_customer`, the same controls as UC-AA-01, plus the missing approval field (C-01) |
+| UC-AA-02 | Guest | BR1 to BR6 | `account`, `customer_profile` (`customer_type`, company fields), `cart`; `ck_customer_profile_company_fields`, `ck_customer_profile_contact_reachable` | `accounts.register_customer`, the same controls as UC-AA-01, plus `customer_profile.approval_status` and its reviewer columns (C-01 resolved) |
 | UC-AA-03 | Admin | BR1 to BR6 | `customer_profile.approval_status`, `reviewed_by_id`, `reviewed_at`, `rejection_reason`; `audit_log` | `IsAdmin` plus the `customers.business.review` permission, row lock and status check inside the transaction |
-| UC-AA-04 | Customer, Admin | BR1 to BR7 | `account` (`email`, `password`, `is_active`, `last_login`), `refresh_token` | `accounts.sign_in`, password hasher, sign in throttle, Origin and header checks, cookie attributes |
+| UC-AA-04 | Customer, Admin | BR1 to BR7 | `account` (`email`, `password`, `status`, `last_login`), `session`, `refresh_token` | `accounts.sign_in`, password hasher, sign in throttle, Origin and header checks, cookie attributes |
 | UC-AA-05 | Customer, Admin | BR1 to BR4 | `refresh_token` (`revoked_at`, `revoked_reason = 'LOGOUT'`) | `accounts.revoke_family`, cookie clearing, Origin and header checks |
 | UC-AA-06 | Customer, Admin | BR1 to BR4 | `session` by `account_id`, `refresh_token` by `session_id`, `account.token_version` | `accounts.revoke_family`, `ix_refresh_token_account` |
 | UC-AA-07 | React client | BR1 to BR9 | `refresh_token` (`token_hash`, `expires_at`, `revoked_at`, `replaced_by_id`), `session` (`idle_expires_at`, `absolute_expires_at`, `revoked_at`), `account.status` | `accounts.rotate_refresh_token`, the transaction in `database-schema.md` section 4.8, `uq_refresh_token_replaced`, refresh throttle, the client refresh queue |
@@ -214,7 +214,7 @@ The brief asks for a recommendation rather than a fabricated scheme. Here is one
 
 ### 7.1 What to commit
 
-A single file, `docs/project-management/requirements-baseline-v2.md`, holding the text the database and architecture packages already cite: section 6 (stakeholders and actors), section 7 (technology and modules), section 8 (the business rules), section 9 (constraints) and section 11 (open decisions). Without it, every traceability claim in the repository rests on a document a reader cannot open.
+Done on 9 December 2026, and not as this section first proposed. The owner supplied the baseline itself and approved committing it verbatim (A-20, C-09), so the file is `docs/project-management/toolhub-requirements-v2.md`, the whole document rather than five sections, under the name he gave it.
 
 ### 7.2 What to number
 
@@ -222,14 +222,14 @@ A single file, `docs/project-management/requirements-baseline-v2.md`, holding th
 | --- | --- | --- | --- |
 | `FR-nn` | Functional requirement, one per actor visible capability | `FR-07 Public registration creates a Customer account` | Stable once issued, never renumbered, retired rather than reused |
 | `NFR-nn` | Non functional requirement, with a measure | `NFR-03 Passwords meet the configured policy` | One measure per requirement |
-| `BR-nn` | Business rule, one per invariant that must hold | `BR-21 A business account carries company data` | Referenced by use case steps |
+| `RB-nn` | Business rule from the baseline, one per invariant it states | `RB-21 A business account carries company data` | Referenced by use case steps. `RB-` rather than `BR-` so it cannot be confused with the use-case-local rule numbers this package already uses, such as `UC-AA-06 BR1` |
 | `AC-nn` | Actor definition | `AC-04 Super Admin` | Matches the database representation |
 
 ### 7.3 How the existing rule numbers map
 
 **Updated 9 December 2026.** The committed baseline carries 25 numbered rules in its section 8, while `database-schema.md` section 13 traces 28. Rows 26 to 28 of that section have no source in the committed file, which is conflict C-11. Nothing was renumbered and no identifier was invented.
 
-The 28 rules in `database-schema.md` section 13 would become `BR-01` to `BR-28` with the same order and the same subjects, so every existing citation in the database package remains valid after a mechanical substitution. This package would then replace `R-n` with `BR-nn` in one pass, and nothing else would change.
+The 28 rules in `database-schema.md` section 13 would become `RB-01` to `RB-28` with the same order and the same subjects, so every existing citation in the database package remains valid after a mechanical substitution. This package would then replace `R-n` with `RB-nn` in one pass, and nothing else would change.
 
 ### 7.4 What this package already provides
 
@@ -255,7 +255,7 @@ The 28 rules in `database-schema.md` section 13 would become `BR-01` to `BR-28` 
 | NFR-AA-11 Concurrency safety | UC-AA-07, UC-AA-24 | Row locks, one transaction per operation |
 | NFR-AA-12 Metadata minimisation | UC-AA-08, UC-AA-22, UC-AA-23 | Minimal device metadata, no guest rows |
 | NFR-AA-13 Single use tokens | UC-AA-13, UC-AA-20 | Hashed, expiring, used-once tokens |
-| NFR-AA-14 Retention | UC-AA-16, UC-AA-19, UC-AA-21 | `is_active`, `ON DELETE RESTRICT`, append only audit |
+| NFR-AA-14 Retention | UC-AA-16, UC-AA-19, UC-AA-21 | `account.status`, `ON DELETE RESTRICT`, append only audit |
 | NFR-AA-15 Payload minimisation | UC-AA-22 | The public serializer omits the fields |
 
 ## 9. Validation performed on this matrix
@@ -265,7 +265,7 @@ The 28 rules in `database-schema.md` section 13 would become `BR-01` to `BR-28` 
 | 1 | Every use case in the specification appears in section 4 | Passed. 24 rows |
 | 2 | Every `R-n` cited exists in `database-schema.md` section 13 | Passed. R1, R2, R7, R8, R9, R10, R11, R14, R16, R21, R28 |
 | 3 | No requirement identifier is presented as the project's own when it is not | Passed. Section 1 states the gap; `NFR-AA-nn` is labelled proposed; `D-nn` is labelled as this package's |
-| 4 | Every database entity named exists in v1.2, or is marked with the conflict that says it does not | Passed. `account`, `customer_profile`, `address`, `cart`, `cart_item`, `session`, `refresh_token`, `account_token`, `admin_permission`, `audit_log`, `language`, `category`, `category_translation`, `product`, `product_translation`, `product_image`, `inventory`, `sales_order`, `invoice`, `quotation`. C-01 to C-08 are resolved and the entities they needed now exist; C-09 and C-10 remain open and are marked as such |
+| 4 | Every database entity named exists in v1.2, or is marked with the conflict that says it does not | Passed. `account`, `customer_profile`, `address`, `cart`, `cart_item`, `session`, `refresh_token`, `account_token`, `admin_permission`, `audit_log`, `language`, `category`, `category_translation`, `product`, `product_translation`, `product_image`, `inventory`, `sales_order`, `invoice`, `quotation`. C-01 to C-09 are resolved and the entities they needed now exist; C-10 and C-11 remain open and are marked as such |
 | 5 | Every architecture component named exists in the architecture package | Passed. The service functions are from `backend-modules.md` section 8; the controls are from `authentication-authorization.md` sections 5 to 8 |
 | 6 | Uncovered requirements are identified rather than omitted | Passed. Section 6.1 for constraints, 6.2 for use cases with no baseline rule, 6.3 for requirements that cannot be implemented yet |
 | 7 | Requirements from other domains are named as out of scope rather than as gaps | Passed. Section 2.2 |

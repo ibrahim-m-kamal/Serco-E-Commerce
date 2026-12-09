@@ -56,7 +56,7 @@ The requirements in this phase depend on keeping four concepts apart. The permis
 
 | Concept | Where it lives in v1.2 | What it decides |
 | --- | --- | --- |
-| **Account** | `account` row | Whether a person can sign in at all: the email, the password hash, `is_active`, and the session state |
+| **Account** | `account` row | Whether a person can sign in at all: the email, the password hash, `status`, and the session state |
 | **Profile** | `customer_profile` row | What kind of customer this is: `customer_type` (`INDIVIDUAL` or `BUSINESS`) and the company data |
 | **Role** | `account.role` plus `is_staff` plus `is_superuser` | Which authorization baseline applies: the Customer baseline or the Admin baseline, and whether Super Admin capabilities are reachable |
 | **Business approval status** | `customer_profile.approval_status`, `reviewed_by_id`, `reviewed_at`, `rejection_reason` (C-01 resolved by the owner's answer of 9 December 2026) | Whether a business customer may use business specific privileges: RFQ, business account information |
@@ -74,7 +74,7 @@ The consequences are stated once here and applied throughout:
 
 | State | Stored as | Sign in | Protected requests | Session state |
 | --- | --- | --- | --- | --- |
-| Active | `is_active = true` | Allowed | Allowed within the role | Live sessions may exist |
+| Active | `account.status = 'ACTIVE'` | Allowed | Allowed within the role | Live sessions may exist |
 | Suspended | `account.status = 'SUSPENDED'` | Denied | Rejected immediately, whatever the access token says | Every session revoked with `ACCOUNT_SUSPENDED`, token version raised |
 | Deactivated | `account.status = 'DEACTIVATED'` | Denied | Rejected immediately | Every session revoked with `ACCOUNT_DEACTIVATED`, token version raised |
 | Closed by the customer | `account.status = 'DEACTIVATED'` | Denied | Rejected immediately | Every session revoked with `ACCOUNT_DEACTIVATED` |
@@ -132,7 +132,7 @@ Identifiers used inside a use case are defined in `README.md` and, for the new o
 
 Twenty four use cases. Group 4, role based authorization, has no use cases of its own and section 9 explains why: authorization is a constraint on every use case, not a user goal, and modelling it as a use case would produce a use case that no actor ever initiates.
 
-**Status of the dependencies in the last column.** `D-nn` items are design decisions this package took, listed in `decision-and-conflict-register.md`. `C-nn` items are conflicts with the earlier baseline documents: C-01 to C-09 were all resolved by the project owner's answers of 9 December 2026 and the package now carries each one, and C-10 and C-11 are still open. `Q-nn` items are questions for the owner: Q-01 to Q-15 are all answered. Every use case that referenced a resolved conflict now states the table and column that carries it, so a reader can follow the reference into `database-schema.md` without guessing.
+**Status of the dependencies in the last column.** `D-nn` items are design decisions this package took, listed in `decision-and-conflict-register.md`. `C-nn` items are conflicts with the earlier baseline documents: C-01 to C-09 were all resolved by the project owner's answers of 9 December 2026 and the package now carries each one. C-10 and C-11 are also resolved: the sensitive-operation list was approved, and the baseline now carries 28 rules. `Q-nn` items are questions for the owner: Q-01 to Q-15 are all answered. Every use case that referenced a resolved conflict now states the table and column that carries it, so a reader can follow the reference into `database-schema.md` without guessing.
 
 ## 5. Cross-cutting behaviour
 
@@ -226,7 +226,7 @@ Limits are counted in the database, not in process memory, because the deploymen
 
 1. The visitor submits an email address, a password, a first name, a last name, an optional phone number, `customer_type = INDIVIDUAL` and a preferred language.
 2. The system validates the request: the email is syntactically valid and not already registered, the password satisfies the policy in D-29, the names are present, and the preferred language exists in the `language` table.
-3. The system opens one transaction and creates the `account` row with `role = 'CUSTOMER'`, `is_staff = false`, `is_superuser = false`, `is_active = true`, and the password stored only as a hash.
+3. The system opens one transaction and creates the `account` row with `role = 'CUSTOMER'`, `is_staff = false`, `is_superuser = false`, `status = 'ACTIVE'`, and the password stored only as a hash.
 4. In the same transaction it creates the `customer_profile` row with `customer_type = 'INDIVIDUAL'`, no company fields, and the preferred language.
 5. In the same transaction it creates the customer's `cart` row, because a customer has exactly one cart from the moment the account exists (A11).
 6. The transaction commits. The account is Active immediately; no email verification step exists (D-03).
@@ -284,7 +284,7 @@ Limits are counted in the database, not in process memory, because the deploymen
 
 1. The visitor submits the individual registration fields plus the company name, the tax registration number, the commercial register number, the contact person's name, and at least one of the contact person's phone number and email address.
 2. The system validates the request as in UC-AA-01 step 2, and additionally validates that every company field is present and that the contact person is reachable by phone or by email.
-3. In one transaction the system creates the `account` with `role = 'CUSTOMER'`, `is_staff = false`, `is_active = true`.
+3. In one transaction the system creates the `account` with `role = 'CUSTOMER'`, `is_staff = false`, `status = 'ACTIVE'`.
 4. In the same transaction it creates the `customer_profile` with `customer_type = 'BUSINESS'`, the company fields, and the approval status `PENDING_REVIEW`. The approval status is a field of the profile, not of the account, and never of the role (C-01, resolved: the field is `customer_profile.approval_status`).
 5. In the same transaction it creates the customer's `cart` row.
 6. The transaction commits. The account is Active and the profile is Pending Review. Both facts are true at once and are stored separately.
@@ -333,7 +333,7 @@ Limits are counted in the database, not in process memory, because the deploymen
 | Related decisions | D-05, D-06, D-37, D-51, D-52 |
 | Related requirements | R21; AD-08; `api-architecture.md` section 9.9 (`GET /customers/`, `PATCH /customers/{id}/`) |
 | Related non functional requirements | NFR-AA-07, NFR-AA-08, NFR-AA-09 |
-| API operations | The v1.2 endpoint map has customer list, customer detail and `PATCH /customers/{id}/` limited to `is_active`. A business approval operation is **not defined in v1.1** and is a proposed addition (`PATCH /customers/{id}/business-approval/`, to be fixed in the API contract phase). |
+| API operations | The v1.2 endpoint map has customer list, customer detail and `PATCH /customers/{id}/` limited to `account.status`. A business approval operation is **not defined in v1.1** and is a proposed addition (`PATCH /customers/{id}/business-approval/`, to be fixed in the API contract phase). |
 | Security constraints | Server-side permission check on every call. Approval and rejection are recorded in the audit log (D-37), which `audit_log` stores (C-02 resolved). A rejected customer keeps ordinary customer rights, so rejection must not deactivate the account. |
 
 **Main success scenario**
@@ -511,7 +511,7 @@ Limits are counted in the database, not in process memory, because the deploymen
 1. The actor selects Sign out everywhere.
 2. The client calls the operation with its access token.
 3. The system reads the account from the access token and confirms the account is Active.
-4. In one transaction the system revokes every live session of that account with reason `LOGOUT`.
+4. In one transaction the system revokes every live session of that account with reason `LOGOUT_ALL`, and every refresh token of those sessions with the same reason.
 5. The system raises `account.token_version`, so every access token already issued to the account stops being accepted (C-06 resolved: the column is `account.token_version`).
 6. The system clears the refresh cookie on this device and returns 204.
 7. The client clears its authentication state and routes to sign in.
@@ -534,7 +534,7 @@ Limits are counted in the database, not in process memory, because the deploymen
 
 **Business rules**
 
-1. Sign out everywhere revokes by account, not by device, using `ix_refresh_token_account`.
+1. Sign out everywhere revokes by account, not by device, using `ix_session_account_live` on `session.account_id`.
 2. The token version is raised so that already issued access tokens stop working immediately. Without it, a lost device keeps a working access token for up to 15 minutes (C-06 resolved by `account.token_version`).
 3. The operation is audited, because it is the action a person takes when they believe their account is compromised.
 4. Sign out everywhere does not deactivate the account. The actor can sign in again immediately.
@@ -1094,7 +1094,7 @@ The rules that Group 4 fixes, stated once:
 
 **Business rules**
 
-1. Closure is deactivation, never deletion. `is_active` is the flag and the row survives (A24, D-36).
+1. Closure is deactivation, never deletion. `account.status` becomes `DEACTIVATED` and the row survives (A24, D-36).
 2. Historical orders, invoices and legally required records are retained in full (D-35).
 3. Every session is revoked at closure, so a device that was signed in cannot continue.
 4. Closure does not anonymise the customer. Anonymisation would break the invoice's record of the party, and it is not in scope. The closure rule itself is the approved rule A-15 (Q-12): refused while a Pending Order or an Unpaid Invoice exists, and a pending order is cancelled only on the customer's explicit confirmation.
@@ -1124,7 +1124,7 @@ The rules that Group 4 fixes, stated once:
 1. The Super Admin submits an email address, a first name, a last name, an optional phone number and a password, and states whether the new account is a Super Admin.
 2. The system confirms the acting account is a Super Admin.
 3. The system validates the request as in UC-AA-01 step 2, and additionally checks that the email and the phone are not already used.
-4. In one transaction the system creates the `account` with `role = 'ADMIN'`, `is_staff = true`, `is_superuser` as requested, and `is_active = true`. No `customer_profile` is created, because an administrator is not a customer.
+4. In one transaction the system creates the `account` with `role = 'ADMIN'`, `is_staff = true`, `is_superuser` as requested, and `status = 'ACTIVE'`. No `customer_profile` is created, because an administrator is not a customer.
 5. The system writes an audit record naming the acting Super Admin, the new account, the level granted and the time.
 6. The system returns 201 with the new account summary. The new administrator signs in through UC-AA-04.
 
@@ -1225,7 +1225,7 @@ The rules that Group 4 fixes, stated once:
 | Related decisions | D-38, D-39, D-40, D-11, D-37 |
 | Related requirements | `authentication-authorization.md` section 3.4; `api-architecture.md` section 9.9 |
 | Related non functional requirements | NFR-AA-07, NFR-AA-09, NFR-AA-11 |
-| API operations | No endpoint for administrator status exists yet. `PATCH /api/v1/customers/{id}/` handles customers only. Specified in `api-architecture.md` section 9: `PATCH /api/v1/admin/accounts/{id}/` with `is_active`, to be fixed in the API contract phase. |
+| API operations | No endpoint for administrator status exists yet. `PATCH /api/v1/customers/{id}/` handles customers only. Specified in `api-architecture.md` section 9: `PATCH /api/v1/admin/accounts/{id}/` with `status`, to be fixed in the API contract phase. |
 | Security constraints | `IsSuperAdmin`. A Super Admin cannot suspend their own account, so the system always retains at least one usable Super Admin. The action is audited with a reason. |
 
 **Main success scenario**
@@ -1235,11 +1235,11 @@ The rules that Group 4 fixes, stated once:
 3. In one transaction the system sets the target's `account.status` and revokes every live session of the target with reason `ACCOUNT_SUSPENDED` or `ADMIN_REVOKED`.
 4. The system raises the target account's token version, so its already issued access tokens stop being accepted (C-06 resolved).
 5. The system writes an audit record with the actor, the target, the reason and the time.
-6. From the target's next request, every protected endpoint refuses it. The refusal is immediate, because the permission class reads `is_active` from the account row.
+6. From the target's next request, every protected endpoint refuses it. The refusal is immediate, because the permission class reads `account.status` from the account row.
 
 **Alternative flows**
 
-- **A1, the Super Admin reinstates the administrator.** `is_active = true` and the audit record is written. The account's previous permissions are intact, and its previous sessions are not restored, so the administrator signs in again (D-40).
+- **A1, the Super Admin reinstates the administrator.** `account.status = 'ACTIVE'` and the audit record is written. The account's previous permissions are intact, and its previous sessions are not restored, so the administrator signs in again (D-40).
 - **A2, the administrator is suspended while a request is in flight.** The in-flight request may complete, because it was already authorized. Every request after it is refused. Sensitive operations re-validate session and account status and are refused even inside that window (D-11).
 
 **Exception flows**
@@ -1589,10 +1589,10 @@ The requirements baseline is now committed as `docs/project-management/toolhub-r
 | 1 | Every use case carries all thirteen required fields: identifier, name, goal, primary actor, supporting actors, preconditions, trigger, main success scenario, alternative flows, exception flows, postconditions, business rules, and the related requirement, non functional requirement and API fields | Passed. Every use case has the same fact table, a numbered main flow, at least one alternative flow and at least one exception flow |
 | 2 | Every use case identifier is unique and appears in the catalogue, the diagrams and the traceability matrix | Passed. 24 identifiers, `UC-AA-01` to `UC-AA-24`, used identically in all four documents |
 | 3 | Every decision referenced by a use case exists in the decision register | Passed. `D-01` to `D-55`, each with a source and a status |
-| 4 | Every conflict referenced by a use case exists in the register, and every resolved one says so | Passed. `C-01` to `C-11`; C-01 to C-09 are resolved by the owner's answers of 9 December 2026, C-10 and C-11 are open |
+| 4 | Every conflict referenced by a use case exists in the register, and every resolved one says so | Passed. `C-01` to `C-11`; C-01 to C-11 are resolved by the owner's answers of 9 December 2026 |
 | 5 | Every question referenced by a use case exists in the register | Passed. `Q-07`, `Q-09`, `Q-10`, `Q-11`, `Q-12`, `Q-13`, `Q-14`; all fifteen questions are answered |
 | 6 | Every non functional requirement referenced by a use case is defined in section 13 | Passed. `NFR-AA-01` to `NFR-AA-15` |
-| 7 | Every database claim names a real table, column or constraint of v1.1 | Passed. Each was checked against `database-schema.md`: `account`, `customer_profile`, `address`, `cart`, `refresh_token`, `language`, `quotation`, `sales_order`, and the named constraints `ck_account_role`, `ck_account_role_staff`, `ck_account_superuser_staff`, `ck_customer_profile_company_fields`, `ck_customer_profile_contact_reachable`, `ck_refresh_token_revoked_reason`, `uq_account_email`, `uq_account_phone`, `uq_address_default_per_customer`, `uq_refresh_token_hash`, `ix_refresh_token_account` |
+| 7 | Every database claim names a real table, column or constraint of v1.2 | Passed. Each was checked against `database-schema.md`: `account`, `customer_profile`, `address`, `cart`, `refresh_token`, `language`, `quotation`, `sales_order`, and the named constraints `ck_account_role`, `ck_account_role_staff`, `ck_account_superuser_staff`, `ck_customer_profile_company_fields`, `ck_customer_profile_contact_reachable`, `ck_refresh_token_revoked_reason`, `uq_account_email`, `uq_account_phone`, `uq_address_default_per_customer`, `uq_refresh_token_hash`, `ix_refresh_token_account` |
 | 8 | Every API operation named as existing appears in `api-architecture.md` section 9 | Passed. `auth/register/`, `auth/login/`, `auth/refresh/`, `auth/logout/`, `auth/me/`, `auth/password/change/`, `me/`, `me/addresses/`, `customers/`, `customers/{id}/`, `admin/accounts/`, and the public catalog reads. Every operation that does not exist is labelled proposed |
 | 9 | No use case specifies application code, a migration, a SQL statement or an interface design | Passed. Section 8 of the phase brief is respected throughout |
 | 10 | Business approval status is never described as a role | Passed. Stated once in section 2.3 and applied in UC-AA-02, UC-AA-03, UC-AA-14 and UC-AA-15 |

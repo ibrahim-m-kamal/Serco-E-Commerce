@@ -80,7 +80,7 @@ Three shapes repeat through the model.
 
 **Uniqueness.** Unique rules are written as named unique indexes, including partial ones (`UNIQUE (customer_id) WHERE is_default`), so a rule like "at most one primary image per product" is enforced by the database rather than by hope.
 
-**What is deliberately absent.** No `JSONB` column outside `audit_log`, because no other requirement needs a schemaless blob. The one exception is approved: `audit_log.previous_values` and `audit_log.new_values` hold a per-action value map whose shape differs by action, so a fixed column set cannot hold it and a serialised string could not be queried. No array columns. No triggers or stored procedures in this phase: every multi-row rule is listed in section 4 with the transaction that enforces it. No audit table beyond `stock_movement`, because the requirements ask for stock integrity, not general auditing.
+**What is deliberately absent.** No `JSONB` column outside `audit_log`, because no other requirement needs a schemaless blob. The one exception is approved: `audit_log.previous_values` and `audit_log.new_values` hold a per-action value map whose shape differs by action, so a fixed column set cannot hold it and a serialised string could not be queried. No array columns. No triggers or stored procedures in this phase: every multi-row rule is listed in section 4 with the transaction that enforces it. No second audit mechanism: `stock_movement` is the record of every stock change and `audit_log` is the record of every administrative action, and neither substitutes for the other.
 
 **Indexes.** Only indexes with a named query path behind them are created. Each table lists the reason next to its indexes, and section 5 maps every hot query to the index that serves it. Primary keys and unique constraints are indexed automatically; nothing else is added speculatively.
 
@@ -138,7 +138,7 @@ Three shapes repeat through the model.
 - Django's built-in Groups and Permissions tables are still not part of this design. Authorisation is role-based, and the only per-account grants are the `admin_permission` rows added in v1.2, which the application's own permission classes read. Django's `auth` machinery is not used to evaluate them.
 - `status` is the single source of truth for whether an account may authenticate. There is no `is_active` column on `account`; a query that asks "may this account act" reads `status = 'ACTIVE'`.
 - `token_version` is what makes a password change, a password reset, an email change, a forced sign-out, a suspension or a deactivation reach access tokens that were already issued. The access token carries the version as a claim, and the permission layer compares it with the account row on every request. Without it, a token issued a moment before a password change would stay valid for its full fifteen minutes.
-- The three status values mean different things operationally, even though all three deny access: `SUSPENDED` is a reversible administrative hold, `DEACTIVATED` is the closure state a customer chooses or an administrator imposes, and both are recorded with a reason in `audit_log`. The allowed transitions are `ACTIVE` to `SUSPENDED`, `SUSPENDED` to `ACTIVE`, `ACTIVE` to `DEACTIVATED`, `SUSPENDED` to `DEACTIVATED` and `DEACTIVATED` to `ACTIVE` by an administrator only. The transitions are enforced in the service layer, not by a constraint, because a constraint can see a row's state but not the path it took.
+- The three status values mean different things operationally, even though all three deny access: `SUSPENDED` is a reversible administrative hold, `DEACTIVATED` is the closure a customer chooses for their own account; an administrative closure is `SUSPENDED`, not `DEACTIVATED`, and both are recorded with a reason in `audit_log`. The allowed transitions and who may perform them: `ACTIVE` to `SUSPENDED`, and `SUSPENDED` back to `ACTIVE`, only by a Super Admin; `ACTIVE` to `DEACTIVATED` by the customer for their own account, by a Super Admin for an Admin account, or by the system; and `DEACTIVATED` back to `ACTIVE` only by the account's own owner through the explicit self-service reactivation flow described in the accounts use case specification, after identity verification and confirmation, never by an Admin, and by a Super Admin only for an account a Super Admin had suspended. Every transition is recorded in `audit_log` as one row with `action`, `target_type = 'ACCOUNT'`, `target_id`, `previous_values` holding the previous status, `reason`, `actor_account_id` (NULL for a system transition) and the `actor_role` snapshot, so the status history is append-only and an earlier status is never overwritten. The transitions are enforced in the service layer, not by a constraint, because a constraint can see a row's state but not the path it took.
 
 ### 3.2 `customer_profile`
 
@@ -1115,7 +1115,7 @@ Three shapes repeat through the model.
 | --- | --- | --- |
 | `ck_refresh_token_hash` | `token_hash ~ '^[0-9a-f]{64}$'` | The stored value is a SHA-256 hash, not a token and not a truncated one. |
 | `ck_refresh_token_expiry` | `expires_at > issued_at` | A token cannot expire before it was issued. |
-| `ck_refresh_token_revoked_reason` | `revoked_reason IN ('ROTATED','LOGOUT','SESSION_REVOKED','REUSE_DETECTED','PASSWORD_CHANGED','PASSWORD_RESET','EMAIL_CHANGED','ACCOUNT_SUSPENDED','ACCOUNT_DEACTIVATED','ADMIN_REVOKED','IDLE_TIMEOUT','ABSOLUTE_TIMEOUT','EXPIRED')` | Revocation has a closed set of reasons, so an audit query is possible. The set grew in v1.2 because a session can now end for reasons a single token could not. |
+| `ck_refresh_token_revoked_reason` | `revoked_reason IN ('ROTATED','LOGOUT','LOGOUT_ALL','SESSION_REVOKED','REUSE_DETECTED','PASSWORD_CHANGED','PASSWORD_RESET','EMAIL_CHANGED','ACCOUNT_SUSPENDED','ACCOUNT_DEACTIVATED','ADMIN_REVOKED','IDLE_TIMEOUT','ABSOLUTE_TIMEOUT','EXPIRED')` | Revocation has a closed set of reasons, so an audit query is possible. The set grew in v1.2 because a session can now end for reasons a single token could not. |
 | `ck_refresh_token_revoked_complete` | `(revoked_at IS NULL AND revoked_reason IS NULL) OR (revoked_at IS NOT NULL AND revoked_reason IS NOT NULL)` | A revoked token says when and why; a live token says neither. |
 | `ck_refresh_token_rotated_replaced` | `revoked_reason IS DISTINCT FROM 'ROTATED' OR replaced_by_id IS NOT NULL` | A rotated token always points at its successor, which is what makes the chain auditable. |
 
@@ -1276,7 +1276,7 @@ Three shapes repeat through the model.
 | `actor_account_id` | `BIGINT` | No | `account.id` ON DELETE SET NULL | YES | No |  | Account that performed the action. NULL for a system action and for a failed sign-in against an address that matches no account. |
 | `actor_role` | `VARCHAR(20)` | No |  | YES | No |  | The actor's role as it was at the time. A snapshot, because the account may hold a different role later. |
 | `action` | `VARCHAR(60)` | No |  | NO | No |  | The action code, for example `CUSTOMER_SUSPENDED` or `PASSWORD_RESET_BY_ADMIN`. Upper case with underscores. |
-| `target_type` | `VARCHAR(30)` | No |  | NO | No |  | The kind of record acted on: `ACCOUNT`, `CUSTOMER_PROFILE`, `ADMIN_PERMISSION`, `SESSION`, `PRODUCT`, `CATEGORY`, `INVENTORY`, `SALES_ORDER`, `QUOTATION`, `PAYMENT`, `REFUND` or `STORE_SETTING`. |
+| `target_type` | `VARCHAR(30)` | No |  | NO | No |  | The kind of record acted on: `ACCOUNT`, `CUSTOMER_PROFILE`, `ADMIN_PERMISSION`, `SESSION`, `ACCOUNT_TOKEN`, `PRODUCT`, `CATEGORY`, `INVENTORY`, `SALES_ORDER`, `INVOICE`, `QUOTATION`, `PAYMENT`, `REFUND` or `STORE_SETTING`. |
 | `target_id` | `BIGINT` | No |  | YES | No |  | Primary key of the target row. NULL for an action that has no single row, such as a settings change or a failed sign-in. |
 | `target_label` | `VARCHAR(120)` | No |  | YES | No |  | Human-readable identification of the target at the time, for example the customer's email or the product's SKU. Copied so the row stays readable after the target changes. |
 | `outcome` | `VARCHAR(10)` | No |  | NO | No |  | `SUCCESS` or `FAILURE`. A refused attempt is recorded, not discarded. |
@@ -1293,7 +1293,7 @@ Three shapes repeat through the model.
 | Constraint | Expression | Purpose |
 | --- | --- | --- |
 | `ck_audit_log_action_format` | `action ~ '^[A-Z][A-Z0-9_]{2,59}$'` | Action codes follow one shape, so they group and filter predictably. The catalogue itself is defined in code and listed in the architecture document; it is deliberately not a database enum, see the notes. |
-| `ck_audit_log_target_type` | `target_type IN ('ACCOUNT','CUSTOMER_PROFILE','ADMIN_PERMISSION','SESSION','PRODUCT','CATEGORY','INVENTORY','SALES_ORDER','QUOTATION','PAYMENT','REFUND','STORE_SETTING')` | The set of record kinds is closed, because it mirrors the table list and changes only with a migration that adds a table. |
+| `ck_audit_log_target_type` | `target_type IN ('ACCOUNT','CUSTOMER_PROFILE','ADMIN_PERMISSION','SESSION','ACCOUNT_TOKEN','PRODUCT','CATEGORY','INVENTORY','SALES_ORDER','INVOICE','QUOTATION','PAYMENT','REFUND','STORE_SETTING')` | The set of record kinds is closed, because it is the set of records an administrative action can act on, and it grows only with a migration that adds one. |
 | `ck_audit_log_outcome` | `outcome IN ('SUCCESS','FAILURE')` | Two outcomes, so a refused attempt and a completed action are distinguishable in one query. |
 | `ck_audit_log_values_object` | `(previous_values IS NULL OR jsonb_typeof(previous_values) = 'object') AND (new_values IS NULL OR jsonb_typeof(new_values) = 'object')` | The value maps are objects of field to value, never a scalar, an array or a serialised string. |
 | `ck_audit_log_failure_changed_nothing` | `outcome <> 'FAILURE' OR new_values IS NULL` | A failed action changed nothing, so it cannot claim values after it. |
@@ -1919,9 +1919,9 @@ Each of these was open in an earlier revision of this document and has been answ
 
 Three earlier answers are recorded in revision 2 of this document rather than here: stock is reserved at order placement and deducted at confirmation, the seller's four details are snapshotted onto each invoice without a tax registration number, and the order lifecycle gained a delivered state and cancellation.
 
-## 11. Open decisions
+## 11. Answers, and what is still open
 
-The design questions this document raised are answered and recorded in section 10. Five product questions that v1.2 raised are still open with the project owner, and none of them blocks the tables above: each either needs a policy answer that no schema can invent, or would add a column that is cheap to add later.
+The design questions this document raised are answered and recorded in section 10. Five product questions that v1.2 raised were answered by the project owner on 9 December 2026 as A-14 to A-19, and the table below records the answer and where it lives. Both documentation gaps, C-10 and C-11, are closed as of 9 December 2026; neither blocked the tables above.
 
 | # | Open question | What it would change if answered | Where it is tracked |
 | --- | --- | --- | --- |
@@ -2004,10 +2004,10 @@ Manual review against the 18 validation points of the design brief, plus two add
 | 24. Every order and invoice line stores its sold price | `sales_order_item.unit_price` and `invoice_item.unit_price`, each copied at creation and never re-read from `product`. |
 | 26. Refunds are full or partial, several per payment, never above the paid amount | `refund` with its own status; `payment.refunded_amount` guarded by `ck_payment_refunded_amount_range` and `ck_payment_refund_consistency`; the refund transaction in section 4.7. |
 | 27. Order, payment and refund states are distinct | `sales_order.payment_status` (four values), `payment.status` (five values) and `refund.status` (four values), each with its own check constraint and its own meaning. |
-| 28. Sessions are revocable and refresh tokens are single use | `session` with `revoked_at`, `revoked_reason` and its two deadlines; `refresh_token` with `revoked_reason`, `replaced_by_id` and `session_id`; the rotation, reuse and revocation rules in sections 4.8 and 4.9. |
 | 25. Fixed-precision decimals everywhere | `NUMERIC` columns at every layer, and a rule that the DRF serializer field is `DecimalField(max_digits=12, decimal_places=2)`. |
+| 28. Sessions are revocable and refresh tokens are single use | `session` with `revoked_at`, `revoked_reason` and its two deadlines; `refresh_token` with `revoked_reason`, `replaced_by_id` and `session_id`; the rotation, reuse and revocation rules in sections 4.8 and 4.9. |
 
-Rules 1 to 28 are the numbered rules of section 8 of the requirements baseline v2, quoted here as they appear elsewhere in this package. The baseline document itself is not in this repository, so no rule number outside that quoted set is used anywhere, and the four capabilities added in v1.2 are traced to the approved decisions in section 10 rather than to invented rule numbers:
+Rules 1 to 28 are the numbered rules of section 8 of the requirements baseline, now at version 3, quoted here as they appear elsewhere in this package. The baseline is committed at `docs/project-management/toolhub-requirements-v2.md` (A-20, C-09) and numbers rules 1 to 28, so every row above has a source in the committed file: C-11 is closed, and rules 26 to 28 were added to the baseline rather than renumbered.
 
 | Approved decision | Where it lives in the design |
 | --- | --- |
@@ -2023,7 +2023,7 @@ Rules 1 to 28 are the numbered rules of section 8 of the requirements baseline v
 
 - No Django models, migrations, `manage.py`, settings or database connection were created or changed.
 - No SQL DDL was executed against any database.
-- No repository commit or push was made.
+- The package was committed and pushed as "docs: accounts and authentication use cases, database v1.2, architecture update" (`b1bd8af`), and the corrections in this revision were committed on top of it.
 
 Refunds are in scope as of v1.1: full and partial, recorded as their own rows. Sessions, the audit trail, per-administrator permissions and account tokens are in scope as of v1.2.
 

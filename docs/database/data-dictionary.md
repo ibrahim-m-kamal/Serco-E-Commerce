@@ -864,7 +864,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 | `issued_at` | `TIMESTAMPTZ` | When this token was issued. | `2026-12-09 08:15:22+02` | Defaults to now(). |  |
 | `expires_at` | `TIMESTAMPTZ` | Absolute expiry of this token. | `2027-01-08 08:15:22+02` | Required; CHECK expires_at > issued_at. |  |
 | `revoked_at` | `TIMESTAMPTZ` | When the token was revoked. Empty on the one live token of a session. | `2026-12-09 09:00:00+02` | Required when revoked_reason is set. |  |
-| `revoked_reason` | `VARCHAR(30)` | Why it was revoked. | `ROTATED` | CHECK: value in ('ROTATED','LOGOUT','SESSION_REVOKED','REUSE_DETECTED','PASSWORD_CHANGED','PASSWORD_RESET','EMAIL_CHANGED','ACCOUNT_SUSPENDED','ACCOUNT_DEACTIVATED','ADMIN_REVOKED','IDLE_TIMEOUT','ABSOLUTE_TIMEOUT','EXPIRED'). |  |
+| `revoked_reason` | `VARCHAR(30)` | Why it was revoked. | `ROTATED` | CHECK: value in ('ROTATED','LOGOUT','LOGOUT_ALL','SESSION_REVOKED','REUSE_DETECTED','PASSWORD_CHANGED','PASSWORD_RESET','EMAIL_CHANGED','ACCOUNT_SUSPENDED','ACCOUNT_DEACTIVATED','ADMIN_REVOKED','IDLE_TIMEOUT','ABSOLUTE_TIMEOUT','EXPIRED'). |  |
 | `replaced_by_id` | `BIGINT` | The token issued in its place by rotation. | `2` | Required when the reason is 'ROTATED'; UNIQUE where present. | FK to `refresh_token.id` (ON DELETE SET NULL) |
 | `created_at` | `TIMESTAMPTZ` | Row creation timestamp (UTC). | `2026-12-09 08:15:22+02` | Set by the database on insert. |  |
 | `updated_at` | `TIMESTAMPTZ` | Last modification timestamp (UTC). | `2026-12-09 09:00:00+02` | Set on insert and refreshed on every update (Django auto_now). |  |
@@ -990,7 +990,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 | `actor_account_id` | `BIGINT` | Account that performed the action. | `7` | Nullable for a system action or an unknown address. | FK to `account.id` (ON DELETE SET NULL) |
 | `actor_role` | `VARCHAR(20)` | The actor's role at the time, as a snapshot. | `ADMIN` | Nullable. |  |
 | `action` | `VARCHAR(60)` | The action code. | `CUSTOMER_SUSPENDED` | Required; upper case with underscores, three characters or more. The catalogue is defined in code. |  |
-| `target_type` | `VARCHAR(30)` | The kind of record acted on. | `ACCOUNT` | CHECK against the twelve record kinds. |  |
+| `target_type` | `VARCHAR(30)` | The kind of record acted on. | `ACCOUNT` | CHECK against the fourteen record kinds. |  |
 | `target_id` | `BIGINT` | Primary key of the target row. | `42` | Nullable for an action with no single row. |  |
 | `target_label` | `VARCHAR(120)` | Human identification of the target at the time. | `ahmed.sabry@example.com` | Nullable. |  |
 | `outcome` | `VARCHAR(10)` | `SUCCESS` or `FAILURE`. | `SUCCESS` | Required; CHECK against the two values. |  |
@@ -1008,7 +1008,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 - A failed action changed nothing, so it cannot claim values after it. (`ck_audit_log_failure_changed_nothing`)
 - A credential can never be written into the trail. (`ck_audit_log_no_secrets`)
 
-**Connections.** An audit row points at the account that acted and, through `target_type` and `target_id`, at the record it changed. It is not a foreign key to the target, because one column cannot reference twelve tables; the target label keeps the row readable after the target moves on.
+**Connections.** An audit row points at the account that acted and, through `target_type` and `target_id`, at the record it changed. It is not a foreign key to the target, because one column cannot reference fourteen tables; the target label keeps the row readable after the target moves on.
 
 ## 26. `admin_permission`
 

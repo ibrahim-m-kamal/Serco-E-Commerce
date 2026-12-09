@@ -4,8 +4,8 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `permission-matrix.md` |
-| Package | Use Case Design Package (Accounts and Authentication) v1.0 |
-| Version | 1.0 |
+| Package | Use Case Design Package (Accounts and Authentication) v1.1 |
+| Version | 1.1 |
 | Status | **Pending Review** |
 | Date | 9 December 2026 |
 | Depends on | `docs/architecture/authentication-authorization.md` sections 10 and 11, `docs/database/database-schema.md` sections 3.1 and 3.2, `accounts-authentication-use-case-specification.md` |
@@ -17,7 +17,7 @@ A single "who can do what" table hides four different questions, and the brief a
 
 | Axis | The question | Where it is stored | What happens when it says no |
 | --- | --- | --- | --- |
-| **A. Authentication** | May this person sign in at all? | `account.is_active`, the password hash | 401 at sign in, no session created |
+| **A. Authentication** | May this person sign in at all? | `account.status = 'ACTIVE'`, the password hash | 401 at sign in, no session created |
 | **B. Authorization** | May this account perform this operation? | `account.role`, `is_staff`, `is_superuser`, plus custom admin permissions | 403, or 404 where the object is not theirs |
 | **C. Business eligibility** | May this business customer use business specific features? | `customer_profile.approval_status`, `reviewed_by_id`, `reviewed_at`, `rejection_reason` (C-01 resolved) | 403 on the business endpoint, while every ordinary customer operation still works |
 | **D. Account status restrictions** | What does an inactive account lose, and how fast? | `account.status`, `account.token_version`, `session.revoked_at` (C-06 and C-04 resolved) | every protected request refused immediately, every session revoked |
@@ -29,12 +29,12 @@ Keeping them apart matters because they are independent. An approved business cu
 | Column | Role value | Stored state | What it is |
 | --- | --- | --- | --- |
 | **Guest** | none | no row anywhere | An anonymous authorization context. Not a role, not an account, not a session (D-52) |
-| **Individual Customer** | `CUSTOMER` | `customer_type = 'INDIVIDUAL'`, `is_active = true` | The Customer baseline |
-| **Business Customer, Pending Review** | `CUSTOMER` | `customer_type = 'BUSINESS'`, approval pending, `is_active = true` | The Customer baseline plus a withheld business tier |
-| **Business Customer, Approved** | `CUSTOMER` | `customer_type = 'BUSINESS'`, approval granted, `is_active = true` | The Customer baseline plus the business tier |
-| **Business Customer, Rejected** | `CUSTOMER` | `customer_type = 'BUSINESS'`, approval refused, `is_active = true` | The Customer baseline only. **Not** converted to an individual account (D-06) |
-| **ADMIN** | `ADMIN` | `is_staff = true`, `is_superuser = false`, `is_active = true` | The administrative baseline |
-| **SUPER_ADMIN** | `ADMIN` | `is_staff = true`, `is_superuser = true`, `is_active = true` | The administrative baseline plus governance |
+| **Individual Customer** | `CUSTOMER` | `customer_type = 'INDIVIDUAL'`, `status = 'ACTIVE'` | The Customer baseline |
+| **Business Customer, Pending Review** | `CUSTOMER` | `customer_type = 'BUSINESS'`, approval pending, `status = 'ACTIVE'` | The Customer baseline plus a withheld business tier |
+| **Business Customer, Approved** | `CUSTOMER` | `customer_type = 'BUSINESS'`, approval granted, `status = 'ACTIVE'` | The Customer baseline plus the business tier |
+| **Business Customer, Rejected** | `CUSTOMER` | `customer_type = 'BUSINESS'`, approval refused, `status = 'ACTIVE'` | The Customer baseline only. **Not** converted to an individual account (D-06) |
+| **ADMIN** | `ADMIN` | `is_staff = true`, `is_superuser = false`, `status = 'ACTIVE'` | The administrative baseline |
+| **SUPER_ADMIN** | `ADMIN` | `is_staff = true`, `is_superuser = true`, `status = 'ACTIVE'` | The administrative baseline plus governance |
 
 Three facts hold across every row of this document:
 
@@ -171,7 +171,7 @@ Business eligibility is a separate axis because it changes what an already autho
 | Deactivated or suspended | **Denied** | **Denied** | **Refused immediately**, whatever the access token says | Refused | Every session revoked with `ACCOUNT_DEACTIVATED` or `ADMIN_REVOKED` |
 | Closed by the customer | Denied | Denied | Refused immediately | Refused | Every session revoked with `ACCOUNT_DEACTIVATED` |
 
-**Why "immediately" is achievable.** The permission classes read `role`, `is_staff` and `is_active` from the `account` row on every request, so a suspension takes effect at the next request rather than at the next token expiry (`authentication-authorization.md` section 2). This is the one place where the architecture deliberately pays a primary-key read per request.
+**Why "immediately" is achievable.** The permission classes read `role`, `is_staff` and `status` from the `account` row on every request, so a suspension takes effect at the next request rather than at the next token expiry (`authentication-authorization.md` section 2). This is the one place where the architecture deliberately pays a primary-key read per request.
 
 **The exception the brief names, and what it costs.** Ordinary requests may continue on an already issued access token after a session is revoked, because revoking a session does not reach into a JWT already issued. A suspended or deactivated account is the explicit exception: every protected request is refused at once. A password change is the third case, and it needs `account.token_version` to invalidate live access tokens immediately (C-06 resolved).
 
@@ -238,7 +238,7 @@ The order matters: a denial beats a grant, so an explicit restriction cannot be 
 | Stock | General availability only, In Stock or Out of Stock, with no number |
 | Order and RFQ | Forbidden. An account is required first |
 | Profile, order history, dashboard, admin APIs | Forbidden, and answered with 401 rather than 404 so the client can offer sign in |
-| Audit trail | None. There is nothing to record and no table for it |
+| Audit trail | None. A guest action is not an administrative action, so nothing is written to `audit_log` |
 | Becoming a customer | Sign in or register, then merge the guest cart (UC-AA-24) |
 
 ## 10. What this matrix deliberately does not cover

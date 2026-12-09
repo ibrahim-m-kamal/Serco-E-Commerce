@@ -19,7 +19,7 @@
 | B | Use Case Diagrams | `use-case-diagrams.md` | The same scope as UML use case diagrams, in Mermaid, with the actors, the include and extend relationships and the four subdomain splits |
 | C | Authorization and Permission Matrix | `permission-matrix.md` | Who may do what, separating authentication, authorization, business eligibility and account status |
 | D | Requirements Traceability | `traceability-matrix.md` | Which requirement, decision and database entity each use case rests on, what is uncovered, and a proposed identifier scheme |
-| E | Decision and Conflict Register | `decision-and-conflict-register.md` | Every design decision applied, the project owner's thirteen answers of 9 December 2026, every conflict with the earlier packages and how each was resolved, and every question still open |
+| E | Decision and Conflict Register | `decision-and-conflict-register.md` | Every design decision applied, the project owner's twenty answers of 9 December 2026, every conflict with the earlier packages and how each was resolved, and the two items still open |
 | F | Decision to Change Map | `decision-change-map.md` | Where each answer landed: file, section, table, column, constraint and index, plus every placeholder that was replaced |
 
 ## How to read it
@@ -47,7 +47,7 @@ The package follows the conventions the repository already uses in `docs/databas
 | --- | --- | --- |
 | `UC-AA-nn` | Use case, Accounts and Authentication domain | Specification, section 4 |
 | `D-nn` | Design decision taken in this package | Decision register, section 2 |
-| `C-nn` | Conflict between this phase's requirements and an earlier approved document. C-01 to C-09 are resolved, C-10 and C-11 are open | Decision register, section 3 |
+| `C-nn` | Conflict between this phase's requirements and an earlier approved document. C-01 to C-11 are all resolved | Decision register, section 3 |
 | `Q-nn` | Question for the project owner. Q-01 to Q-15 are all answered | Decision register, section 4 |
 | `A-nn` (answer) | The project owner's answer of 9 December 2026 | Decision register, section 2.2 |
 | `R-n` | Rule n of the requirements baseline v2, section 8, as quoted in `database-schema.md` section 13 | `docs/database/database-schema.md` |
@@ -68,4 +68,4 @@ The package follows the conventions the repository already uses in `docs/databas
 
 ## Status
 
-Every document in this package is **Pending Review**. The thirteen questions the owner answered on 9 December 2026 are applied throughout, and the database and architecture packages were revised to v1.2 so the three packages agree. Five product questions are still open and are listed in section 4.1 of the decision register: one contact person, closure with a pending order or an unpaid invoice, a forced first password change for administrators, whether the audit read can be granted to an ordinary administrator, and an external compromised-password check. None of them blocks the design.
+Every document in this package is **Pending Review**. The questions the owner answered on 9 December 2026 are applied throughout, and the database and architecture packages were revised to v1.2 so the three packages agree. Five product questions are still open and are listed in section 4.1 of the decision register: one contact person, closure with a pending order or an unpaid invoice, a forced first password change for administrators, whether the audit read can be granted to an ordinary administrator, and an external compromised-password check. None of them blocks the design.

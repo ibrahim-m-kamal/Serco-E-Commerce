@@ -245,16 +245,16 @@ The registers this map refers to are in `decision-and-conflict-register.md`: `A-
 | same | UC-AA-21 | `audit_log` named, append only |
 | same | UC-AA-22 | Availability definition marked answered |
 | same | §14 validation | The conflict row now records that C-01 to C-08 are resolved |
-| `decision-and-conflict-register.md` | header | Version 1.1; contents 55 decisions, 13 answers, 10 conflicts (8 resolved), 20 questions (15 answered, 5 open) |
+| `decision-and-conflict-register.md` | header | Version 1.1; contents 55 decisions, 20 answers, 11 conflicts (9 resolved, 2 open), 19 question IDs (all answered) |
 | same | §2.2 (new) | Thirteen answer rows, A-01 to A-13, each with the artifact that carries it, and the note that two answers departed from the recommendations |
-| same | C-01 to C-10 | A "Resolution, 9 December 2026" row added to each conflict record, naming the columns and constraints, or the reason it stays open |
-| same | §4.1 (new) | The status of all twenty questions in one table |
+| same | C-01 to C-11 | A "Resolution, 9 December 2026" row added to each conflict record, naming the columns and constraints, or the reason it stays open |
+| same | §4.1 (new) | The status of all nineteen question IDs in one table |
 | `permission-matrix.md` | §2 rows C and D | The approval and account-status axes name the real columns |
 | same | §5 | Session revocation language; the token version named |
 | same | §6 | The three states described |
 | same | §8 | `admin_permission.effect` named |
 | same | §10 validation | Row 9 rewritten to check that every row names the column carrying its resolved conflict |
-| `traceability-matrix.md` | §1 | The baseline gap marked still open |
+| `traceability-matrix.md` | §1 | The baseline gap, closed on 9 December 2026 |
 | same | §4 | Twelve use-case rows updated to name the real tables and columns instead of conflict markers |
 | same | §5 | The token-version row names `account.token_version` |
 | same | §6 | The conflict list becomes a resolution list, each with the column that carries it |
@@ -294,9 +294,9 @@ Stated so that the absence of a change is not mistaken for an oversight.
 2. **Two role values remain.** Super Admin is still `is_superuser` on an `ADMIN` account. Per-administrator permissions are a separate table, not a third role.
 3. **The access token still carries no role.** It carries the account id and the token version, and the role is read from the row on every request.
 4. **No code, migration or SQL was written.** The database package describes a design. Nothing was executed against a database.
-5. **The requirements baseline was not committed.** A-08 settled that it stays out of this phase.
-6. **Five product questions remain open.** One contact person, closure with an open document, forced first password change, audit read grantability, and an external compromised-password check. Each is recorded in `database-schema.md` section 11 and in the register.
-7. **One documentation gap remains open, one was closed and one was found.** C-09 is closed: the baseline is committed verbatim at `docs/project-management/toolhub-requirements-v2.md`. C-10, the undefined phrase "sensitive operation", is still open. Committing the baseline exposed C-11: section 13 of the database package traces 28 rules and the committed file carries 25.
+5. **The requirements baseline was committed in the second pass.** A-20 and C-09 superseded A-08 the same day, and the file is at `docs/project-management/toolhub-requirements-v2.md`, verbatim as supplied.
+6. **The five product questions were answered in the second pass.** One contact person, closure with an open document, forced first password change, audit read grantability and the compromised-password check are A-14 to A-19, recorded in `database-schema.md` section 11 and in the register. C-10 and C-11 are both resolved: the sensitive-operation list was approved and the baseline now carries 28 rules.
+7. **Both documentation gaps are closed.** C-09 closed when the baseline was committed at `docs/project-management/toolhub-requirements-v2.md`. C-10 closed when the project owner approved the six-part sensitive-operation list, now defined in `authentication-authorization.md` section 16. C-11 closed when the baseline was revised in place to version 3 with BR-26 to BR-28, so section 13 of the database package traces 28 rules the file actually carries.
 
 ## 8. Validation performed on this map
 

@@ -120,7 +120,7 @@ Admin --> UC03
 
 **What it shows.** Two registration goals that differ in their outcome and their postconditions: an individual account is Active at once, while a business account is Active with a pending approval. The review is a separate goal with a different actor, a different precondition and a different postcondition, so it is a separate use case rather than a step of registration.
 
-**What it leaves out.** The atomic creation of the account, the profile and the cart, which is a business rule inside both registration use cases. The approval status field, which the v1.1 schema does not have (conflict C-01): the diagram shows the goal, and the specification records that the storage for it is unresolved.
+**What it leaves out.** The atomic creation of the account, the profile and the cart, which is a business rule inside both registration use cases. The approval status field itself: `customer_profile.approval_status` carries it (C-01 resolved), and the diagram shows the goal rather than the columns behind it.
 
 ## 4. Diagram 2: Sign in, sign out, token lifecycle and sessions (Groups 2 and 3)
 

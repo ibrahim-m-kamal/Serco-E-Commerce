@@ -67,13 +67,13 @@ erDiagram
     ACCOUNT ||--o{ SESSION : "signs in"
     SESSION ||--o{ REFRESH_TOKEN : "owns"
     REFRESH_TOKEN |o--o| REFRESH_TOKEN : "replaced by"
-    ACCOUNT ||--o{ SESSION : "revoked by"
+    ACCOUNT |o--o{ SESSION : "revoked by"
     ACCOUNT ||--o{ CUSTOMER_PROFILE : "reviews"
-    ACCOUNT ||--o{ AUDIT_LOG : "acts"
+    ACCOUNT |o--o{ AUDIT_LOG : "acts"
     ACCOUNT ||--o{ ADMIN_PERMISSION : "holds"
-    ACCOUNT ||--o{ ADMIN_PERMISSION : "granted by"
+    ACCOUNT |o--o{ ADMIN_PERMISSION : "granted by"
     ACCOUNT ||--o{ ACCOUNT_TOKEN : "issued for"
-    ACCOUNT ||--o{ ACCOUNT_TOKEN : "requested by"
+    ACCOUNT |o--o{ ACCOUNT_TOKEN : "requested by"
     PAYMENT ||--o{ REFUND : "refunded by"
     ACCOUNT |o--o{ REFUND : "requests"
     ACCOUNT |o--o{ REFUND : "processes"
@@ -480,9 +480,9 @@ erDiagram
 | 18 | `payment` | billing | Payment is modelled separately from order status, and the academic project must record simulated payments without storing sensitive credentials. |
 | 19 | `quotation` | quotations | Bulk buying is handled through RFQ, which is a separate workflow from ordering and never touches inventory. |
 | 20 | `quotation_item` | quotations | The requested and the quoted information must both survive, and a quoted price needs a place to live. |
+| 21 | `store_setting` | store_settings | Rule 19 forbids a hard-coded VAT rate, and shipping is a fixed fee that the administrator sets in one place. |
 | 22 | `refresh_token` | accounts | Rotation, single-use refresh tokens and reuse detection cannot be enforced by a stateless token, so each issued refresh token needs a server-side row with its session, its expiry and its revocation state. |
 | 23 | `refund` | billing | A refund is a financial operation with its own lifecycle, status and audit trail. It cannot be a flag on the payment, because a payment may be refunded several times in part. |
-| 21 | `store_setting` | store_settings | Rule 19 forbids a hard-coded VAT rate, and shipping is a fixed fee that the administrator sets in one place. |
 | 24 | `session` | accounts | A signed-in device needs its own row: the session list, the idle deadline, the absolute deadline and a revocation that ends one device rather than all of them. A bare session could not answer any of those. |
 | 25 | `audit_log` | accounts | Every administrative action has to be provable afterwards, with the values before and after it, whether it succeeded or failed, and without a credential in it. |
 | 26 | `admin_permission` | accounts | Two administrators must be able to differ in what they may do, and a denial has to be a stored fact that survives a redeploy and shows up in a review. |

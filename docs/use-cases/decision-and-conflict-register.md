@@ -8,7 +8,7 @@
 | Version | 1.1 |
 | Status | **Pending Review** |
 | Date | 9 December 2026 |
-| Contents | 55 design decisions, 13 owner answers of 9 December 2026, 10 conflicts (8 resolved), 20 questions (15 answered, 5 open) |
+| Contents | 55 design decisions, 20 owner answers of 9 December 2026, 11 conflicts (9 resolved, 2 open), 19 question IDs (all answered) |
 | Scope | The decision record for this phase. No implementation. The database and architecture packages were updated to v1.2 to carry the answers recorded here |
 
 ## 1. How to read this register
@@ -23,7 +23,7 @@ Three registers, kept apart because they carry different authority:
 
 A conflict is not a mistake in the v1.1 packages. Several of them exist because this phase adds requirements the packages were never asked to support, and the honest response is to say so rather than to assume the schema contains a field it does not. Where the two documents disagree with each other rather than with the brief, that is said too.
 
-**Nothing in this register has been applied to the database or the architecture.** No schema was edited, no decision record was rewritten, and no column was added. Every option below is a proposal for the owner.
+**Every option below was a proposal for the owner, and the owner's answers have since been applied.** The database and architecture packages were revised to v1.2 to carry them, as the header row and section 2.2 record. A resolution row is therefore the record of what was applied and where, and an option list is the record of what was considered.
 
 ## 2. Register D: approved decisions applied
 
@@ -32,11 +32,11 @@ Source abbreviations: **G1** to **G7** are the seven groups of the phase brief, 
 | ID | Approved decision | Source | Applied in | Status |
 | --- | --- | --- | --- | --- |
 | D-01 | Public registration creates Customer accounts only. It can never create an Admin or a Super Admin | G1 | UC-AA-01, UC-AA-02, matrix 5.2 | Applied |
-| D-02 | A business registration creates one account with `role = 'CUSTOMER'` and one `BUSINESS` profile in `PENDING_REVIEW` | G1 | UC-AA-02 | Applied in the use case. The stored status does not exist: C-01 |
+| D-02 | A business registration creates one account with `role = 'CUSTOMER'` and one `BUSINESS` profile in `PENDING_REVIEW` | G1 | UC-AA-02 | Applied. `customer_profile.approval_status` stores it (C-01 resolved) |
 | D-03 | Email and password are the registration credentials. No email verification at registration. An individual account is Active immediately | G1 | UC-AA-01 | Applied |
 | D-04 | Account and profile creation are one atomic operation. Any failure rolls back the whole registration | G1 | UC-AA-01, UC-AA-02 | Applied |
-| D-05 | A pending business customer signs in and uses ordinary customer functionality. Business privileges are withheld | G1, G4 | UC-AA-02, UC-AA-03, matrix 6 | Applied in the use cases. Gating is blocked by C-01 |
-| D-06 | A rejected business customer stays a business customer with status `REJECTED` and is never converted into an individual customer | G1 | UC-AA-02, UC-AA-03, matrix 6 | Applied in the use cases. Storage blocked by C-01 |
+| D-05 | A pending business customer signs in and uses ordinary customer functionality. Business privileges are withheld | G1, G4 | UC-AA-02, UC-AA-03, matrix 6 | Applied. Gating reads `customer_profile.approval_status` (C-01 resolved) |
+| D-06 | A rejected business customer stays a business customer with status `REJECTED` and is never converted into an individual customer | G1 | UC-AA-02, UC-AA-03, matrix 6 | Applied. `approval_status = 'REJECTED'` (C-01 resolved) |
 | D-07 | The login identifier is email and password only. No username login | G2 | UC-AA-04 | Applied |
 | D-08 | Sign in verifies credentials and account status. A wrong email and a wrong password produce the same generic error | G2 | UC-AA-04 | Applied |
 | D-09 | Hybrid JWT: access token in the body and in JavaScript memory, refresh token in a `Secure` `HttpOnly` cookie, refresh never in the body, no token in storage | G2 | UC-AA-04, UC-AA-07, spec 5.1 | Applied |
@@ -50,30 +50,30 @@ Source abbreviations: **G1** to **G7** are the seven groups of the phase brief, 
 | D-17 | Reuse of a rotated token revokes the affected family only, records a security event, requires re-authentication, and leaves other devices alone | G3 | UC-AA-07 | Applied |
 | D-18 | Frontend refresh: proactive about a minute before expiry, reactive on a 401, single flight, cross tab coordination, no token persistence, paused while inactive | G3 | UC-AA-07 | Applied |
 | D-19 | A failed refresh clears state, shows a session expired message and routes to Login | G3 | UC-AA-07 | Applied |
-| D-20 | Recovery from a lost rotation response must be narrow and must not classify every retry as theft | G3 | UC-AA-07 E7 | Conflict C-07, question Q-07 |
+| D-20 | Recovery from a lost rotation response must be narrow and must not classify every retry as theft | G3 | UC-AA-07 E7 | Applied. No grace window; the client serialises (C-07 resolved by A-07) |
 | D-21 | Only a Super Admin creates administrator accounts, and only an existing Super Admin creates another Super Admin | G4, G6 | UC-AA-17 | Applied |
-| D-22 | Administrator authorization is the role baseline plus configurable custom permissions per account | G6 | UC-AA-18 | Design applied. Storage blocked by C-03 |
-| D-23 | Custom permissions can restrict a permission the Admin baseline grants, and grant one it does not | G6 | UC-AA-18, matrix 8.1 | Design applied. Storage blocked by C-03 |
+| D-22 | Administrator authorization is the role baseline plus configurable custom permissions per account | G6 | UC-AA-18 | Applied. `admin_permission` (C-03 resolved) |
+| D-23 | Custom permissions can restrict a permission the Admin baseline grants, and grant one it does not | G6 | UC-AA-18, matrix 8.1 | Applied. `admin_permission.effect` (C-03 resolved) |
 | D-24 | Custom permissions never grant a Super Admin capability and never bypass a control or an invariant. Only a Super Admin manages them | G6 | UC-AA-18, matrix 8.3 | Applied as a design constraint |
 | D-25 | An individual customer manages their own personal information and addresses | G5 | UC-AA-10, UC-AA-11 | Applied |
 | D-26 | Password changes are handled through Security Settings | G5 | UC-AA-12 | Applied |
 | D-27 | A customer can save multiple shipping addresses and select a default | G5 | UC-AA-11 | Applied |
 | D-28 | Every order preserves its own shipping address snapshot | G5 | UC-AA-11 | Applied. Already provided by the `ship_*` columns on `sales_order` |
-| D-29 | Strong password policy: adequate length, blocking of common or known compromised passwords where feasible, and login rate limiting | G1, G5 | UC-AA-01, UC-AA-12, UC-AA-20 | Partially applied. Length, common-password, numeric and similarity validators are in `authentication-authorization.md` 8.1. A compromised-password corpus is a network dependency and is Q-15 |
-| D-30 | A password change revokes every refresh family and raises the token version | G5 | UC-AA-12, UC-AA-20 | Applied in the use cases. The column does not exist: C-06 |
-| D-31 | An email change requires ownership verification of the new address, although registration does not | G5 | UC-AA-13 | Blocked by C-08 |
+| D-29 | Strong password policy: adequate length, blocking of common or known compromised passwords where feasible, and login rate limiting | G1, G5 | UC-AA-01, UC-AA-12, UC-AA-20 | Applied. Django validators or an offline blocklist, no external service (A-19, Q-15 answered); validators in `authentication-authorization.md` 8.1 |
+| D-30 | A password change revokes every refresh family and raises the token version | G5 | UC-AA-12, UC-AA-20 | Applied. `account.token_version` (C-06 resolved) |
+| D-31 | An email change requires ownership verification of the new address, although registration does not | G5 | UC-AA-13 | Applied. `account_token` with the `EMAIL_CHANGE` purpose (C-08 resolved) |
 | D-32 | A business customer can update contact and address information directly | G5 | UC-AA-14 | Applied |
-| D-33 | A change to legal company information requires Admin approval | G5 | UC-AA-14 | Blocked by C-01 and C-02 |
-| D-34 | An individual customer may submit a Business Upgrade Request requiring Admin approval | G5 | UC-AA-15 | Blocked by C-01 |
+| D-33 | A change to legal company information requires Admin approval | G5 | UC-AA-14 | Applied. `customer_profile.approval_status` and `audit_log` (C-01 and C-02 resolved) |
+| D-34 | An individual customer may submit a Business Upgrade Request requiring Admin approval | G5 | UC-AA-15 | Applied. `customer_profile.approval_status` (C-01 resolved) |
 | D-35 | Account closure deactivates the account and retains historical orders, invoices and legally required records | G5 | UC-AA-16 | Applied |
 | D-36 | Account data and historical orders are retained. Accounts are deactivated, never deleted | G4, G5 | UC-AA-16 | Applied. Matches A24 |
-| D-37 | Every administrator action is audited, not only the sensitive ones, with the actor, the action, the target entity and identifier, the time, the previous and new values, the outcome and a reason | G6 | UC-AA-03, 14, 17, 18, 19, 21, spec 5.3 | Blocked by C-02 |
+| D-37 | Every administrator action is audited, not only the sensitive ones, with the actor, the action, the target entity and identifier, the time, the previous and new values, the outcome and a reason | G6 | UC-AA-03, 14, 17, 18, 19, 21, spec 5.3 | Applied. `audit_log` (C-02 resolved) |
 | D-38 | Suspending an administrator revokes every refresh session and rejects protected requests immediately | G6 | UC-AA-19, matrix 7 | Applied |
 | D-39 | A deactivated administrator account retains its historical actions and audit records | G6 | UC-AA-19 | Applied |
 | D-40 | Reinstating a suspended administrator restores the account and its permissions, not its previous sessions | **Derived** from D-38 and D-39. The brief does not state it | UC-AA-19 A1 | Applied as a recommendation, not as an approved decision |
-| D-41 | An administrator may recover access through Forgot Password | G6 | UC-AA-20 | Blocked by C-08 |
+| D-41 | An administrator may recover access through Forgot Password | G6 | UC-AA-20 | Applied. `account_token` with the `PASSWORD_RESET` purpose (C-08 resolved) |
 | D-42 | A Super Admin may assist a password reset for an administrator | G6 | UC-AA-20 | Applied. Needs no new storage |
-| D-43 | A customer can view their active sessions and devices, with device information and last active time | §5 | UC-AA-08 | Blocked by C-04 |
+| D-43 | A customer can view their active sessions and devices, with device information and last active time | §5 | UC-AA-08 | Applied. `session` (C-04 resolved) |
 | D-44 | A customer can revoke a specific session | §5 | UC-AA-09 | Applied in the use case. Session identity is C-04 |
 | D-45 | A customer can revoke the current session | §5 | UC-AA-09, UC-AA-05 | Applied |
 | D-46 | A guest can view public listings, details, images, descriptions, categories and general availability only | G7 | UC-AA-22 | Applied |
@@ -84,7 +84,7 @@ Source abbreviations: **G1** to **G7** are the seven groups of the phase brief, 
 | D-51 | Individual and business customers share one baseline. Approved businesses gain privileges. The backend enforces authorization on every protected API and the frontend check is never the boundary | G4 | Spec 9, matrix 5 | Applied |
 | D-52 | Guest is an anonymous actor and context, not a persisted role or account, and must still appear as an actor in the diagrams | G4, G7 | Spec 2.2, matrix 9, diagrams 1 and 7 | Applied |
 | D-53 | Business privileges may include Business RFQ and Business Account Information. Approval introduces no special pricing, and bulk purchasing runs through RFQ | G4 | UC-AA-02, UC-AA-14, matrix 6 | Applied |
-| D-54 | The session model supports user reference, session identifier, refresh hash, token family identifier, created, last used, expiry and revocation timestamps, device information and revocation reason, with minimised device metadata | §5 | UC-AA-08, matrix 2 | Blocked by C-04 and C-05 |
+| D-54 | The session model supports user reference, session identifier, refresh hash, token family identifier, created, last used, expiry and revocation timestamps, device information and revocation reason, with minimised device metadata | §5 | UC-AA-08, matrix 2 | Applied. `session` and `refresh_token.session_id` (C-04 and C-05 resolved) |
 | D-55 | Guest appears as an actor in the relevant use case diagrams | G4 | Diagrams section 1 | Applied |
 
 ### 2.2 The project owner's answers of 9 December 2026
@@ -100,7 +100,7 @@ The owner answered the numbered batch in full on 9 December 2026, and answered t
 | A-05 | Session entity (Q-05) | A session is its own entity: one session per device, refresh tokens belong to a session and rotate within it, idle one day, absolute seven days from creation, rotation does not reset the absolute window, and a reuse revokes that session only | `session`, `refresh_token.session_id`, AD-30, UC-AA-07, UC-AA-08, UC-AA-09 |
 | A-06 | Verification token and email (Q-06) | One `account_token` table serves `EMAIL_CHANGE` and `PASSWORD_RESET`. Tokens are short lived, single use, purpose bound and stored as a hash. SMTP becomes a real deployment dependency | `account_token`, AD-34, `key-workflows.md` sections 8.6 and 8.7, UC-AA-13, UC-AA-20 |
 | A-07 | Lost refresh response (Q-07) | No backend grace window. The frontend keeps a single flight across tabs, an ambiguous failure is a session expiry, and a rotated token is never reused | `authentication-authorization.md` sections 4 and 8.3, `database-schema.md` section 4.8 |
-| A-08 | Requirements baseline (Q-08) | Not committed in this phase. Trace to the RBv2 section 8 references as quoted, and label any proposed identifier scheme explicitly as proposed | `traceability-matrix.md` sections 1, 2 and 7, `database-schema.md` section 13 |
+| A-08 | Requirements baseline (Q-08) | Superseded the same day by A-20, which committed the baseline. Until then, trace to the RBv2 section 8 references as quoted and label any proposed identifier scheme explicitly as proposed | `traceability-matrix.md` sections 1, 2 and 7, `database-schema.md` section 13 |
 | A-09 | Rejected application and resubmission (Q-09a) | A rejected business customer may resubmit; the status returns to `PENDING_REVIEW` and the history lives in the audit trail | `customer_profile` implementation notes, `audit_log`, UC-AA-02, UC-AA-03 |
 | A-10 | Rejected upgrade (Q-09b) | The account stays `INDIVIDUAL` and the profile returns to individual with the company fields cleared. A rejected registration is distinguished from a rejected upgrade | `database-schema.md` section 3.2 notes, AD-35, UC-AA-15 |
 | A-11 | Account states (Q-10a) | Three states, `ACTIVE`, `SUSPENDED` and `DEACTIVATED`, as a column. `is_active` cannot be the whole answer | `account.status`, `ck_account_status`, AD-31, UC-AA-19 |
@@ -290,6 +290,7 @@ Each conflict keeps both sides as evidence. The requirement is not edited down t
 | **Recommendation** | **Option B plus Option C.** Option B closes the case the brief names explicitly, a session revoked for security, at the cost of a column that C-06 already requires. Option C covers the operations where the real protection is the second factor of knowing the current password. Option A is the most precise and the least proportionate for this project, because it puts session state back into a token whose design deliberately keeps it out |
 | **Decision needed** | Yes. The owner should confirm which operations the brief means by sensitive, because that list is a policy decision |
 | **Resolution, 9 December 2026** | **Still open.** The owner's answers of 9 December 2026 settled the session, status and token-version mechanics that this conflict depends on, and `account.token_version` now gives Option B a column to work with, but the definition of "sensitive operation" was not among the questions answered. Until it is, the permission catalogue names operations explicitly rather than relying on the phrase. Status: open, recorded in `database-schema.md` section 11. |
+| **Resolution, 9 December 2026** | **Resolved: the project owner approved the list.** A sensitive operation is one of: a credential change (password change, password reset, email change); a permission or authorization change (granting, revoking or modifying a role or a custom permission); an account status change (deactivation, reactivation, suspension, unsuspension); a Super Admin-assisted password reset; a read of the audit log; or session management, meaning revoking one session or all sessions. Every one of them validates the current session state and the current authorization of the actor, not only the signature and expiry of the token, and every audit log read is itself audited. The definition lives in `docs/architecture/authentication-authorization.md` section 16. |
 
 ### C-11 `database-schema.md` section 13 traces three rules the committed baseline does not carry
 
@@ -305,6 +306,7 @@ Each conflict keeps both sides as evidence. The requirement is not edited down t
 | **Recommendation** | **Option B, with Option A as the interim state.** Refunds, distinct payment and refund states, and revocable single-use sessions are approved elsewhere in the package (AD-27, AD-28, AD-30) and are very likely rules in a baseline revision newer than the copy supplied. Relabelling them as decisions is honest in the meantime; deleting them would drop real design coverage. Nothing in section 13 is changed by this phase |
 | **Decision needed** | Yes: whether the owner confirms rules 26 to 28 as part of the baseline, or supplies the revision that contains them |
 | **Resolution, 9 December 2026** | **Open.** Recorded here and in `traceability-matrix.md` section 7.3. |
+| **Resolution, 9 December 2026** | **Resolved: the baseline was revised in place.** `docs/project-management/toolhub-requirements-v2.md` is now version 3 and carries all 28 rules in its section 8. Rules 1 to 25 are unchanged in number and meaning. BR-26 (a refund may be full or partial and never exceeds what is still refundable), BR-27 (order, payment and refund statuses are three separate fields) and BR-28 (sessions are revocable and refresh tokens single-use) were written from decisions already approved. The version 2 text lives in git history rather than as a second active file. |
 
 ## 4. Register Q: open questions
 
@@ -343,7 +345,7 @@ Questions Q-01 to Q-10 are the numbered batch sent to the project owner during t
 | Q-05 | Answered, A-05 | A session entity with idle and absolute deadlines |
 | Q-06 | Answered, A-06 | One `account_token` table, and email delivery is in scope |
 | Q-07 | Answered, A-07 | No grace window; the client serialises and treats ambiguity as expiry |
-| Q-08 | Answered, A-08 | Baseline stays uncommitted; trace to the quoted RBv2 references only |
+| Q-08 | Answered, A-20 | Baseline committed verbatim at `docs/project-management/toolhub-requirements-v2.md`; citations use its section and rule numbers |
 | Q-09a | Answered, A-09 | Resubmission allowed, history in the audit trail |
 | Q-09b | Answered, A-10 | A rejected upgrade returns the profile to `INDIVIDUAL` |
 | Q-10a | Answered, A-11 | Three account states in a column |
@@ -356,12 +358,12 @@ Questions Q-01 to Q-10 are the numbered batch sent to the project owner during t
 | Q-14b | Answered, A-18 | Grantable by a Super Admin, audited on every read, and never for a Super-Admin-only capability |
 | Q-15 | Answered, A-19 | No external service: Django validators or an offline blocklist, and passwords never leave the system |
 | C-09 | Answered, A-20 | Baseline committed verbatim at `docs/project-management/toolhub-requirements-v2.md`; no substitute identifiers invented |
-| C-11 | Open | `database-schema.md` section 13 traces 28 rules; the committed baseline carries 25 |
+| C-11 | Resolved, 9 December 2026 | The baseline was revised in place to version 3: section 8 now carries 28 rules, including BR-26 to BR-28 |
 
 ## 5. What this register deliberately does not do
 
 - **It does not resolve a conflict silently.** Every conflict keeps both the requirement and the evidence for the schema side, and every one is marked as needing the owner's decision.
-- **It does not redesign the database or the architecture.** The options are stated, with their costs. Nothing was applied.
+- **It does not redesign the database or the architecture by itself.** The options were stated with their costs and the owner chose. The resulting edits are listed in `decision-change-map.md`, and each resolution row names the table, column or constraint that carries the answer.
 - **It does not reopen an approved decision.** D-01 to D-55 are applied as given. Where a decision cannot be implemented, the conflict says so rather than proposing a different decision.
 - **It does not treat a documentation gap as a design gap.** C-09 is a documentation finding, and it is recorded as one rather than as a schema problem.
 
@@ -370,12 +372,12 @@ Questions Q-01 to Q-10 are the numbered batch sent to the project owner during t
 | # | Check | Result |
 | --- | --- | --- |
 | 1 | Every decision referenced by a use case or a matrix exists here | Passed. `D-01` to `D-55`, all 55 referenced and all 55 defined |
-| 2 | Every conflict referenced by another document exists here | Passed. `C-01` to `C-11`, all defined; `C-01` to `C-09` are referenced by other documents, and `C-10` and `C-11` are raised here |
-| 3 | Every question referenced by another document exists here | Passed. `Q-07`, `Q-08`, `Q-09a`, `Q-09b`, `Q-10a`, `Q-10b`, `Q-10c`, `Q-11`, `Q-12`, `Q-13`, `Q-14`, `Q-14b` are referenced; `Q-01` to `Q-06` and `Q-15` are defined here for completeness. All fifteen are answered |
+| 2 | Every conflict referenced by another document exists here | Passed. `C-01` to `C-11`, all defined; `C-01` to `C-09` are referenced by other documents, and `C-10` and `C-11` were resolved on 9 December 2026 |
+| 3 | Every question referenced by another document exists here | Passed. `Q-07`, `Q-08`, `Q-09a`, `Q-09b`, `Q-10a`, `Q-10b`, `Q-10c`, `Q-11`, `Q-12`, `Q-13`, `Q-14`, `Q-14b` are referenced; `Q-01` to `Q-06` and `Q-15` are defined here for completeness. All nineteen question IDs are answered |
 | 4 | Every conflict cites a section that exists in the cited document | Passed. Each was opened and read: `database-schema.md` sections 1.1, 2, 3.1, 3.2, 3.22, 12; `authentication-authorization.md` sections 2, 3.2, 3.4, 4, 7.1, 8.1, 8.7, 10.2, 11, 13, 14; `architecture-decisions.md` AD-05, AD-23, AD-28; `backend-modules.md` 4.1; `key-workflows.md` 8.3, 8.4; `api-architecture.md` 9.1; `architecture-overview.md` finding F3 |
 | 5 | Every conflict names the documents and use cases it affects | Passed |
 | 6 | Approved decisions, conflicts and questions are visually and structurally distinct | Passed. Three separate registers, three separate ID prefixes |
 | 7 | A recommendation is given for every item | Passed. Ten conflicts and fifteen questions all carry one |
-| 8 | Nothing in this register was applied to the database or the architecture | Passed. No file outside `docs/use-cases/` was created or modified by this phase |
+| 8 | Every applied answer names the artifact that carries it | Passed. Section 2.2 names the table, column, constraint or document for each of the twenty answers, and `decision-change-map.md` lists every edit made outside `docs/use-cases/`, including the database and architecture revisions and the committed baseline |
 
 **Document status: Pending Review. Package status: Pending Review.**
