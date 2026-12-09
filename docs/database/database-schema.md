@@ -700,6 +700,7 @@ Three shapes repeat through the model.
 | `ix_sales_order_customer` | (customer_id, placed_at DESC) | Customer order history, newest first. |
 | `ix_sales_order_status_placed` | (status, placed_at DESC) | The admin review queue filters by status and reads newest first, which is the index order. |
 | `ix_sales_order_payment_status` | (payment_status) | Billing screens list unpaid orders. |
+| `ix_sales_order_reservation_expiry` | (reservation_expires_at) WHERE status = 'PENDING_REVIEW' | The scheduled expiry job only ever looks at unconfirmed orders with a deadline. |
 | `uq_sales_order_quotation` | UNIQUE (quotation_id) | A quotation converts to at most one order. This is the named form of the UNIQUE rule on `quotation_id` marked in the column table above, and the object that sections 4.6 and 12 cite. |
 
 **Referential actions**
@@ -758,7 +759,7 @@ Three shapes repeat through the model.
 
 **Referential actions**
 
-- `sales_order_id` → `sales_order.id`, ON DELETE RESTRICT, ON UPDATE RESTRICT.
+- `sales_order_id` → `sales_order.id`, ON DELETE CASCADE, ON UPDATE RESTRICT.
 - `product_id` → `product.id`, ON DELETE RESTRICT, ON UPDATE RESTRICT.
 
 **Implementation notes**
@@ -934,6 +935,7 @@ Three shapes repeat through the model.
 - A refund never edits this row's `amount` or `paid_at`. It increments `refunded_amount` and moves `status` to `PARTIALLY_REFUNDED` or `REFUNDED`, and the check constraints refuse any other combination.
 - Cancelling a confirmed order creates one refund per completed payment for its remaining balance, in the same transaction as the cancellation.
 - A payment whose status is `FAILED` or `PENDING` can never be refunded: the refund service refuses it, and `ck_payment_refund_consistency` keeps its refunded total at zero.
+- No card number, CVV, expiry or gateway token column exists anywhere in this design (rule 18).
 - A payment is financial history and is never deleted with its order: `sales_order_id` is ON DELETE RESTRICT, the same rule `invoice` and `refund` follow, so an order that carries payments cannot be deleted. Cancellation and refund are status changes on these rows, never deletions of them.
 
 ### 3.19 `quotation`
