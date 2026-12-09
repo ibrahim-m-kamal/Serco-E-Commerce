@@ -12,7 +12,7 @@
 | Source of truth | This file and `database-schema.md` describe the same model; `database-schema.md` is authoritative for exact types, lengths, constraints and indexes |
 | Companion files | `ERD.png` (rendered from the Mermaid block below), `database-schema.md`, `data-dictionary.md` |
 
-> Status note: this package is **Pending Review**. Nothing here is approved until the project owner approves it, and no Django model, migration or SQL DDL has been written. The decisions resolved in review are listed in `database-schema.md` section 10. Five product questions raised by v1.2 are still open with the project owner and are listed in `database-schema.md` section 11; none of them changes a table in this diagram.
+> Status note: this package is **Pending Review**, with two revisions inside it approved by the project owner on 9 December 2026: the nullable `account.password_changed_at` attribute and the third `account_token` purpose (`AQ-05` and `AQ-17`, `database-schema.md` section 10 decisions R19 and R20). Everything else is unapproved until the project owner approves it, and no Django model, migration or SQL DDL has been written. The decisions resolved in review are listed in `database-schema.md` section 10. Five product questions raised by v1.2 are still open with the project owner and are listed in `database-schema.md` section 11; none of them changes a table in this diagram.
 
 ## 1. How to read this diagram
 
@@ -91,6 +91,7 @@ erDiagram
         int token_version
         timestamptz date_joined
         timestamptz last_login
+        timestamptz password_changed_at
         timestamptz created_at
         timestamptz updated_at
     }
@@ -661,4 +662,3 @@ npx --yes @mermaid-js/mermaid-cli@12.2.0 -i ERD.mmd -o ERD.png -b white -s 2
 The width flag used in earlier revisions (`-w`) no longer exists in 12.x and makes the command fail; the scale flag alone is enough.
 
 Any change to the diagram must be made in the Mermaid block first, then the PNG regenerated, so the two cannot drift apart.
-
