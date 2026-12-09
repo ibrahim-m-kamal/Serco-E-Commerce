@@ -246,7 +246,7 @@ The registers this map refers to are in `decision-and-conflict-register.md`: `A-
 | same | UC-AA-21 | `audit_log` named, append only |
 | same | UC-AA-22 | Availability definition marked answered |
 | same | §14 validation | The conflict row now records that C-01 to C-08 are resolved |
-| `decision-and-conflict-register.md` | header | Version 1.1; contents 55 decisions, 20 answers, 11 conflicts (9 resolved, 2 open), 19 question IDs (all answered) |
+| `decision-and-conflict-register.md` | header | Version 1.1; contents 60 decisions, 20 answers, 11 conflicts (all resolved), 19 question IDs (all answered) |
 | same | §2.2 (new) | Thirteen answer rows, A-01 to A-13, each with the artifact that carries it, and the note that two answers departed from the recommendations |
 | same | C-01 to C-11 | A "Resolution, 9 December 2026" row added to each conflict record, naming the columns and constraints, or the reason it stays open |
 | same | §4.1 (new) | The status of all nineteen question IDs in one table |

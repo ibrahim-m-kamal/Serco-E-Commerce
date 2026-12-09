@@ -8,7 +8,7 @@
 | Version | 1.1 |
 | Status | **Pending Review** |
 | Date | 9 December 2026 |
-| Contents | 55 design decisions, 20 owner answers of 9 December 2026, 11 conflicts (9 resolved, 2 open), 19 question IDs (all answered) |
+| Contents | 60 design decisions, 20 owner answers of 9 December 2026, 11 conflicts (all resolved), 19 question IDs (all answered) |
 | Scope | The decision record for this phase. No implementation. The database and architecture packages were updated to v1.2 to carry the answers recorded here |
 
 ## 1. How to read this register
