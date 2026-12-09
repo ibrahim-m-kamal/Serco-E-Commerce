@@ -88,7 +88,7 @@ erDiagram
         boolean is_staff
         boolean is_superuser
         varchar status
-        int token_version
+        integer token_version
         timestamptz date_joined
         timestamptz last_login
         timestamptz password_changed_at
@@ -518,7 +518,7 @@ Every relationship below is one foreign key on the child table. The cardinality 
 | 21 | `invoice` | `invoice_item` | `invoice_id` | exactly one : one or more | CASCADE | An invoice contains one or many lines; every invoice line belongs to exactly one invoice. |
 | 22 | `sales_order_item` | `invoice_item` | `sales_order_item_id` | exactly one : zero or one | RESTRICT | Each order line is billed by exactly one invoice line; every invoice line bills exactly one order line. |
 | 23 | `product` | `invoice_item` | `product_id` | exactly one : zero or more | RESTRICT | A product appears in zero or many invoice lines; every invoice line refers to exactly one product. |
-| 24 | `sales_order` | `payment` | `sales_order_id` | exactly one : zero or more | CASCADE | An order may have zero or many payment attempts; every payment belongs to exactly one order. |
+| 24 | `sales_order` | `payment` | `sales_order_id` | exactly one : zero or more | RESTRICT | An order may have zero or many payment attempts; every payment belongs to exactly one order. A payment is financial history, so an order that carries payments cannot be deleted. |
 | 25 | `product` | `stock_movement` | `product_id` | exactly one : zero or more | RESTRICT | A product accumulates zero or many stock movements; each movement concerns exactly one product. |
 | 26 | `sales_order` | `stock_movement` | `sales_order_id` | zero or one : zero or more | RESTRICT | An order causes at most one movement of each kind per product: a reservation, a release, a deduction and a restoration. A manual adjustment has no order. |
 | 27 | `account` | `stock_movement` | `performed_by_id` | zero or one : zero or more | SET NULL | An account may appear on many movements, as the administrator who adjusted stock or the person who cancelled an order. System movements have no account. |
@@ -526,7 +526,7 @@ Every relationship below is one foreign key on the child table. The cardinality 
 | 29 | `quotation` | `quotation_item` | `quotation_id` | exactly one : one or more | CASCADE | An RFQ contains one or many lines; every line belongs to exactly one RFQ. |
 | 30 | `product` | `quotation_item` | `product_id` | exactly one : zero or more | RESTRICT | A product may appear in many RFQ lines; every RFQ line refers to exactly one product. |
 | 31 | `account` | `quotation` | `responded_by_id` | zero or one : zero or more | SET NULL | An administrator may respond to many RFQs; an unanswered RFQ has no responding administrator. |
-| 32 | `language` | `store_setting` | `default_language_code` | exactly one : zero or one | RESTRICT | The single settings row names the fallback language; a language can be the fallback of that one row. |
+| 32 | `language` | `store_setting` | `default_language_code` | exactly one : zero or one | RESTRICT | The single settings row names the fallback language; a language can be the fallback of that one row. The cardinality comes from `ck_store_setting_singleton`, not from a unique rule on this column. |
 | 33 | `session` | `refresh_token` | `session_id` | exactly one : zero or more | CASCADE | One session is one signed-in device and holds the whole rotation chain of that device. A token belongs to exactly one session. |
 | 34 | `refresh_token` | `refresh_token` | `replaced_by_id` | zero or one : zero or one | SET NULL | A rotated token points at the token that replaced it. Each token replaces at most one other token, enforced by a partial unique index. |
 | 35 | `payment` | `refund` | `payment_id` | exactly one : zero or more | RESTRICT | A completed payment may be refunded once in full, or several times in part. Every refund belongs to exactly one payment. |
@@ -551,7 +551,7 @@ Every relationship below is one foreign key on the child table. The cardinality 
 
 **Orders.** `customer_profile` to `sales_order` is one-to-many. `sales_order` to `sales_order_item` is one-to-many and every order has at least one line. Each line points at `product` with `ON DELETE RESTRICT`, so a product that has been sold cannot be deleted. `account` reaches `sales_order` twice: `confirmed_by_id` records the administrator who confirmed the order and `cancelled_by_id` records whoever cancelled it. `sales_order` to `stock_movement` is one-to-many, and it is how an order's whole stock history hangs together.
 
-**Billing.** A `payment` may be followed by zero or more `refund` rows, each carrying its own amount, status and audit fields; `payment.refunded_amount` holds the completed total, which is how the database can refuse a refund beyond the paid amount. `sales_order` to `invoice` is one-to-one: an order has at most one invoice, and the unique constraint on `sales_order_id` makes a second one impossible. `invoice` to `invoice_item` is one-to-many, and each invoice line points at exactly one order line through `sales_order_item_id`, which is unique, so no order line is billed twice. `sales_order` to `payment` is one-to-many because a simulated payment can be attempted more than once.
+**Billing.** A `payment` may be followed by zero or more `refund` rows, each carrying its own amount, status and audit fields; `payment.refunded_amount` holds the completed total, which is how the database can refuse a refund beyond the paid amount. `sales_order` to `invoice` is one-to-one: an order has at most one invoice, and the unique constraint on `sales_order_id` makes a second one impossible. `invoice` to `invoice_item` is one-to-many, and each invoice line points at exactly one order line through `sales_order_item_id`, which is unique, so no order line is billed twice. `sales_order` to `payment` is one-to-many because a simulated payment can be attempted more than once. A payment is financial history: `payment.sales_order_id` and `refund.payment_id` are `ON DELETE RESTRICT`, so an order that carries payments, or a payment that carries refunds, cannot be deleted.
 
 **Quotations.** `customer_profile` to `quotation` is one-to-many and `quotation` to `quotation_item` is one-to-many. `quotation_item` points at `product` but has no path to `inventory` and no path to `sales_order`, which is what makes it impossible for an RFQ to touch stock or silently become an order.
 
@@ -563,7 +563,7 @@ Every relationship below is one foreign key on the child table. The cardinality 
 - `quotation` → `sales_order` (zero or one : zero or one). A quotation produces at most one order, and only when the customer converts it. An order placed from the cart has no quotation.
 - `sales_order` → `invoice` (exactly one : zero or one). An order has exactly one invoice once confirmed, and at most one ever; every invoice bills exactly one order.
 - `sales_order_item` → `invoice_item` (exactly one : zero or one). Each order line is billed by exactly one invoice line; every invoice line bills exactly one order line.
-- `language` → `store_setting` (exactly one : zero or one). The single settings row names the fallback language; a language can be the fallback of that one row.
+- `language` → `store_setting` (exactly one : zero or one). The single settings row names the fallback language; a language can be the fallback of that one row. The zero-or-one does not rest on a unique rule on `default_language_code`: `ck_store_setting_singleton` (`id = 1`) allows at most one settings row at all, which is what makes the column a single-valued reference. `store_setting.default_language_code` is the only source for the translation fallback; `language.is_default` mirrors it for the language catalog and is not read for the fallback.
 
 ### 3.3 Many-to-many relationships
 
@@ -641,7 +641,7 @@ These are minimal assumptions made where the requirements are silent. Each one i
 | A37 | A refresh token and an account token are stored only as a SHA-256 hash. The raw refresh token exists only in the cookie and in the response that issued it; the raw account token exists only in the email. | `refresh_token.token_hash` and `account_token.token_hash`, both `CHAR(64)`, each with a format check and a unique index. |
 | A38 | One sign-in produces one session. Rotation keeps the session, a detected reuse revokes that session only, and the account's other devices keep working. | The `session` entity with its idle and absolute deadlines; `refresh_token.session_id` replacing `family_id`. Decided in v1.2. |
 | A39 | Forgot password is in scope for every actor: a customer, an administrator and a Super Admin each recover their own account through an emailed reset link, and a Super Admin may also trigger a reset for an administrator. | `account_token` with the `PASSWORD_RESET` purpose and `requested_by_id`; SMTP becomes a deployment dependency. |
-| A40 | One `account_token` entity serves both `EMAIL_CHANGE` and `PASSWORD_RESET`, single use, purpose bound, short lived and stored only as a hash. | `account_token` with `purpose`, `payload` for the pending address, and the four check constraints. |
+| A40 | One `account_token` entity serves all three purposes, `EMAIL_CHANGE`, `PASSWORD_RESET` and `REACTIVATION`, single use, purpose bound, 15 minutes from issuance for every purpose (`AQ-16`) and stored only as a hash. | `account_token` with `purpose`, `payload` for the pending address, and the five check constraints. |
 | A41 | Account status is three states, `ACTIVE`, `SUSPENDED` and `DEACTIVATED`, in a column rather than a boolean. | `account.status` with `ck_account_status`; `is_active` removed from `account`. |
 | A42 | An access token is invalidated by a version, not only by its expiry. | `account.token_version`, raised on every credential change, forced sign-out, suspension and deactivation. |
 | A43 | Every administrative action is recorded centrally, with the values before and after, success or failure, and never a credential. | `audit_log` with its four indexes and `ck_audit_log_no_secrets`; its two `JSONB` columns are the approved exception to the no-`JSONB` convention. |
@@ -652,14 +652,14 @@ These are minimal assumptions made where the requirements are silent. Each one i
 
 ## 6. Regenerating the PNG
 
-`ERD.png` was rendered from the Mermaid block in this file with Mermaid CLI 12.2.0 (`mmdc`) on headless Chrome, at 2x scale with a white background. To reproduce it:
+`ERD.png` was rendered from the Mermaid block in this file with Mermaid CLI 10.9.1 (`mmdc`) on headless Chrome, at 4x scale with a white background. To reproduce it:
 
 ```bash
 # extract the mermaid block from ERD.md into ERD.mmd, then:
-npx --yes @mermaid-js/mermaid-cli@12.2.0 -i ERD.mmd -o ERD.png -b white -s 2
+npx --yes @mermaid-js/mermaid-cli@10.9.1 -i ERD.mmd -o ERD.png -b white -s 4
 ```
 
-The width flag used in earlier revisions (`-w`) no longer exists in 12.x and makes the command fail; the scale flag alone is enough.
+The version is pinned deliberately. Mermaid CLI 12.x renders the same source with a different default theme and a different entity layout, so the published image would change shape and colour for a one-word type correction; 10.9.1 reproduces the diagram as it has been reviewed. The `-w` width flag is not used: it was removed in 12.x, and the scale flag alone sets the output size here.
 
 Any change to the diagram must be made in the Mermaid block first, then the PNG regenerated, so the two cannot drift apart.
 
