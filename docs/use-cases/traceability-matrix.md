@@ -110,9 +110,9 @@ Every use case, the database entities it touches, and the architecture component
 | UC-AA-03 | Admin | BR1 to BR6 | `customer_profile.approval_status`, `reviewed_by_id`, `reviewed_at`, `rejection_reason`; `audit_log` | `IsAdmin` plus the `customers.business.review` permission, row lock and status check inside the transaction |
 | UC-AA-04 | Customer, Admin | BR1 to BR7 | `account` (`email`, `password`, `status`, `last_login`), `session`, `refresh_token` | `accounts.sign_in`, password hasher, sign in throttle, Origin and header checks, cookie attributes |
 | UC-AA-05 | Customer, Admin | BR1 to BR4 | `refresh_token` (`revoked_at`, `revoked_reason = 'LOGOUT'`) | `accounts.revoke_family`, cookie clearing, Origin and header checks |
-| UC-AA-06 | Customer, Admin | BR1 to BR4 | `session` by `account_id`, `refresh_token` by `session_id`, `account.token_version` | `accounts.revoke_family`, `ix_refresh_token_account` |
+| UC-AA-06 | Customer, Admin | BR1 to BR4 | `session` by `account_id`, `refresh_token` by `session_id`, `account.token_version` | `accounts.revoke_family`, `ix_refresh_token_session` |
 | UC-AA-07 | React client | BR1 to BR9 | `refresh_token` (`token_hash`, `expires_at`, `revoked_at`, `replaced_by_id`), `session` (`idle_expires_at`, `absolute_expires_at`, `revoked_at`), `account.status` | `accounts.rotate_refresh_token`, the transaction in `database-schema.md` section 4.8, `uq_refresh_token_replaced`, refresh throttle, the client refresh queue |
-| UC-AA-08 | Customer, Admin | BR1 to BR5 | `session` (`started_at`, `last_used_at`, `device_label`, `ip_address`), `refresh_token` by `session_id` | Session list selector, `ix_refresh_token_account` |
+| UC-AA-08 | Customer, Admin | BR1 to BR5 | `session` (`started_at`, `last_used_at`, `device_label`, `ip_address`), `refresh_token` by `session_id` | Session list selector, `ix_refresh_token_session` |
 | UC-AA-09 | Customer, Admin | BR1 to BR5 | `session` by `account_id`, `refresh_token` by `session_id` | `accounts.revoke_session`, scoped queryset, audit record |
 | UC-AA-10 | Customer | BR1 to BR5 | `account` names, phone, `customer_profile.preferred_language_code`; `uq_account_phone` | Profile selector and `accounts.update_profile`, `IsCustomer` |
 | UC-AA-11 | Customer | BR1 to BR4 | `address`; `uq_address_default_per_customer` | Address service, scoped queryset |
