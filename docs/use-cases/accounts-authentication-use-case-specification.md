@@ -1358,7 +1358,7 @@ The rules that Group 4 fixes, stated once:
 
 **Exception flows**
 
-- **E1, the actor is an Admin without `is_superuser`.** The request is refused with 403. An Admin cannot read the audit trail, because the trail records what administrators do.
+- **E1, the actor is an Admin without `is_superuser` and without the delegated `audit.read`.** The request is refused with 403. An administrator reads the trail only when a Super Admin has granted `audit.read`, and every read is itself audited (`A-18`); without that grant the refusal stands, because the trail records what administrators do.
 - **E2, the requested range is too large.** The request is refused with 400 and a narrower range is asked for, so the query stays inside the performance envelope.
 - **E3, no records match.** The response is an empty list, not an error, and the interface distinguishes an empty result from a failed request (`api-architecture.md` section 12.6 item 6).
 
