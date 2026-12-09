@@ -280,7 +280,7 @@ The mechanism is approved hybrid JWT, described in `authentication-authorization
 | GET, PATCH | `admin/settings/` | Read or update store settings | Admin | Yes | VAT rate, shipping fee, currency, default language, reservation window, seller details. Changes affect new documents only. |
 | GET | `health/` | Liveness check | Anyone | No | 200 with a minimal body. Used by the deployment, not by the frontend. |
 
-**Count.** 80 operations across nine modules, in 73 rows of which seven carry two methods. The API contract phase adds four operations the map lacks, for 84, and `docs/api/api-contract-specification.md` section 4 is the register of record. Every one of them maps to a module in `backend-modules.md` and to tables in `ERD-architecture-mapping.md`. Nothing in the map invents a feature that the requirements baseline does not contain.
+**Count.** 80 operations across nine modules, in 73 rows of which 67 carry one method, five carry two and one carries three. The API contract phase adds four operations the map lacks, for 84, and `docs/api/api-contract-specification.md` section 4 is the register of record. Every one of them maps to a module in `backend-modules.md` and to tables in `ERD-architecture-mapping.md`. Nothing in the map invents a feature that the requirements baseline does not contain.
 
 ## 10. Idempotency and duplicate requests
 
