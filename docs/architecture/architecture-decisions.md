@@ -4,11 +4,11 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `architecture-decisions.md` |
-| Package | System Architecture Design Package v1.1 |
-| Version | 1.1 |
-| Status | **Pending Review** |
-| Date | 9 December 2026 |
-| Records | 29 decision records |
+| Package | System Architecture Design Package v1.3 |
+| Version | 1.3 |
+| Status | **Approved** by the project owner on 10 December 2026 |
+| Date | 9 December 2026, corrected and approved 10 December 2026 |
+| Records | 43 decision records |
 | Scope | Decisions and their reasoning. No implementation. |
 
 ## 1. How to read these records
@@ -17,9 +17,9 @@ Each record has a stable ID, a status, the context that forced the decision, the
 
 | Status | Meaning |
 | --- | --- |
-| **Approved** | Decided by the project owner, by the requirements baseline, or by the approved database design. This package preserves it. |
-| **Proposed** | Recommended by this package, awaiting review. Implementation may begin on the assumption that it holds, but it can be changed cheaply now and expensively later. |
-| **Pending Approval** | An open question that changes how the system is built. Implementation of the affected area waits for an answer. |
+| **Approved** | Decided by the project owner, by the requirements baseline, or by the approved database design. A record that was recommended by this package and approved with it carries the date 10 December 2026. |
+| **Proposed** | Recommended by this package, awaiting review. No record in this version carries it: the package was approved on 10 December 2026, so every recommendation in it is now a decision. The value stays in the legend because earlier versions used it. |
+| **Pending Approval** | An open question that changes how the system is built. No record in this version carries it either: the questions that were open are answered in `architecture-overview.md` section 12. |
 
 Statuses are used consistently across the package: the same ID in `architecture-overview.md`, `backend-modules.md` or `authentication-authorization.md` means the same record.
 
@@ -34,7 +34,7 @@ Statuses are used consistently across the package: the same ID in `architecture-
 | AD-05 | Two role values, Super Admin as a flag | Approved |
 | AD-06 | Backend module boundaries | **Approved**: nine modules, the ninth named `store_settings` |
 | AD-07 | Authentication mechanism | **Approved**: hybrid JWT |
-| AD-08 | Authorization enforced in the API, not in the interface | Approved principle, Proposed mechanics |
+| AD-08 | Authorization enforced in the API, not in the interface | Approved principle; mechanics **approved** with the package |
 | AD-09 | Stock reserved at placement, deducted at confirmation | Approved |
 | AD-10 | Stock ledger with partial unique indexes for exactly-once effects | Approved |
 | AD-11 | Documents snapshot their values | Approved |
@@ -42,18 +42,18 @@ Statuses are used consistently across the package: the same ID in `architecture-
 | AD-13 | Translation rows with a server-side fallback | Approved |
 | AD-14 | The invoice is issued inside the confirmation transaction | Approved |
 | AD-15 | A quoted RFQ converts into an order | Approved |
-| AD-16 | A service layer inside each Django app | Proposed |
-| AD-17 | API version in the URL path | Proposed |
-| AD-18 | One error envelope with stable codes | Proposed |
-| AD-19 | Cursor pagination on the catalog and order lists | Proposed |
-| AD-20 | Money as decimal strings in JSON | Proposed representation of an approved type |
-| AD-21 | One React build with two route trees | Proposed |
-| AD-22 | Same origin deployment, with a development proxy | Proposed |
+| AD-16 | A service layer inside each Django app | **Approved** (with the package, 10 December 2026) |
+| AD-17 | API version in the URL path | **Approved** (with the package, 10 December 2026) |
+| AD-18 | One error envelope with stable codes | **Approved** (with the package, 10 December 2026) |
+| AD-19 | Cursor pagination on the catalog and order lists | **Approved** (with the package, 10 December 2026) |
+| AD-20 | Money as decimal strings in JSON | **Approved** (with the package, 10 December 2026) |
+| AD-21 | One React build with two route trees | **Approved** (with the package, 10 December 2026) |
+| AD-22 | Same origin deployment, with a development proxy | **Approved** (with the package, 10 December 2026) |
 | AD-23 | No cache, broker, queue, replica or container orchestrator | Approved |
-| AD-24 | Invoice PDF rendered on demand, outside the transaction | Proposed |
+| AD-24 | Invoice PDF rendered on demand, outside the transaction | **Approved** (with the package, 10 December 2026) |
 | AD-25 | Refresh tokens rotate, are single use, and a reuse ends the family | **Approved** (owner, 9 December 2026) |
 | AD-26 | Refunds are their own records, full or partial | **Approved** (owner, 9 December 2026) |
-| AD-27 | Refund integrity: cumulative limit, idempotency, completed-only | **Approved** rules, proposed mechanics |
+| AD-27 | Refund integrity: cumulative limit, idempotency, completed-only | **Approved** rules and mechanics |
 | AD-28 | Security controls baseline: CSRF, XSS, headers, uploads, secrets, limits, audit | **Approved** |
 | AD-29 | The order payment status is a derived rollup, never a hand-set value | **Approved** |
 | AD-30 | A session entity, one per signed-in device, with an idle and an absolute deadline | **Approved** (owner, 9 December 2026) |
@@ -62,6 +62,14 @@ Statuses are used consistently across the package: the same ID in `architecture-
 | AD-33 | Per-administrator `ALLOW` and `DENY` rows over the role baseline | **Approved** (owner, 9 December 2026) |
 | AD-34 | Password reset by email for every actor, and one `account_token` table for reset and email change | **Approved** (owner, 9 December 2026) |
 | AD-35 | Business approval lives on the customer profile, with resubmission after a rejection | **Approved** (owner, 9 December 2026) |
+| AD-36 | Email delivery: Django's SMTP backend, after the transaction commits | **Approved** (with the package, 10 December 2026) |
+| AD-37 | Customer reactivation is a Super Admin capability | **Approved** (permission matrix section 5.2, A-17, `API-072`); this record removes the contradiction |
+| AD-38 | The four operations the contract adds are designed here | **Approved** (with the package, 10 December 2026) |
+| AD-39 | The first-sign-in password gate is a DRF permission class | **Approved** (with the package, 10 December 2026) |
+| AD-40 | Rate-limit counters live in Django's database cache | **Approved** (with the package, 10 December 2026) |
+| AD-41 | Backup, restore and retention | **Approved** by the owner, 10 December 2026 |
+| AD-42 | Performance and monitoring targets | **Approved** by the owner, 10 December 2026 |
+| AD-43 | The Django admin site is a development tool | **Approved** by the owner, 10 December 2026 |
 
 ---
 
@@ -171,7 +179,7 @@ Statuses are used consistently across the package: the same ID in `architecture-
 
 ## AD-08 Authorization enforced in the API, not in the interface
 
-**Status:** Approved principle (requirements baseline, database-schema section 6). Proposed mechanics.
+**Status:** Approved principle (requirements baseline, database-schema section 6). **The mechanics are approved** with the package on 10 December 2026.
 
 **Context.** The frontend can hide a button, but the API can be called directly. Row-level access matters as much as role access: a customer must not read another customer's order.
 
@@ -290,7 +298,7 @@ Statuses are used consistently across the package: the same ID in `architecture-
 
 ## AD-16 A service layer inside each Django app
 
-**Status:** Proposed.
+**Status:** **Approved** with the package on 10 December 2026.
 
 **Context.** Django's default layout puts logic in views and models. Multi-row rules, transactions and cross-module calls fit badly in either.
 
@@ -305,7 +313,7 @@ Statuses are used consistently across the package: the same ID in `architecture-
 
 ## AD-17 API version in the URL path
 
-**Status:** Proposed.
+**Status:** **Approved** with the package on 10 December 2026.
 
 **Context.** The API will change during the project, and the frontend and backend are deployed together.
 
@@ -320,7 +328,7 @@ Statuses are used consistently across the package: the same ID in `architecture-
 
 ## AD-18 One error envelope with stable codes
 
-**Status:** Proposed.
+**Status:** **Approved** with the package on 10 December 2026.
 
 **Context.** Two React areas consume the API, and both must react to the same failures the same way, including business conflicts such as insufficient stock.
 
@@ -335,7 +343,7 @@ Statuses are used consistently across the package: the same ID in `architecture-
 
 ## AD-19 Cursor pagination on the catalog and order lists
 
-**Status:** Proposed.
+**Status:** **Approved** with the package on 10 December 2026.
 
 **Context.** Offset pagination costs more as pages get deeper, and the catalog is the most frequently paged list in the system.
 
@@ -350,7 +358,7 @@ Statuses are used consistently across the package: the same ID in `architecture-
 
 ## AD-20 Money as decimal strings in JSON
 
-**Status:** Proposed representation of an approved type (requirements baseline rule 25).
+**Status:** **Approved** with the package on 10 December 2026: the representation of an approved type (requirements baseline rule 25).
 
 **Context.** Amounts are `NUMERIC` in the database and `Decimal` in Python. JSON has no decimal type.
 
@@ -365,7 +373,7 @@ Statuses are used consistently across the package: the same ID in `architecture-
 
 ## AD-21 One React build with two route trees
 
-**Status:** Proposed.
+**Status:** **Approved** with the package on 10 December 2026.
 
 **Context.** The storefront and the dashboard share an API client, error handling, localization and design system, but have different audiences.
 
@@ -380,7 +388,7 @@ Statuses are used consistently across the package: the same ID in `architecture-
 
 ## AD-22 Same origin deployment, with a development proxy
 
-**Status:** Proposed, and assumed by the authentication recommendation.
+**Status:** **Approved** with the package on 10 December 2026, and assumed by the authentication decision.
 
 **Context.** Session cookies are first-party only when the frontend and the API share an origin. In development they usually do not.
 
@@ -401,16 +409,18 @@ Statuses are used consistently across the package: the same ID in `architecture-
 
 **Options considered.**
 1. Add Redis, a task queue, a read replica and containers, for growth.
-2. Add none of them; use a scheduled management command for the one periodic job.
-3. Add a queue only, for the expiry job.
+2. Add none of them; use scheduled management commands for the periodic jobs.
+3. Add a queue only, for the expiry jobs.
 
 **Decision.** Option 2.
 
-**Consequences.** The deployment stays small enough to run on one host and to explain in a viva. The cost is that the expiry job depends on a scheduler the team must configure, and that nothing is asynchronous, which is acceptable because the only slow operation, the invoice PDF, is rendered on request and outside a transaction. Each of these can be added later behind the same service boundary if a measurement justifies it.
+**Consequences.** The deployment stays small enough to run on one host and to explain in a viva. The cost is that the expiry jobs depend on a scheduler the team must configure, and that nothing is asynchronous, which is acceptable because the two slow operations, the invoice PDF and the account email, are rendered on request and sent after the commit respectively. There are two periodic jobs, not one: `orders.expire_reservations` releases lapsed stock reservations, and `quotations.expire_lapsed` moves lapsed quotations to `EXPIRED`. Both are separate management commands invoked by the host scheduler, and neither calls the other. Each of these can be added later behind the same service boundary if a measurement justifies it.
+
+This decision is about infrastructure, not about every use of memory. Django's database cache is a table in the same database, so counting rate-limit attempts in it adds no cache server and no second service (AD-40).
 
 ## AD-24 Invoice PDF rendered on demand, outside the transaction
 
-**Status:** Proposed.
+**Status:** **Approved** with the package on 10 December 2026.
 
 **Context.** Customers and administrators need a printable invoice and a downloadable PDF. The invoice rows are immutable once issued.
 
@@ -457,7 +467,7 @@ Statuses are used consistently across the package: the same ID in `architecture-
 
 ## AD-27 Refund integrity: cumulative limit, idempotency, completed-only
 
-**Status:** Approved rules. The mechanics below are this package's proposal for implementing them.
+**Status:** Approved rules. **The mechanics below are approved** with the package on 10 December 2026.
 
 **Context.** Three ways a refund system goes wrong: it refunds more than was paid, it refunds twice for one request, or it treats a failed attempt as money moved. All three are cheap to prevent in the schema and expensive to correct afterwards.
 
@@ -546,6 +556,8 @@ Statuses are used consistently across the package: the same ID in `architecture-
 
 **Consequences.** Every administrative action writes one row, in the same transaction as the change, with the actor, the actor's role at the time, the action code, the target, the outcome, the reason and the values before and after. A refused action writes a `FAILURE` row after its transaction rolls back. `ck_audit_log_no_secrets` rejects a value map that carries a credential key, and `ck_audit_log_failure_changed_nothing` stops a failure claiming values after it. The table is append only: the application's role holds `INSERT` and `SELECT` and no `UPDATE` or `DELETE`. The action code is checked for shape but not against a closed list, because the set grows with each phase and a missing enum value would fail a real administrative action at run time. Option 1 was rejected because the same rule would be written once per module and the cross-cutting question ("what did this administrator do this month") would need a union over ten tables. Option 3 was rejected because a fixed column set cannot hold a shape that differs by action, and a serialised string could not be queried.
 
+**Note added in version 1.3.** The approved API contract of 9 December 2026 audits more than administrative actions: it names sign in, failed sign in, sign out, refresh reuse, self-reactivation, self-closure, order placement, payment recording, refunds, permission changes and every read of the trail itself (`api-authentication-authorization.md` section 8). That wider set is what `authentication-authorization.md` section 8.7 now states. This decision is unchanged: one append-only table, the same rules, the same two `JSONB` columns. What the note records is the consequence, so it is not discovered later: an administrator granted `audit.read` can read customer sign-in rows with their IP address and user agent, and the table grows with customer traffic as well as with administrative work, which is why the owner set a twelve-month retention rule on 10 December 2026 (O15 in `architecture-overview.md`, AD-41).
+
 ## AD-33 Per-administrator `ALLOW` and `DENY` rows over the role baseline
 
 **Status:** **Approved** by the project owner on 9 December 2026.
@@ -574,7 +586,7 @@ Statuses are used consistently across the package: the same ID in `architecture-
 
 **Decision.** Option 2.
 
-**Consequences.** A reset link, an email change link and a self-reactivation link are each valid for 15 minutes from issuance (`AQ-16`); `ck_account_token_short_lived` caps every token at 15 minutes in the database. Single use is a conditional update inside the transaction that performs the change, so two requests cannot both consume one link. Issuing a token invalidates the account's earlier live token of the same purpose, so only the newest link works. An email change takes the new address from the token row, never from the request body, so a stolen session cannot redirect a confirmation. Confirming either one revokes every session and raises `token_version`. The request response is identical whether or not the address matches an account, so the endpoint cannot be used to enumerate customers. SMTP becomes a real deployment dependency, recorded as such in `architecture-overview.md`. Option 1 was rejected because the two flows share every rule and differ only in the purpose and the lifetime. Option 3 was rejected because a signed token cannot be made single use or invalidated when a new one is requested.
+**Consequences.** A reset link, an email change link and a self-reactivation link are each valid for 15 minutes from issuance (`AQ-16`); `ck_account_token_short_lived` caps every token at 15 minutes in the database. Single use is a conditional update inside the transaction that performs the change, so two requests cannot both consume one link. Issuing a token invalidates the account's earlier live token of the same purpose, so only the newest link works. An email change takes the new address from the token row, never from the request body, so a stolen session cannot redirect a confirmation. Confirming either one revokes every session and raises `token_version`. The request response is identical whether or not the address matches an account, so the endpoint cannot be used to enumerate customers. SMTP becomes a real deployment dependency, recorded as AD-36 and in section 9 of `architecture-overview.md`: the message is sent after the transaction commits, never inside it. Option 1 was rejected because the two flows share every rule and differ only in the purpose and the lifetime. Option 3 was rejected because a signed token cannot be made single use or invalidated when a new one is requested.
 
 ## AD-35 Business approval lives on the customer profile
 
@@ -591,4 +603,123 @@ Statuses are used consistently across the package: the same ID in `architecture-
 
 **Consequences.** `approval_status` is `NOT_REQUIRED`, `PENDING_REVIEW`, `APPROVED` or `REJECTED`. An individual profile may only hold `NOT_REQUIRED`, a decided application must record who decided it and when, and a rejection must carry a reason the customer can act on. A rejected customer resubmits into `PENDING_REVIEW`, and the earlier decision survives in `audit_log`. A rejected registration stays a business profile; a rejected upgrade returns the profile to `INDIVIDUAL` with the company fields cleared, because the company-field constraint forbids them on an individual profile. Approval gates business privileges and never changes `account.role`. Option 1 was rejected because it would duplicate the company fields or need a second identity for the same company. Option 3 was rejected because the decision has to be readable from the row, not only from a trail someone has to join.
 
-**Package status: Pending Review.**
+## AD-36 Email delivery: Django's SMTP backend, after the transaction commits
+
+**Status:** **Approved** with the package on 10 December 2026. It adds no capability the approved flows do not already require: a password reset, an email change and a self-reactivation each need one message delivered to one address.
+
+**Context.** Three approved flows depend on email, and version 1.2 designed none of the delivery: no component owned sending, no transport was chosen, no failure behaviour existed, and `backend-modules.md` implied a send inside the transaction that writes the token. The last of those contradicts the package's own rule that nothing slow happens inside a transaction.
+
+**Options considered.**
+1. Django's SMTP backend against a transactional provider, sending after the commit, with one retry and a logged failure.
+2. A provider HTTP API behind a small adapter module, called after the commit.
+3. Send inside the request transaction, as the service catalogue read in version 1.2.
+
+**Decision.** Option 1. `accounts/mail.py` renders the message and sends it from a callback registered with `transaction.on_commit`. One retry, then the failure is logged at error level. The development and test settings use the console and in-memory backends, so no provider is needed to run the project.
+
+**Consequences.** The token row is committed before the message leaves, so a provider failure can never roll back a token that the customer will receive, and a provider success can never leave a live link with no row behind it. A failed send is invisible to the caller, because the contract answers `202` whether or not delivery succeeded; the remedy is to request the link again, which invalidates the previous token for that purpose, so no resend endpoint is invented. The deployment gains a configuration surface: `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS` and `DEFAULT_FROM_EMAIL`, all with placeholders in `.env.example`. No `notifications` module is created: the only messages the system sends are account links, all of them sent by account flows, and a module for one function would add a dependency edge and suggest a capability the scope does not have. Option 2 was rejected because it buys provider portability the project does not need at this size, at the cost of a module and a retry path of its own. Option 3 was rejected because it holds row locks during a network call and couples token creation to provider availability.
+
+## AD-37 Customer reactivation is a Super Admin capability
+
+**Status:** **Approved**, by the permission matrix section 5.2, decision A-17 and the contract's `API-072`. This record removes a contradiction in the architecture rather than deciding anything new.
+
+**Context.** The access matrix in `authentication-authorization.md` gave an ordinary Admin "read, suspend, reactivate, deactivate" on customer accounts, and the endpoint map let an Admin set a customer's status to `ACTIVE`. The approved permission matrix and the approved contract both reserve reactivation to a Super Admin, and only from `SUSPENDED`. An implementer reading only the architecture would have built the wider rule.
+
+**Options considered.**
+1. Follow the approved sources: an Admin may suspend and deactivate under `customers.deactivate`; only a Super Admin may reinstate.
+2. Give Admins reinstatement and change the approved decision.
+
+**Decision.** Option 1.
+
+**Consequences.** Two rows of the architecture change: the access matrix and `PATCH customers/{id}/`. Suspension stays a two-person control, because the administrator who suspends cannot quietly restore the account. A customer who closed their own account is never restored by an administrator at all: that path is `auth/reactivate/`, which requires the password and an emailed single-use token. The same governance principle applies to administrator accounts through `PATCH admin/accounts/{id}/`, which is Super Admin only and refuses the caller's own account and the last active Super Admin. Option 2 was rejected because it weakens a recorded decision for operational convenience and would have to be changed in the matrix, the contract and the tests.
+
+## AD-38 The four operations the contract adds are designed here
+
+**Status:** **Approved** with the package on 10 December 2026, and consistent with the approved contract: none of the four changes a rule the owner has decided.
+
+**Context.** The approved contract adds four operations to the endpoint map: `POST auth/reactivate/` (UC-AA-25), `POST me/close/` (UC-AA-16), `POST cart/merge/` (UC-AA-24) and `PATCH admin/accounts/{id}/` (UC-AA-19). Version 1.2 mentioned them in a footnote and designed none of them: no endpoint row, no service function, no screen, and no permission entry. The module boundaries and the service layer were therefore never checked against four approved operations.
+
+**Options considered.**
+1. Design all four now, in the same package.
+2. Approve the package for the 80 mapped operations and defer the four.
+
+**Decision.** Option 1. Each one gets an endpoint row, a service function in `backend-modules.md` section 8, a permission rule, a workflow and a screen: `accounts.request_reactivation` and `accounts.confirm_reactivation`, `accounts.close_account`, the existing `cart.merge_guest_cart`, and `accounts.set_admin_status`.
+
+**Consequences.** The endpoint map covers all 84 approved operations in 77 rows, and `backend-modules.md` owns a function for every one of them. Three flows that touch credentials and sessions are now written down rather than assumed: the reactivation opens no session, the closure requires the current password and refuses while an obligation is outstanding, and administrator reinstatement restores permissions but never sessions. Deferring would have meant a package that cannot be implemented against its own contract. Option 2 was rejected because it leaves a security-sensitive flow and the mechanism behind administrator suspension undesigned, and the cost of designing them is one section in each of three documents.
+
+## AD-39 The first-sign-in password gate is a DRF permission class
+
+**Status:** **Approved** with the package on 10 December 2026, implementing the approved `AQ-05` gate.
+
+**Context.** `AQ-05` requires a first-sign-in password change, and the contract answers `403 PASSWORD_CHANGE_REQUIRED` on every authenticated operation except four. Version 1.2 mentioned the gate once, in a status column, and gave it no owner: no permission class, no middleware, no service. An implementer had no place to put it.
+
+**Options considered.**
+1. A DRF permission class, listed in `DEFAULT_PERMISSION_CLASSES` after `IsAuthenticated`, with the four exemptions declared on their views.
+2. Middleware.
+3. An authentication class.
+
+**Decision.** Option 1.
+
+**Consequences.** The gate applies to every authenticated endpoint without each view having to remember it, and a new endpoint is covered the day it is written. The four exemptions are visible in one place, on the four views, so a reviewer can check them against the contract. `auth/me/` returns `must_change_password`, which is what lets the frontend route a new administrator to the change screen instead of showing a dashboard where every call answers `403`. Option 2 was rejected because middleware cannot see the resolved view or the DRF user reliably and would have to re-parse the token. Option 3 was rejected because it would make an authorization rule part of establishing identity, so a blocked request would look unauthenticated when it is authenticated and refused.
+
+## AD-40 Rate-limit counters live in Django's database cache
+
+**Status:** **Approved** with the package on 10 December 2026.
+
+**Context.** `authentication-authorization.md` requires the sign-in, reset, reactivation and write limits to be counted across every application process, because the deployment may run more than one. Version 1.2 said "counted in the database", and the approved schema has no table that counts anything: `audit_log` is append-only with `INSERT` and `SELECT` only. A cache server contradicts AD-23, and per-process counters are weaker than the document claims.
+
+**Options considered.**
+1. A new business table through an approved schema revision, with a cleanup job.
+2. A shared cache server, which contradicts AD-23.
+3. Per-process counters in memory, which weaken the limit to "N per process".
+4. Django's database cache: counters stored in a Django-owned cache table inside the same database, written through the cache backend DRF's throttling classes already use.
+
+**Decision.** Option 4.
+
+**Consequences.** One count across every application process, no second service, no broker and no new business table, so AD-23 stands. The cache table is Django infrastructure created by `manage.py createcachetable`; it is not one of the approved 27 tables, no module reads it, and no workflow depends on its contents, so the approved schema is untouched. Django culls expired entries on writes, and the counters are kept for seven days (AD-41), which is enough for a limit measured in minutes. The costs are honest: one write per throttled attempt, and a counter store that lives and dies with the database, which is the right trade at this size. Option 1 was rejected because it needs a schema revision and a cleanup job for data that is disposable. Option 2 was rejected because it contradicts an approved decision. Option 3 was rejected because a limit that only holds inside one process is not the control the document describes.
+
+## AD-41 Backup, restore and retention
+
+**Status:** **Approved** by the project owner on 10 December 2026.
+
+**Context.** The system issues invoices, and nothing in version 1.2 said how the database behind them is protected or how long any of it is kept. The audit trail makes the question sharper: after the contract widened it to customer sign-in events, it holds personal data and grows with customer traffic.
+
+**Options considered.**
+1. A nightly logical dump to a second location, kept for thirty days, with one restore rehearsed before go-live.
+2. Continuous archiving with point-in-time recovery.
+3. Whatever the hosting provider offers, decided at deployment.
+
+**Decision.** Option 1. A nightly `pg_dump` in custom format, written outside the application host, kept for thirty days. One restore is rehearsed before go-live. `audit_log` rows are kept for twelve months. The throttle cache counters are kept for seven days.
+
+**Consequences.** The recovery point objective is up to twenty-four hours and the recovery time objective is a few hours; both are acceptable for a trading system of this size and are stated here so nobody assumes better. The nightly job is a third scheduled task beside the two expiry commands, run by the same host scheduler. Retention is a maintenance concern, not an application one: the application's database role keeps `INSERT` and `SELECT` on `audit_log` and no `DELETE`, so the twelve-month rule is applied by a scheduled maintenance task running under a separate role that holds `DELETE` on that one table. `API-081` stays true as written, because it describes the API: no endpoint deletes an audit row, and none ever will. The throttle counters need no job of their own, because they live in the cache table Django prunes on write. Option 2 was rejected because the volume does not justify the operational care it needs. Option 3 was rejected because a recovery promise made by a hosting provider is not a decision this package can record.
+
+## AD-42 Performance and monitoring targets
+
+**Status:** **Approved** by the project owner on 10 December 2026.
+
+**Context.** The package explained pagination, indexes and locking and stated no target, so "fast enough" was a matter of opinion at review time and no regression could be called a regression.
+
+**Options considered.**
+1. State targets now, measured at the application, with an alert on any server error and a slow-query log.
+2. Defer the numbers to the deployment phase.
+3. Adopt a framework's generic targets without measuring them.
+
+**Decision.** Option 1. p95 under 800 ms for catalog reads, p95 under 1.5 s for checkout, an alert on any 5xx response, and a slow-query log for any statement above 200 ms.
+
+**Consequences.** The targets are measured where the user feels them, at the reverse proxy and the application, not on a developer machine. The slow-query log is a PostgreSQL setting (`log_min_duration_statement` at 200 ms), so it costs nothing in application code. The 5xx alert needs one small external check of the health endpoint plus the error log, which is the only monitoring this package requires. A catalog read means a list or a detail response, both already paginated and indexed. Nothing in the design has to change to meet these numbers; what changes is that a future change which breaks one of them is now visible. Options 2 and 3 were rejected because a target set after the code is written is a description of the code, not a requirement.
+
+## AD-43 The Django admin site is a development tool
+
+**Status:** **Approved** by the project owner on 10 December 2026.
+
+**Context.** Django ships an admin site, and the question of whether it is a second operational interface had never been answered. Two administrative interfaces mean two permission models, two audit paths and a way around the dashboard's rules.
+
+**Options considered.**
+1. Enable it in production for superusers.
+2. Disable it entirely.
+3. Register models for development debugging only, and never route it in production.
+
+**Decision.** Option 3. The admin site is available with `DEBUG` on, for local inspection, and production settings do not route `/django-admin/` at all.
+
+**Consequences.** The React dashboard is the only operational interface, which is what makes the permission model, the audit trail and the password gate single and checkable. A production incident is diagnosed through the API, the logs and the database, not through an interface that bypasses every rule this package states. Option 1 was rejected because the admin site would let a superuser change rows without a service, an audit row or a permission check. Option 2 was rejected because local inspection of a fixture is genuinely useful during development.
+
+**Package status: Approved by the project owner on 10 December 2026.**
