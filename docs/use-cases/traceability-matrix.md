@@ -126,6 +126,7 @@ Every use case, the database entities it touches, and the architecture component
 | UC-AA-19 | Super Admin | BR1 to BR5 | `account.status`, `account.token_version`, every `session` and `refresh_token` of the target, `audit_log` | `IsSuperAdmin`, `accounts.revoke_family`, the self suspension and last Super Admin guards |
 | UC-AA-20 | Admin, Super Admin | BR1 to BR5 | `account.password`, every `refresh_token` of the target, `account_token` with `purpose = 'PASSWORD_RESET'`, `audit_log` | Password reset service, `IsSuperAdmin` for the assisted path, reset throttle |
 | UC-AA-21 | Super Admin | BR1 to BR5 | `audit_log` | `IsSuperAdmin`, an append only read model, no update and no delete endpoint |
+| UC-AA-25 | Customer | BR1 to BR5 | `account.status`, `account.token_version`, `audit_log` | Reactivation service, `ck_account_status`, identity verification, append-only transition record |
 | UC-AA-22 | Guest | BR1 to BR5 | `category`, `category_translation`, `product`, `product_translation`, `product_image`, `inventory` (read only), `language` | `AllowAny`, the public product serializer that omits price and quantity, the translation fallback mixin |
 | UC-AA-23 | Guest | BR1 to BR4 | None. Browser storage only (A32) | The React cart store, no endpoint |
 | UC-AA-24 | Customer | BR1 to BR5 | `cart`, `cart_item`, `product`, `inventory` | `cart.merge_guest_cart` in one transaction with row locks |

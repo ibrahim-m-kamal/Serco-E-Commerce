@@ -86,6 +86,11 @@ Source abbreviations: **G1** to **G7** are the seven groups of the phase brief, 
 | D-53 | Business privileges may include Business RFQ and Business Account Information. Approval introduces no special pricing, and bulk purchasing runs through RFQ | G4 | UC-AA-02, UC-AA-14, matrix 6 | Applied |
 | D-54 | The session model supports user reference, session identifier, refresh hash, token family identifier, created, last used, expiry and revocation timestamps, device information and revocation reason, with minimised device metadata | §5 | UC-AA-08, matrix 2 | Applied. `session` and `refresh_token.session_id` (C-04 and C-05 resolved) |
 | D-55 | Guest appears as an actor in the relevant use case diagrams | G4 | Diagrams section 1 | Applied |
+| D-56 | Stock is reserved when an order is placed and deducted when the order is confirmed, and available stock is on hand minus reserved, so a placed order never drives availability below zero | — | `inventory`, `stock_movement`, `ck_inventory_reserved_within_stock`, `ix_inventory_available`; `database-schema.md` section 10 | Approved, 9 December 2026 |
+| D-57 | Accepting a quotation creates the order, at the quoted prices | — | `sales_order.quotation_id` nullable and unique, `quotation.status`; `database-schema.md` section 10 R1 | Approved, 9 December 2026 |
+| D-58 | Super Admin is `is_superuser` on an `ADMIN` account, and only a Super Admin creates administrators; escalation is prevented in the application layer, not by the column | — | `account.is_superuser`, `ck_account_role_staff`, `ck_account_superuser_staff`; `database-schema.md` section 10 R2 | Approved, 9 December 2026 |
+| D-59 | The cart belongs to the customer, not to a session: a second sign-in shares the same cart, and signing out of one device does not empty it | — | `cart.customer_id` unique; `database-schema.md` section 10 R3; UC-AA-23, UC-AA-24 | Approved, 9 December 2026 |
+| D-60 | Egyptian electronic invoicing is out of scope for v1.0, and invoice immutability and the void rule stay as specified | — | invoice tables unchanged; `database-schema.md` section 10 R4 | Approved, 9 December 2026 |
 
 ### 2.2 The project owner's answers of 9 December 2026
 

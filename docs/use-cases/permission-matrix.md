@@ -97,6 +97,7 @@ Notes on axis A:
 | Request a change to legal company information | n/a | n/a | Y | Y | Y | n/a | n/a |
 | Submit a business upgrade request | n/a | Y | n/a | n/a | n/a | n/a | n/a |
 | Close own account | n/a | O | O | O | O | N | N |
+| Reactivate own voluntarily deactivated account (UC-AA-25) | n/a | O **own only** | O **own only** | O **own only** | O **own only** | N | N |
 | Write `role`, `is_staff` or `is_superuser` through any profile endpoint | n/a | N | N | N | N | N | N |
 
 ### 5.2 Customer administration
@@ -107,7 +108,8 @@ Notes on axis A:
 | Read a customer's profile and company data | n/a | N | N | N | N | Y `+` | Y |
 | Approve or reject a business registration (UC-AA-03) | n/a | N | N | N | N | Y `+` | Y |
 | Approve or reject a legal company information change | n/a | N | N | N | N | Y `+` | Y |
-| Deactivate or reactivate a customer account | n/a | N | N | N | N | Y `+` | Y |
+| Deactivate a customer account | n/a | N | N | N | N | Y `+` | Y |
+| Reactivate a customer account | n/a | N | N | N | N | N **never** | Y **suspended only** |
 | Change a customer's business approval status directly, without a review | n/a | N | N | N | N | N | N |
 
 ### 5.3 Administrator governance
@@ -195,7 +197,7 @@ The catalogue is a closed set defined in code, and it is what makes "never a Sup
 | Code | Operation | In the Admin baseline | Deniable | Grantable beyond the baseline |
 | --- | --- | --- | --- | --- |
 | `customers.read` | List and read customers | Yes | Yes | n/a, already in the baseline |
-| `customers.deactivate` | Deactivate or reactivate a customer account | Yes | Yes | n/a |
+| `customers.deactivate` | Deactivate a customer account, and reactivate one a Super Admin suspended | Yes | Yes | n/a |
 | `customers.business.review` | Approve or reject a business registration | Yes | Yes | n/a |
 | `customers.legal.review` | Approve or reject a legal company information change | Yes | Yes | n/a |
 | `orders.manage` | Confirm, reject, cancel, deliver | Yes | Yes | n/a |

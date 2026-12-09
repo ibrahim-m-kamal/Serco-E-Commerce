@@ -40,6 +40,7 @@ The registers this map refers to are in `decision-and-conflict-register.md`: `A-
 | A-11 | Three account states in a column | `account.is_active` removed, `account.status` added, two check constraints and one index renamed |
 | A-12 | An email change revokes every session | The email change transaction, and the revocation reason set |
 | A-13 | Guest availability is on hand minus reserved, in stock above zero | No schema change; the definition is stated once and traced |
+| A-11 | Customer self-reactivation | New use case UC-AA-25 with its catalogue, permission-matrix and traceability rows; the transition recorded in `audit_log` |
 
 ## 3. Change map: database package
 

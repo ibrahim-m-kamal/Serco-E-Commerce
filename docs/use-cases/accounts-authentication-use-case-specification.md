@@ -129,6 +129,7 @@ Identifiers used inside a use case are defined in `README.md` and, for the new o
 | UC-AA-22 | Browse the Public Catalog as a Guest | 7 Guest access | Guest | D-46, D-47, R11 |
 | UC-AA-23 | Manage the Guest Cart | 7 Guest access | Guest | D-48, A32, O3 |
 | UC-AA-24 | Merge the Guest Cart at Sign-In | 7 Guest access | Customer | D-49, D-50, O3 |
+| UC-AA-25 | Customer Self-Reactivation | 5 Profile management | Customer | A-11 |
 
 Twenty four use cases. Group 4, role based authorization, has no use cases of its own and section 9 explains why: authorization is a constraint on every use case, not a user goal, and modelling it as a use case would produce a use case that no actor ever initiates.
 
@@ -1531,6 +1532,41 @@ The rules that Group 4 fixes, stated once:
 3. The server decides everything about the merged line: price, availability and quantity cap. The submitted list carries identifiers and quantities only.
 4. The merge is one request and one transaction.
 5. The browser cart is cleared only after a successful merge.
+
+
+### UC-AA-25 Customer Self-Reactivation
+
+| Field | Value |
+| --- | --- |
+| Use case ID | UC-AA-25 |
+| Group | 5, Profile management |
+| Goal | A customer who closed their own account restores it after proving they own it, without an administrator acting for them. |
+| Primary actor | Customer |
+| Supporting actors | `accounts` module, audit log |
+| Preconditions | The account exists, its `status` is `DEACTIVATED`, and the transition into that state was the customer's own voluntary closure, not an administrative one. |
+| Trigger | The former customer asks to reactivate the account and confirms it. |
+| Related decisions | A-11, D-56 |
+| Related requirements | `authentication-authorization.md` sections 3.4 and 16; `database-schema.md` section 3.1 |
+| Related non functional requirements | NFR-AA-07, NFR-AA-09, NFR-AA-11 |
+| API operations | No reactivation endpoint exists yet. It is specified in `api-architecture.md` as a public, unauthenticated request that issues no session. |
+| Security constraints | No session is issued by the flow itself. The account status is read from the row, never from the token. An Admin can never perform the transition. A `SUSPENDED` account cannot use this route at all. |
+
+**Main success scenario**
+
+1. The former customer opens the reactivation page and enters the account email and password.
+2. The system verifies the credentials without issuing a session, and reads `account.status`. A wrong password gets the same generic refusal as a normal sign-in failure, so the flow never discloses whether an account exists or what state it is in.
+3. The system confirms the status is `DEACTIVATED` and that the last recorded transition into it was made by the customer.
+4. The system shows the closure date and the recorded reason, and asks for explicit confirmation.
+5. On confirmation, in one transaction, the system sets `account.status = 'ACTIVE'` and raises `account.token_version`, so every token issued before the closure is unusable.
+6. The system writes one `audit_log` row: action `ACCOUNT_REACTIVATED_BY_CUSTOMER`, `target_type = 'ACCOUNT'`, `target_id` the account, `previous_values` carrying the previous status, the new status, `actor_account_id` the account itself, `actor_role` `CUSTOMER`, the reason and the time.
+7. The customer signs in normally afterwards. The reactivation itself creates no session.
+
+**Alternative flows**
+
+- **A1, an administrator attempts the transition.** Refused with 403 and an `audit_log` row with `outcome = 'FAILURE'`, because an Admin must never reactivate a customer account the customer closed.
+- **A2, the account is `SUSPENDED`.** Refused with 403, and the message names the route that applies: only a Super Admin may reactivate a suspended account.
+- **A3, the customer does not confirm.** Nothing changes and no audit row is written.
+- **A4, the credentials are wrong.** Generic refusal, no status disclosure, and the failed attempt is recorded as a failed sign-in.
 
 ## 13. Non functional requirements referenced by this specification
 
