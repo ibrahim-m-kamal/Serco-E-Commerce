@@ -4,9 +4,9 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `traceability-matrix.md` |
-| Package | Use Case Design Package (Accounts and Authentication) v1.1 |
-| Version | 1.1 |
-| Status | **Pending Review** |
+| Package | Use Case Design Package (Accounts and Authentication) v1.3 |
+| Version | 1.3 |
+| Status | **Approved** by the project owner on 10 December 2026 |
 | Date | 9 December 2026 |
 | Depends on | `accounts-authentication-use-case-specification.md`, `permission-matrix.md`, `docs/database/database-schema.md` section 13, `docs/architecture/architecture-decisions.md` |
 | Scope | Requirement, use case, actor, business rule, database entity and architecture component traceability for this domain |
@@ -272,4 +272,4 @@ The 28 rules in `database-schema.md` section 13 are `RB-01` to `RB-28` with the 
 | 7 | Requirements from other domains are named as out of scope rather than as gaps | Passed. Section 2.2 |
 | 8 | The recommendation does not fabricate identifiers | Passed. Section 7 proposes a scheme and a mapping, and adopts neither unilaterally |
 
-**Document status: Pending Review. Package status: Pending Review.**
+**Document status: Approved. Package status: Approved by the project owner on 10 December 2026.**
