@@ -4,9 +4,9 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `decision-change-map.md` |
-| Package | Use Case Design Package (Accounts and Authentication) v1.1 |
-| Version | 1.1 |
-| Status | **Pending Review** |
+| Package | Use Case Design Package (Accounts and Authentication) v1.3 |
+| Version | 1.3 |
+| Status | **Approved** by the project owner on 10 December 2026 |
 | Date | 9 December 2026 |
 | Purpose | One table per decision, showing every document, section and element that changed because of it, so no change has to be found by searching |
 | Scope | Documentation only. No application code, no migration, no database connection |
