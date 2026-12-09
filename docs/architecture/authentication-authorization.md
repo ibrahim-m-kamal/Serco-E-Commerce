@@ -280,7 +280,7 @@ These events are rows in `audit_log`, one row per action, written in the same tr
 
 The table is append-only: the application's database role holds `INSERT` and `SELECT` on it and no `UPDATE` or `DELETE`, so an endpoint cannot rewrite history even if one were written to try. `ck_audit_log_no_secrets` rejects a value map that carries a credential key, so a password, a hash or a token cannot reach the trail by accident. `previous_values` and `new_values` hold only the fields that changed, and `target_label` keeps the row readable after the target is renamed or removed.
 
-The action codes are defined in one module and listed in `docs/use-cases/decision-and-change-map.md`; the database checks their shape rather than holding a closed list, because the set grows with each phase and a missing enum value would fail a real administrative action at run time.
+The action codes are defined in one module and registered in `docs/api/api-authentication-authorization.md` section 8; the database checks their shape rather than holding a closed list, because the set grows with each phase and a missing enum value would fail a real administrative action at run time.
 
 ### 8.8 Headers and transport
 
@@ -499,7 +499,7 @@ A sensitive operation is one where a stolen or stale token does real damage, so 
 1. **Credential changes.** Password change, password reset and email change.
 2. **Permission and authorization changes.** Granting, revoking or modifying a role or a custom permission.
 3. **Account status changes.** Deactivation, reactivation, suspension and unsuspension.
-4. **Super Admin-assisted password resets.** The assisted reset in UC-AA-19.
+4. **Super Admin-assisted password resets.** The assisted reset in UC-AA-20.
 5. **Audit Log access, including reads.** Every read of `audit_log` is itself an audited action.
 6. **Session management.** Revoking one session, or all sessions.
 
