@@ -4,10 +4,10 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `permission-matrix.md` |
-| Package | Use Case Design Package (Accounts and Authentication) v1.3 |
-| Version | 1.3 |
-| Status | **Approved** by the project owner on 10 December 2026 |
-| Date | 9 December 2026 |
+| Package | Use Case Design Package (Accounts and Authentication) v1.4 |
+| Version | 1.4 |
+| Status | **Approved** by the project owner on 10 December 2026, at version 1.4 after the independent review recorded in `decision-and-conflict-register.md` section 7 |
+| Date | 10 December 2026 |
 | Depends on | `docs/architecture/authentication-authorization.md` sections 10 and 11, `docs/database/database-schema.md` sections 3.1 and 3.2, `accounts-authentication-use-case-specification.md` |
 | Scope | Who may do what in the Accounts and Authentication domain, separated into four axes |
 
@@ -94,11 +94,14 @@ Notes on axis A:
 | Update own profile, contact and personal fields | n/a | O | O | O | O | O | O |
 | Manage own address book, including the default address | n/a | O | O | O | O | O | O |
 | Update legal company information directly | n/a | n/a | N | N | N | n/a | n/a |
-| Request a change to legal company information | n/a | n/a | Y | Y | Y | n/a | n/a |
+| Request a change to legal company information | n/a | n/a | N | N | N | n/a | n/a |
 | Submit a business upgrade request | n/a | Y | n/a | n/a | n/a | n/a | n/a |
 | Close own account | n/a | O | O | O | O | N | N |
 | Reactivate own voluntarily deactivated account (UC-AA-25) | n/a | O **own only** | O **own only** | O **own only** | O **own only** | N | N |
 | Write `role`, `is_staff` or `is_superuser` through any profile endpoint | n/a | N | N | N | N | N | N |
+| Edit legal company information on the profile endpoint | n/a | n/a | N | N | N | n/a | n/a |
+
+**Legal company information is read only in this release.** The approved contract records that the change-request and approval flow has no storage and no endpoint (`AQ-06`, `api-authentication-authorization.md` section 7.1), so a write is refused with `400 FIELD_NOT_WRITABLE` and the rows above are `N` rather than a capability. The rule that a legal change needs approval (D-33) is unchanged and is carried by UC-AA-14 A1; what is deferred is the mechanism.
 
 ### 5.2 Customer administration
 
@@ -107,7 +110,7 @@ Notes on axis A:
 | List and search customers | n/a | N | N | N | N | Y `+` | Y |
 | Read a customer's profile and company data | n/a | N | N | N | N | Y `+` | Y |
 | Approve or reject a business registration (UC-AA-03) | n/a | N | N | N | N | Y `+` | Y |
-| Approve or reject a legal company information change | n/a | N | N | N | N | Y `+` | Y |
+| Approve or reject a legal company information change | n/a | N | N | N | N | Y `+` (deferred, `AQ-06`) | Y (deferred, `AQ-06`) |
 | Deactivate a customer account | n/a | N | N | N | N | Y `+` | Y |
 | Reactivate a customer account | n/a | N | N | N | N | N **never** | Y **suspended only** |
 | Change a customer's business approval status directly, without a review | n/a | N | N | N | N | N | N |
@@ -170,12 +173,12 @@ Business eligibility is a separate axis because it changes what an already autho
 | Account state | Sign in | Refresh | Ordinary protected request with a live access token | Sensitive operation | Existing sessions |
 | --- | --- | --- | --- | --- | --- |
 | Active | Allowed | Allowed | Allowed within role and eligibility | Allowed within role, after a session and status re-check | Live |
-| Deactivated or suspended | **Denied** | **Denied** | **Refused immediately**, whatever the access token says | Refused | Every session revoked with `ACCOUNT_DEACTIVATED` or `ADMIN_REVOKED` |
+| Deactivated or suspended | **Denied** | **Denied** | **Refused immediately**, whatever the access token says | Refused | Every session revoked with `ACCOUNT_SUSPENDED` (suspension) or `ACCOUNT_DEACTIVATED` (deactivation) |
 | Closed by the customer | Denied | Denied | Refused immediately | Refused | Every session revoked with `ACCOUNT_DEACTIVATED` |
 
 **Why "immediately" is achievable.** The permission classes read `role`, `is_staff` and `status` from the `account` row on every request, so a suspension takes effect at the next request rather than at the next token expiry (`authentication-authorization.md` section 2). This is the one place where the architecture deliberately pays a primary-key read per request.
 
-**The exception the brief names, and what it costs.** Ordinary requests may continue on an already issued access token after a session is revoked, because revoking a session does not reach into a JWT already issued. A suspended or deactivated account is the explicit exception: every protected request is refused at once. A password change is the third case, and it needs `account.token_version` to invalidate live access tokens immediately (C-06 resolved).
+**The window the brief names, and how it is closed.** A revoked session's access token is refused at the very next request, because every authenticated request validates the session row named by `sid` (`authentication-authorization.md` section 17; `api-contract-specification.md` section 3, checks 3 and 4). The earlier statement in this document, that an ordinary request may continue on an already issued access token after its session is revoked, is withdrawn: it described the v1.1 design and contradicts the approved architecture and the approved contract. `account.token_version` remains the account-wide lever for a credential change or a forced sign-out, and one write invalidates every token of the account (C-06 resolved).
 
 **Suspension and deactivation are two stored states.** `account.status` holds `ACTIVE`, `SUSPENDED` and `DEACTIVATED` (Q-10a, answered on 9 December 2026). Both inactive states deny every protected request, and the difference is the one that matters operationally: a suspension is a reversible hold and a deactivation is a closure. Each is recorded with its reason in `audit_log`.
 
@@ -215,7 +218,7 @@ The catalogue is a closed set defined in code, and it is what makes "never a Sup
 | `admins.suspend` | Suspend or reactivate an administrator | No | n/a | **Never** |
 | `admins.reset` | Perform an assisted password reset | No | n/a | **Never** |
 
-**The closed set is 18 codes.** The first thirteen predate the owner's `AQ-13` decision, which added `catalog.manage`, `quotations.manage`, `inventory.read`, `invoices.read` and `refunds.process`; `AQ-15` removed `refunds.request`, so it appears nowhere. `docs/api/api-authentication-authorization.md` section 7.1 lists the same 18 codes against the endpoints each one gates, and the two lists must agree: a code here that is missing there, or the reverse, is a defect in one of them.
+**The closed set is 18 codes.** The first eight predate the owner's `AQ-13` decision, which added the five codes that follow them, `catalog.manage`, `quotations.manage`, `inventory.read`, `invoices.read` and `refunds.process`; `audit.read` and the four `admins.*` codes complete the set, and `AQ-15` removed `refunds.request`, so it appears nowhere. `customers.legal.review` is in the catalogue and gates no endpoint in this release, because the flow it belongs to is deferred (`AQ-06`). `docs/api/api-authentication-authorization.md` section 7.1 lists the same 18 codes against the endpoints each one gates, and the two lists must agree: a code here that is missing there, or the reverse, is a defect in one of them.
 
 ### 8.3 What a custom permission can never do
 
@@ -269,7 +272,9 @@ The order matters: a denial beats a grant, so an explicit restriction cannot be 
 | 6 | No column grants a price or a stock quantity to a guest | Passed, sections 5.4 and 9 |
 | 7 | Custom permissions can both restrict and extend the Admin baseline | Passed, section 8.1 and 8.2 |
 | 8 | No custom permission reaches a Super Admin capability | Passed, section 8.2 `Never` rows and section 8.3 |
-| 9 | Every row that depends on a resolved conflict names the column that carries it | Passed. Business eligibility names `customer_profile.approval_status` (C-01), immediate token invalidation names `account.token_version` (C-06), custom permissions name `admin_permission` (C-03), and the account status row names `account.status` (C-04, C-06) |
+| 9 | Every row that depends on a resolved conflict or an owner answer names the column that carries it | Passed. Business eligibility names `customer_profile.approval_status` (C-01), custom permissions name `admin_permission` (C-03), account-wide token invalidation names `account.token_version` (C-06), and the three account states name `account.status` (Q-10a, A-11) |
 | 10 | Every operation named here maps to a use case or is explicitly out of scope | Passed. Section 5.4 names the other domains, and every other row maps to a `UC-AA-nn` |
+| 11 | The matrix agrees with the approved architecture and contract on session revocation | Passed. Section 7 states that a revoked session stops its access tokens at once, which is `authentication-authorization.md` section 17 and `api-contract-specification.md` section 3. The sentence that said the opposite was withdrawn in the review of 10 December 2026 |
+| 12 | The matrix agrees with the approved contract on what is deferred | Passed. The legal information change flow is marked deferred in sections 5.1 and 5.2, and names `AQ-06` |
 
 **Document status: Approved. Package status: Approved by the project owner on 10 December 2026.**
