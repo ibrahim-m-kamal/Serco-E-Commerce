@@ -29,7 +29,7 @@ This document turns the approved architectural endpoint map into a contract that
 | Cart endpoints | Specified | The line-delete response is decided (`AQ-08`) |
 | Order and quotation endpoints | Specified | RFQ eligibility is decided (`AQ-03`) |
 | Billing endpoints | Specified | Payment timing is decided (`AQ-01`); the revenue definition is decided (`AQ-12`) |
-| Administration endpoints | Specified, one flag (`AQ-15`) | The customer reference and the audit read are decided; `refunds.request` needs a meaning before it gates anything |
+| Administration endpoints | Specified | The customer reference, the audit read and the permission catalogue are all decided; `refunds.request` was removed by `AQ-15` |
 | Cross-cutting conventions, errors, traceability | Specified | Determined by the approved documents, with each addition recorded in section 13 |
 
 ## 2. Sources, and what governs when they differ
@@ -219,7 +219,7 @@ The register below is the index of the contract. **84 operations across nine mod
 | API-083 | PATCH | `admin/settings/` | Administration | Admin | Update the store settings |
 | API-084 | GET | `health/` | Administration | Anyone | Liveness check for the deployment |
 
-**On the count.** `api-architecture.md` section 9 closes with "62 endpoints across nine modules". That figure does not match its own table: the section contains 73 rows, and those rows carry 80 method-and-path operations, because thirteen rows list two methods on one path. This document counts operations, and adds the four that the approved use cases require and the map does not contain: `POST auth/reactivate/` (UC-AA-25), `POST me/close/` (UC-AA-16), `POST cart/merge/` (UC-AA-24, `key-workflows.md` section 3.3) and `PATCH admin/accounts/{id}/` (UC-AA-19). 80 + 4 = 84. The discrepancy is recorded in section 12 as a finding in the approved package, and is not corrected there.
+**On the count.** `api-architecture.md` section 9 used to close with "62 endpoints across nine modules", which did not match its own table: the section contains 73 rows, and those rows carry 80 method-and-path operations, because seven rows list two methods on one path. This phase corrected that line to 80 operations, and section 12 records it as finding F-1. This document counts operations, and adds the four that the approved use cases require and the map does not contain: `POST auth/reactivate/` (UC-AA-25), `POST me/close/` (UC-AA-16), `POST cart/merge/` (UC-AA-24, `key-workflows.md` section 3.3) and `PATCH admin/accounts/{id}/` (UC-AA-19). 80 + 4 = 84.
 
 ## 5. Endpoint specifications
 
