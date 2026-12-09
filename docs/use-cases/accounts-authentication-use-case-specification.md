@@ -4,11 +4,11 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `accounts-authentication-use-case-specification.md` |
-| Package | Use Case Design Package (Accounts and Authentication) v1.1 |
-| Version | 1.1 |
-| Status | **Pending Review** |
+| Package | Use Case Design Package (Accounts and Authentication) v1.3 |
+| Version | 1.3 |
+| Status | **Approved** by the project owner on 10 December 2026 |
 | Date | 9 December 2026 |
-| Depends on | `docs/database/database-schema.md` (v1.2, revision 5), `docs/database/data-dictionary.md` (v1.2), `docs/database/ERD.md` (v1.2), `docs/architecture/authentication-authorization.md` (v1.2), `docs/architecture/architecture-decisions.md` (AD-01 to AD-35), `docs/architecture/backend-modules.md` (v1.2), `docs/architecture/api-architecture.md` (v1.2), `docs/architecture/key-workflows.md` (v1.2) |
+| Depends on | `docs/database/database-schema.md` (v1.2, revision 8), `docs/database/data-dictionary.md` (v1.2), `docs/database/ERD.md` (v1.2), `docs/architecture/architecture-overview.md` (v1.3), `docs/architecture/authentication-authorization.md` (v1.3), `docs/architecture/architecture-decisions.md` (v1.3, AD-01 to AD-43), `docs/architecture/backend-modules.md` (v1.3), `docs/architecture/api-architecture.md` (v1.3), `docs/architecture/key-workflows.md` (v1.3), `docs/api/api-authentication-authorization.md` (v1.1) |
 | Use cases | 24, across 7 groups |
 | Scope | Accounts and Authentication only. Documentation and analysis, no implementation. |
 
@@ -1636,4 +1636,4 @@ The requirements baseline is now committed as `docs/project-management/toolhub-r
 | 12 | Every use case that changes state states what must not have changed on failure | Passed. Every failure postcondition is written as a negative |
 | 13 | No business policy has been invented to fill a gap | Passed. Every unresolved policy is a numbered question in the register, and the affected step names it |
 
-**Document status: Pending Review. Package status: Pending Review.**
+**Document status: Approved. Package status: Approved by the project owner on 10 December 2026.**
