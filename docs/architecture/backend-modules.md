@@ -1,4 +1,4 @@
-# ToolHub System Architecture: Backend Modules
+10. A password reset and an email change are driven by one `account_token` row: single use, purpose bound, valid for 15 minutes from issuance, the same lifetime for every purpose (`AQ-16`), stored only as a hash, and consumed by a conditional update inside the transaction that performs the change. An email change takes the new address from the token row, never from the request body.# ToolHub System Architecture: Backend Modules
 
 | Field | Value |
 | --- | --- |
