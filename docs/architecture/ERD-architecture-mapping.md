@@ -4,11 +4,11 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `ERD-architecture-mapping.md` |
-| Package | System Architecture Design Package v1.1 |
-| Version | 1.1 |
-| Status | **Pending Review** |
-| Date | 9 December 2026 |
-| Source | `docs/database/ERD.md`, `docs/database/database-schema.md`, `docs/database/data-dictionary.md` (revision 5, 27 tables, 45 foreign keys) |
+| Package | System Architecture Design Package v1.3 |
+| Version | 1.3 |
+| Status | **Approved** by the project owner on 10 December 2026 |
+| Date | 9 December 2026, corrected and approved 10 December 2026 |
+| Source | `docs/database/ERD.md`, `docs/database/database-schema.md`, `docs/database/data-dictionary.md` (revision 8, 27 tables, 45 foreign keys) |
 | Rule | The database design is unchanged by this document. |
 
 ## 1. Purpose
@@ -105,7 +105,7 @@ The architecture has two dependency graphs, and confusing them is the most commo
 
 A module can be above another in one graph and below it in the other, and that is normal. `localization` is called by `products` (code), while `product_translation` references `product` (data). `billing` is called by `orders` (code), while `invoice` references `sales_order` (data). Neither arrangement is a cycle, because each graph is considered on its own.
 
-**The cross-module foreign keys, in full.** 23 of the 45 foreign keys cross a module boundary. The other 22 are internal to a module and are not listed.
+**The cross-module foreign keys, in full.** 24 of the 45 foreign keys cross a module boundary. The other 21 are internal to a module and are not listed. Version 1.3 added the three the list had left out: `inventory.product_id`, `refund.requested_by_id` and `refund.processed_by_id`. The ownership map in section 5 already treated all three as cross-module, and section 5 item 7 depends on the two refund references, so the count and the list now agree with it.
 
 | Foreign key | From | To | Reads as |
 | --- | --- | --- | --- |
@@ -126,6 +126,9 @@ A module can be above another in one graph and below it in the other, and that i
 | `invoice_item.sales_order_item_id` | `billing` | `orders` | An invoice line bills one order line |
 | `invoice_item.product_id` | `billing` | `products` | A line refers to one product |
 | `payment.sales_order_id` | `billing` | `orders` | A payment belongs to one order |
+| `refund.requested_by_id` | `billing` | `accounts` | One account requested the refund |
+| `refund.processed_by_id` | `billing` | `accounts` | One account completed, failed or rejected it |
+| `inventory.product_id` | `inventory` | `products` | One stock position per product, keyed by the product |
 | `stock_movement.product_id` | `inventory` | `products` | A movement concerns one product |
 | `stock_movement.sales_order_id` | `inventory` | `orders` | A movement was caused by one order |
 | `stock_movement.performed_by_id` | `inventory` | `accounts` | One account performed the adjustment |
@@ -144,13 +147,14 @@ Every one of these is declared in Django as a lazy string reference (`'products.
 
 ## 8. Findings requiring review
 
-These were found while mapping the design. Two of them were text defects inside `docs/database/` and are now corrected there, in revision 4, because the owner asked for the database package to be updated rather than only described. The third is outside this package's authority, and the fourth is closed by the owner's module decision.
+These were found while mapping the design. Three of them were text defects inside `docs/database/` and are now corrected there, in revisions 4 and 6, because the owner asked for the database package to be updated rather than only described. The third is outside this package's authority, and the fourth is closed by the owner's module decision.
 
 | # | Finding | Where | Effect | Recommendation |
 | --- | --- | --- | --- | --- |
 | F1 | Assumption A9 stated that accepting a quotation does not create an order and that "there is no link from `quotation` to `sales_order`". This contradicted relationship 14 in the same document, its decision list, `database-schema.md` section 10 (R1) and section 4.6, all of which define `sales_order.quotation_id` as a unique link created by conversion. | `ERD.md` assumption A9 | Text only. The schema was consistent and supports conversion. | **Corrected in revision 4.** A9 now describes conversion at the quoted prices, and records that the RFQ never touches inventory and that stock moves only when an administrator confirms the resulting order. |
 | F2 | Assumption A26 described order payment status as having four values and then listed the payment-attempt states, mixing the order rollup with the attempt status. | `ERD.md` assumption A26, `database-schema.md` section 3.18 | Text only. No schema effect. | **Corrected in revision 4.** A26 now separates the three columns: `sales_order.payment_status` with four values, `payment.status` with five, and `refund.status` with four. |
 | F3 | Section 11 of the requirements baseline still lists five open decisions that the database design has since answered: stock between order and confirmation, quotation conversion, how Super Admin is represented, cart and sessions, and e-invoicing. Two approved documents therefore disagree about what is still open. | `toolhub-requirements-v2.md` section 11, against `database-schema.md` section 10 | Process risk: a reader may treat an answered question as open, or an open one as answered. | Closed on 9 December 2026. The answers are R1 to R6 of `database-schema.md` section 10 and they are recorded as formal decisions D-56 to D-60 in `decision-and-conflict-register.md`. The baseline file itself is historical and is not rewritten. |
+| F5 | Finding F1 was recorded as corrected in revision 4, but `database-schema.md` assumption A9 still carried the old text in versions 1.1 and 1.2: accepting a quotation creates no order, and there is no link from `quotation` to `sales_order`. That contradicts the same document's A15 and section 4.6, and the document's own revision line claimed the correction was carried. | `docs/database/database-schema.md` assumption A9 | Text only, and it is the text this mapping cites for the conversion link. The DDL was consistent throughout. | **Corrected in revision 7.** A9 now describes conversion at the quoted prices with no inventory effect until an administrator confirms the order, which is what A15 and section 4.6 already said. |
 | F4 | The database package labels its tables with nine module names, including `localization` and `settings`, while the requirements baseline confirms seven backend modules. | `ERD.md` section 2, `database-schema.md` section 1 | A reader cannot tell whether the two extra areas are modules or just groupings. | **Closed in v1.1.** The owner confirmed nine modules and named the ninth `store_settings`. The module name, the Django app and its app label are all `store_settings`; the table name is unchanged. |
 
 **What was checked and found consistent.** All 27 tables have exactly one owner. No table is unowned. No table has two owners. No foreign key is missing from the mapping. The ownership assignment introduces no new relationship, and no module owns a table whose rules it does not decide.
@@ -162,4 +166,4 @@ These were found while mapping the design. Two of them were text defects inside 
 - No module in the confirmed list, and no additional module beyond the two proposed in AD-06.
 - No implementation: no model, no migration, no SQL statement, no repository push.
 
-**Package status: Pending Review.**
+**Package status: Approved by the project owner on 10 December 2026.**
