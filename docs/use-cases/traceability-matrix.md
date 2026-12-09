@@ -28,7 +28,7 @@ Two decisions follow, and both are recorded as findings rather than fixes:
 1. **This package traces to `R-n`, defined as rule n of the requirements baseline v2 section 8 as quoted in `database-schema.md` section 13.** That is a real reference to real text that exists in the repository. It is not an invented identifier.
 2. **Where a requirement comes from the phase brief rather than from the baseline, it is traced to its decision record `D-nn`, not to an `R-n`.** Several Accounts and Authentication requirements, including multi device session management and custom administrator permissions, have no counterpart in the 28 rules, because the baseline predates them. Pretending otherwise would be the fabrication the brief forbids.
 
-The recommendation for closing the gap permanently is in section 7. It is conflict C-09 and question Q-08, both still open: the baseline was not committed in this phase.
+The gap is closed: the project owner approved committing the baseline, and it is committed verbatim as `docs/project-management/toolhub-requirements-v2.md` (A-20, C-09). It carries no requirement identifiers, so the trace below keeps citing its section and rule numbers and no substitute identifier is invented. Section 7 records what that means for the proposed scheme.
 
 ## 2. The requirement sources that actually exist
 
@@ -210,7 +210,7 @@ These are the conflicts. Each has a full record in `decision-and-conflict-regist
 
 ## 7. Proposed identifier scheme
 
-The brief asks for a recommendation rather than a fabricated scheme. Here is one, offered for adoption when the baseline is committed.
+The brief asks for a recommendation rather than a fabricated scheme. Here is one, offered for adoption if the owner ever numbers the baseline. The baseline is now committed and carries no identifiers, so this scheme stays a proposal and is not applied.
 
 ### 7.1 What to commit
 
@@ -226,6 +226,8 @@ A single file, `docs/project-management/requirements-baseline-v2.md`, holding th
 | `AC-nn` | Actor definition | `AC-04 Super Admin` | Matches the database representation |
 
 ### 7.3 How the existing rule numbers map
+
+**Updated 9 December 2026.** The committed baseline carries 25 numbered rules in its section 8, while `database-schema.md` section 13 traces 28. Rows 26 to 28 of that section have no source in the committed file, which is conflict C-11. Nothing was renumbered and no identifier was invented.
 
 The 28 rules in `database-schema.md` section 13 would become `BR-01` to `BR-28` with the same order and the same subjects, so every existing citation in the database package remains valid after a mechanical substitution. This package would then replace `R-n` with `BR-nn` in one pass, and nothing else would change.
 

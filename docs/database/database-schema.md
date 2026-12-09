@@ -1925,13 +1925,13 @@ The design questions this document raised are answered and recorded in section 1
 
 | # | Open question | What it would change if answered | Where it is tracked |
 | --- | --- | --- | --- |
-| 1 | Does a business account need exactly one contact person, or may it have several? | One contact person today. Several would need a `customer_contact` table and the three `contact_person_*` columns would move to it. | `docs/use-cases/decision-and-conflict-register.md`, Q-11 |
-| 2 | May a customer close their account while an order is pending or an invoice is unpaid? | A closure rule in the service layer. If closure must be blocked, `account.status` keeps `DEACTIVATED` and the refusal is a service check, not a constraint. | Q-12 |
-| 3 | Must an administrator change their password at first sign-in? | One nullable `account.password_changed_at`, plus a check in the sign-in service. Nothing else moves. | Q-13 |
-| 4 | Is reading the audit trail itself a grantable permission, or never grantable to an ordinary administrator? | Whether `audit.read` appears in the `admin_permission` catalogue. The table is unchanged either way. | Q-14, Q-14b |
-| 5 | Should a reset or a sign-in be checked against an external list of compromised passwords? | An outbound dependency at reset time and possibly a settings row. No column change. | Q-15 |
+| 1 | Does a business account need exactly one contact person, or may it have several? | One contact person today. Several would need a `customer_contact` table and the three `contact_person_*` columns would move to it. | `docs/use-cases/decision-and-conflict-register.md`, Q-11, answered as A-14 |
+| 2 | May a customer close their account while an order is pending or an invoice is unpaid? | A closure rule in the service layer. If closure must be blocked, `account.status` keeps `DEACTIVATED` and the refusal is a service check, not a constraint. | Q-12, answered as A-15 |
+| 3 | Must an administrator change their password at first sign-in? | One nullable `account.password_changed_at`, plus a check in the sign-in service. Nothing else moves. | Q-13, answered as A-16 |
+| 4 | Is reading the audit trail itself a grantable permission, or never grantable to an ordinary administrator? | Whether `audit.read` appears in the `admin_permission` catalogue. The table is unchanged either way. | Q-14, Q-14b, answered as A-17 and A-18 |
+| 5 | Should a reset or a sign-in be checked against an external list of compromised passwords? | An outbound dependency at reset time and possibly a settings row. No column change. | Q-15, answered as A-19 |
 
-Two documentation gaps are recorded rather than fixed, because fixing them means inventing policy: the requirements baseline v2 is not in this repository, so section 13 traces to its section 8 rule numbers as they are quoted elsewhere in this package and never to invented identifiers (see `docs/use-cases/decision-and-conflict-register.md`, C-09); and the phrase "sensitive operation" is used in the access rules without a definition, so the permission catalogue names operations explicitly instead of relying on the phrase (C-10).
+Two documentation gaps are recorded rather than fixed, because fixing them means inventing policy: the requirements baseline v2 is now committed as `docs/project-management/toolhub-requirements-v2.md`, and section 13 traces to its section 8 rule numbers as they are quoted there and never to invented identifiers (see `docs/use-cases/decision-and-conflict-register.md`, C-09), and committing it showed that section 13 traces three rules the file does not carry (C-11); and the phrase "sensitive operation" is used in the access rules without a definition, so the permission catalogue names operations explicitly instead of relying on the phrase (C-10).
 
 ## 12. Validation performed on this schema
 

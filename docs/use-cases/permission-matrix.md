@@ -125,7 +125,7 @@ Notes on axis A:
 
 **The `never` marks are the core of the escalation rule.** No custom permission can produce them, because the permission catalogue does not contain them (D-24; C-03 resolved by `admin_permission`). A Super Admin capability is reachable only through `is_superuser`, and the only code path that writes `is_superuser` is UC-AA-17.
 
-The audit trail is marked `-` rather than **never**: it is not in the Admin baseline, and a Super Admin could grant it to a named administrator. The brief says only a Super Admin reads the trail; it does not forbid a Super Admin delegating the read. If the owner prefers a hard prohibition, the row becomes **never**, which is Q-14b.
+The audit trail is marked `-` rather than **never**: it is not in the Admin baseline, and a Super Admin could grant it to a named administrator. The brief says only a Super Admin reads the trail; it does not forbid a Super Admin delegating the read. The project owner answered Q-14b on 9 December 2026: a Super Admin may grant `audit.read` to an ordinary administrator, every audit-log read is itself audited, and delegating a capability that is Super-Admin-only is forbidden (A-18). The row therefore stays `-` and never becomes **never**.
 
 ### 5.4 Other domain operations, at the level this phase needs
 
@@ -202,7 +202,7 @@ The catalogue is a closed set defined in code, and it is what makes "never a Sup
 | `inventory.adjust` | Adjust stock | Yes | Yes | n/a |
 | `settings.manage` | Read and update store settings | Yes | Yes | n/a |
 | `dashboard.read` | Read the dashboard summary | Yes | Yes | n/a |
-| `audit.read` | Read the administrative audit trail | **No** | n/a | Yes, by a Super Admin (Q-14b) |
+| `audit.read` | Read the administrative audit trail | **No** | n/a | Yes, by a Super Admin, and every read is audited (A-18, Q-14b) |
 | `admins.create` | Create an administrator account | No | n/a | **Never** |
 | `admins.permissions` | Manage administrator permissions | No | n/a | **Never** |
 | `admins.suspend` | Suspend or reactivate an administrator | No | n/a | **Never** |

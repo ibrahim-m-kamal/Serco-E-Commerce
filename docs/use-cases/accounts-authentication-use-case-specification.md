@@ -132,7 +132,7 @@ Identifiers used inside a use case are defined in `README.md` and, for the new o
 
 Twenty four use cases. Group 4, role based authorization, has no use cases of its own and section 9 explains why: authorization is a constraint on every use case, not a user goal, and modelling it as a use case would produce a use case that no actor ever initiates.
 
-**Status of the dependencies in the last column.** `D-nn` items are design decisions this package took, listed in `decision-and-conflict-register.md`. `C-nn` items are conflicts with the earlier baseline documents: C-01 to C-08 were all resolved by the project owner's answers of 9 December 2026 and the schema now carries each one, C-09 is a documentation gap that is recorded rather than fixed, and C-10 is still open. `Q-nn` items are questions for the owner: Q-01 to Q-10c are answered, Q-11 to Q-15 are still open. Every use case that referenced a resolved conflict now states the table and column that carries it, so a reader can follow the reference into `database-schema.md` without guessing.
+**Status of the dependencies in the last column.** `D-nn` items are design decisions this package took, listed in `decision-and-conflict-register.md`. `C-nn` items are conflicts with the earlier baseline documents: C-01 to C-09 were all resolved by the project owner's answers of 9 December 2026 and the package now carries each one, and C-10 and C-11 are still open. `Q-nn` items are questions for the owner: Q-01 to Q-15 are all answered. Every use case that referenced a resolved conflict now states the table and column that carries it, so a reader can follow the reference into `database-schema.md` without guessing.
 
 ## 5. Cross-cutting behaviour
 
@@ -973,7 +973,7 @@ The rules that Group 4 fixes, stated once:
 **Alternative flows**
 
 - **A1, the actor requests a change to legal company information.** The company name, the tax registration number or the commercial register number is submitted as a change request. The request is recorded and an administrator approves or refuses it. Until it is approved, the stored legal values are unchanged (D-33).
-- **A2, the actor wants a second contact person.** v1.1 stores one contact phone and one contact email. A second contact requires a schema change, which is recorded as Q-11 and is still open with the project owner.
+- **A2, the actor wants a second contact person.** Not offered. The project owner's answer of 9 December 2026 keeps exactly one Contact Person per Business Customer for now (A-14, Q-11). A second contact would need a `customer_contact` table and belongs to a later release, not this one.
 - **A3, the customer is pending or rejected.** Contact fields remain editable. Legal field changes remain available as requests. Business privileges remain withheld until approval (D-05, D-06).
 
 **Exception flows**
@@ -1078,7 +1078,7 @@ The rules that Group 4 fixes, stated once:
 
 **Alternative flows**
 
-- **A1, the customer has an open order or an unpaid invoice.** The system refuses the closure with 409 and lists what must be resolved first, or offers to cancel an order that is still pending. The policy on unpaid invoices is a business decision and is still recorded as Q-12.
+- **A1, the customer has a Pending Order or an Unpaid Invoice.** The system refuses the closure with 409, states the reason, and lists what must be resolved first. When the blocker is a Pending Order the system offers to cancel that order, and cancels it only after the customer confirms explicitly. Automatic cancellation is forbidden (A-15, Q-12).
 - **A2, the customer wants to come back.** Sign in is refused while the account is inactive. Reinstatement is an administrative action on the customer record, not a self-service one.
 
 **Exception flows**
@@ -1097,7 +1097,7 @@ The rules that Group 4 fixes, stated once:
 1. Closure is deactivation, never deletion. `is_active` is the flag and the row survives (A24, D-36).
 2. Historical orders, invoices and legally required records are retained in full (D-35).
 3. Every session is revoked at closure, so a device that was signed in cannot continue.
-4. Closure does not anonymise the customer. Anonymisation would break the invoice's record of the party, and it is not in scope, and the closure rule is still open as Q-12.
+4. Closure does not anonymise the customer. Anonymisation would break the invoice's record of the party, and it is not in scope. The closure rule itself is the approved rule A-15 (Q-12): refused while a Pending Order or an Unpaid Invoice exists, and a pending order is cancelled only on the customer's explicit confirmation.
 5. The closure is audited.
 
 ## 11. Group 6: Administrator account management and governance
@@ -1132,7 +1132,7 @@ The rules that Group 4 fixes, stated once:
 
 - **A1, the new account is an Admin and not a Super Admin.** `is_superuser = false`, and every Super Admin capability is unreachable for it, including this use case and UC-AA-18.
 - **A2, the new administrator receives restricted permissions.** The Super Admin creates the account here and then applies custom permissions in UC-AA-18.
-- **A3, the Super Admin issues a temporary password.** The account is created and the password is delivered out of band. The first sign in does not force a change in v1.1; forcing it is a recommendation, recorded as Q-13 and still open.
+- **A3, the Super Admin issues a temporary password.** The account is created and the password is delivered out of band. The first sign in forces a change of that temporary password before any other action: approved as A-16 (Q-13).
 
 **Exception flows**
 
@@ -1192,7 +1192,7 @@ The rules that Group 4 fixes, stated once:
 - **E1, the request contains a Super Admin capability code.** The request is refused with 400. The code is not in the catalogue, so the refusal happens at validation and not at enforcement.
 - **E2, the request denies a permission that a security control depends on.** A permission whose denial would bypass a security control or a business invariant is refused. The catalogue marks which codes are non-deniable, and the refusal is explicit rather than silent (D-24).
 - **E3, the acting account is not a Super Admin.** The request is refused with 403.
-- **E4, the target account is suspended.** The change is allowed and takes effect when the account is reinstated. Alternatively the change is refused; the brief does not say, so this is Q-14 and the recommended reading is that it is allowed, because permissions are not the security boundary for a suspended account.
+- **E4, the target account is suspended.** The change is allowed and takes effect when the account is reinstated, because permissions are not the security boundary for a suspended account. Suspending or deactivating the administrator account itself is a separate operation and belongs to a Super Admin alone (A-17, Q-14).
 - **E5, the transaction or the audit write fails.** Nothing changes.
 - **E6, two Super Admins edit the same administrator at once.** The second write is refused with 409 by comparing the permission set it was based on, so a change is never applied on top of a set the actor did not see.
 
@@ -1534,7 +1534,7 @@ The rules that Group 4 fixes, stated once:
 
 ## 13. Non functional requirements referenced by this specification
 
-The repository carries no non functional requirement document and no NFR identifiers: `docs/project-management/` contains only a placeholder. The requirements baseline is cited by the database package but is not committed (conflict C-09). The identifiers below are therefore **proposed by this package** so that the use cases can reference something stable. They are marked proposed until the baseline is committed and its own identifiers can replace them. Each one is grounded in a control that already exists in the approved architecture, and the source column says where.
+The requirements baseline is now committed as `docs/project-management/toolhub-requirements-v2.md` (conflict C-09, closed by A-20), but it carries no requirement identifiers: it numbers its business rules and its sections, nothing more. The identifiers below are therefore **proposed by this package** so that the use cases can reference something stable, and they stay marked proposed because the baseline supplies no identifier to adopt and this package does not invent one. Each one is grounded in a control that already exists in the approved architecture, and the source column says where.
 
 | ID | Requirement | Proposed measure | Source |
 | --- | --- | --- | --- |
@@ -1589,8 +1589,8 @@ The repository carries no non functional requirement document and no NFR identif
 | 1 | Every use case carries all thirteen required fields: identifier, name, goal, primary actor, supporting actors, preconditions, trigger, main success scenario, alternative flows, exception flows, postconditions, business rules, and the related requirement, non functional requirement and API fields | Passed. Every use case has the same fact table, a numbered main flow, at least one alternative flow and at least one exception flow |
 | 2 | Every use case identifier is unique and appears in the catalogue, the diagrams and the traceability matrix | Passed. 24 identifiers, `UC-AA-01` to `UC-AA-24`, used identically in all four documents |
 | 3 | Every decision referenced by a use case exists in the decision register | Passed. `D-01` to `D-55`, each with a source and a status |
-| 4 | Every conflict referenced by a use case exists in the register, and every resolved one says so | Passed. `C-01` to `C-10`; C-01 to C-08 are resolved by the owner's answers of 9 December 2026, C-09 is a documentation gap and C-10 is open |
-| 5 | Every open question referenced by a use case exists in the register | Passed. `Q-07`, `Q-09`, `Q-10`, `Q-11`, `Q-12`, `Q-13`, `Q-14` |
+| 4 | Every conflict referenced by a use case exists in the register, and every resolved one says so | Passed. `C-01` to `C-11`; C-01 to C-09 are resolved by the owner's answers of 9 December 2026, C-10 and C-11 are open |
+| 5 | Every question referenced by a use case exists in the register | Passed. `Q-07`, `Q-09`, `Q-10`, `Q-11`, `Q-12`, `Q-13`, `Q-14`; all fifteen questions are answered |
 | 6 | Every non functional requirement referenced by a use case is defined in section 13 | Passed. `NFR-AA-01` to `NFR-AA-15` |
 | 7 | Every database claim names a real table, column or constraint of v1.1 | Passed. Each was checked against `database-schema.md`: `account`, `customer_profile`, `address`, `cart`, `refresh_token`, `language`, `quotation`, `sales_order`, and the named constraints `ck_account_role`, `ck_account_role_staff`, `ck_account_superuser_staff`, `ck_customer_profile_company_fields`, `ck_customer_profile_contact_reachable`, `ck_refresh_token_revoked_reason`, `uq_account_email`, `uq_account_phone`, `uq_address_default_per_customer`, `uq_refresh_token_hash`, `ix_refresh_token_account` |
 | 8 | Every API operation named as existing appears in `api-architecture.md` section 9 | Passed. `auth/register/`, `auth/login/`, `auth/refresh/`, `auth/logout/`, `auth/me/`, `auth/password/change/`, `me/`, `me/addresses/`, `customers/`, `customers/{id}/`, `admin/accounts/`, and the public catalog reads. Every operation that does not exist is labelled proposed |

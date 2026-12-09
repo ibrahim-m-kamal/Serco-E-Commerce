@@ -89,7 +89,7 @@ Source abbreviations: **G1** to **G7** are the seven groups of the phase brief, 
 
 ### 2.2 The project owner's answers of 9 December 2026
 
-The owner answered the numbered batch in full on 9 December 2026. Each answer is recorded here with the artifact that now carries it, so the record of what was decided and where it landed is in one place.
+The owner answered the numbered batch in full on 9 December 2026, and answered the seven remaining items, Q-11 to Q-15 and conflict C-09, in a second pass the same day. Each answer is recorded here with the artifact that now carries it, so the record of what was decided and where it landed is in one place.
 
 | # | Question | The owner's answer | Carried in |
 | --- | --- | --- | --- |
@@ -106,6 +106,13 @@ The owner answered the numbered batch in full on 9 December 2026. Each answer is
 | A-11 | Account states (Q-10a) | Three states, `ACTIVE`, `SUSPENDED` and `DEACTIVATED`, as a column. `is_active` cannot be the whole answer | `account.status`, `ck_account_status`, AD-31, UC-AA-19 |
 | A-12 | Email change and sessions (Q-10b) | An email change revokes every session and raises the token version | `database-schema.md` section 4.10, `key-workflows.md` section 8.7, UC-AA-13 |
 | A-13 | Guest availability (Q-10c) | Available quantity is on hand minus reserved, and a product reads as In Stock only when that figure is above zero | `database-schema.md` assumption A47, `ix_inventory_available`, UC-AA-22 |
+| A-14 | Contact persons (Q-11) | Exactly one Contact Person per Business Customer for now. A second contact is a later schema change and is not part of this release | UC-AA-14 A2, `customer_profile` `contact_person_*` columns |
+| A-15 | Account closure (Q-12) | Closure is refused while a Pending Order or an Unpaid Invoice exists, and the refusal states the reason. When a Pending Order exists the system offers cancellation and cancels only after the customer's explicit confirmation. Automatic cancellation is forbidden | UC-AA-16 A1 and its business rules, `database-schema.md` section 11 |
+| A-16 | Temporary password (Q-13) | A new administrator must change the temporary password at first sign-in | UC-AA-17 A3, `database-schema.md` section 11 |
+| A-17 | Administrator suspension (Q-14) | Only a Super Admin may suspend or deactivate an Admin | UC-AA-19, `permission-matrix.md` section 5.3 |
+| A-18 | Audit read delegation (Q-14b) | A Super Admin may delegate the audit-log read permission to an ordinary administrator, every audit-log read is itself audited, and delegating any Super-Admin-only capability is forbidden | `permission-matrix.md` section 5.3 and the catalogue, UC-AA-18, UC-AA-21 |
+| A-19 | Compromised passwords (Q-15) | No external breached-password service. Django's password validators or an offline blocklist only, and a password is never sent outside the system | UC-AA-01 E2, UC-AA-12, `authentication-authorization.md` section 8.1 |
+| A-20 | Requirements baseline (C-09) | The original requirements baseline is committed to `docs/project-management/toolhub-requirements-v2.md` exactly as received, with its original identifiers preserved and no substitute identifier invented. It carries no requirement identifiers, so every citation keeps using its section and rule numbers | `docs/project-management/toolhub-requirements-v2.md`, `traceability-matrix.md` sections 1, 2 and 7 |
 
 Two answers departed from this register's recommendations, and the owner's answer governs: password reset is in scope for **every** actor rather than administrators only (A-06), and account status is **three states** rather than one boolean (A-11).
 
@@ -266,7 +273,7 @@ Each conflict keeps both sides as evidence. The requirement is not edited down t
 | **Option C** | Invent an identifier scheme and apply it as though it were the project's |
 | **Recommendation** | **Option A**, which is what `traceability-matrix.md` does. Option C is the fabrication the brief forbids. Option B would stop a phase that is otherwise complete |
 | **Decision needed** | Yes: commit the baseline, and say whether the proposed scheme in `traceability-matrix.md` section 7 is adopted |
-| **Resolution, 9 December 2026** | **Still a documentation gap, not a conflict to resolve.** The baseline is not in the repository and this phase cannot commit it. The answer the owner gave on the other questions did not change it. The package traces to the RBv2 section 8 rule numbers as quoted in `database-schema.md` section 13, and to no invented identifier. Status: open, recorded in `database-schema.md` section 11 and `traceability-matrix.md` section 7. |
+| **Resolution, 9 December 2026** | **Resolved, 9 December 2026: the baseline is committed.** The project owner approved committing it, and the file he approved is committed verbatim as `docs/project-management/toolhub-requirements-v2.md`, byte identical to the copy he supplied, with no identifier added, removed or invented. It carries no requirement identifiers of its own, so every citation keeps using its section and rule numbers, and the scheme proposed in `traceability-matrix.md` section 7 remains a proposal rather than being applied. Committing it exposed one new discrepancy, recorded as C-11. |
 
 ### C-10 "Sensitive operations" are required to validate session status, and neither the definition nor the mechanism exists
 
@@ -284,9 +291,24 @@ Each conflict keeps both sides as evidence. The requirement is not edited down t
 | **Decision needed** | Yes. The owner should confirm which operations the brief means by sensitive, because that list is a policy decision |
 | **Resolution, 9 December 2026** | **Still open.** The owner's answers of 9 December 2026 settled the session, status and token-version mechanics that this conflict depends on, and `account.token_version` now gives Option B a column to work with, but the definition of "sensitive operation" was not among the questions answered. Until it is, the permission catalogue names operations explicitly rather than relying on the phrase. Status: open, recorded in `database-schema.md` section 11. |
 
+### C-11 `database-schema.md` section 13 traces three rules the committed baseline does not carry
+
+| Field | Value |
+| --- | --- |
+| **Conflict** | Section 13 of the database package traces 28 numbered rules of requirements baseline v2, section 8. The baseline the owner approved and that is now committed carries 25 numbered rules in that section. Rows 26, 27 and 28 of section 13 have no source in the committed document |
+| **Evidence** | `docs/project-management/toolhub-requirements-v2.md` section 8 numbers rules 1 to 25, and its section 12 change log records that v2 added rules 19 to 25. `database-schema.md` section 13 lists 28 rows, of which 26 (refunds are full or partial), 27 (order, payment and refund states are distinct) and 28 (sessions are revocable and refresh tokens are single use) match no rule in the committed file |
+| **Why it matters** | Committing the baseline was meant to make traceability verifiable. Three traced rows now point at a source that does not contain them, which is the fabrication the brief forbids, and a reviewer finds it on the first check |
+| **Affected artifacts** | `database-schema.md` section 13, `traceability-matrix.md` section 7.3 |
+| **Option A** | Leave the three rows as they are and relabel them as design decisions rather than baseline rules |
+| **Option B** | Obtain the missing rules from the owner, if they exist in a later revision of the baseline, and commit that revision instead |
+| **Option C** | Delete the three rows |
+| **Recommendation** | **Option B, with Option A as the interim state.** Refunds, distinct payment and refund states, and revocable single-use sessions are approved elsewhere in the package (AD-27, AD-28, AD-30) and are very likely rules in a baseline revision newer than the copy supplied. Relabelling them as decisions is honest in the meantime; deleting them would drop real design coverage. Nothing in section 13 is changed by this phase |
+| **Decision needed** | Yes: whether the owner confirms rules 26 to 28 as part of the baseline, or supplies the revision that contains them |
+| **Resolution, 9 December 2026** | **Open.** Recorded here and in `traceability-matrix.md` section 7.3. |
+
 ## 4. Register Q: open questions
 
-Questions Q-01 to Q-10 are the numbered batch sent to the project owner during this phase. Q-11 to Q-15 were found while writing the package and are added here so that everything is answered in one pass. Each question states what is blocked, the options, and a recommendation.
+Questions Q-01 to Q-10 are the numbered batch sent to the project owner during this phase. Q-11 to Q-15 were found while writing the package. All fifteen, and conflict C-09, were answered by the project owner on 9 December 2026 in two passes, and the answers are recorded in section 2.2. Each question keeps the record of what was blocked, the options and the recommendation.
 
 | ID | Question | Blocks | Options | Recommendation |
 | --- | --- | --- | --- | --- |
@@ -327,13 +349,14 @@ Questions Q-01 to Q-10 are the numbered batch sent to the project owner during t
 | Q-10a | Answered, A-11 | Three account states in a column |
 | Q-10b | Answered, A-12 | Yes: every session revoked and the token version raised |
 | Q-10c | Answered, A-13 | Available quantity above zero |
-| Q-11 | Open | One contact person today; several would add a `customer_contact` table |
-| Q-12 | Open | Closure with a pending order or an unpaid invoice is undecided |
-| Q-13 | Open | Forced password change at first administrator sign-in is undecided |
-| Q-14 | Open | Who may suspend an administrator, and whether the audit read can be delegated |
-| Q-14b | Open | Whether a non Super Admin may ever read the audit trail |
-| Q-15 | Open | Whether an external compromised-password check is in scope |
-| C-09 | Open | The baseline is not committed; the gap is recorded, not fixed |
+| Q-11 | Answered, A-14 | Exactly one Contact Person per Business Customer for now |
+| Q-12 | Answered, A-15 | Closure refused with a Pending Order or an Unpaid Invoice; a pending order is cancelled only on the customer's explicit confirmation, never automatically |
+| Q-13 | Answered, A-16 | A new administrator must change the temporary password at first sign-in |
+| Q-14 | Answered, A-17 | Only a Super Admin may suspend or deactivate an Admin |
+| Q-14b | Answered, A-18 | Grantable by a Super Admin, audited on every read, and never for a Super-Admin-only capability |
+| Q-15 | Answered, A-19 | No external service: Django validators or an offline blocklist, and passwords never leave the system |
+| C-09 | Answered, A-20 | Baseline committed verbatim at `docs/project-management/toolhub-requirements-v2.md`; no substitute identifiers invented |
+| C-11 | Open | `database-schema.md` section 13 traces 28 rules; the committed baseline carries 25 |
 
 ## 5. What this register deliberately does not do
 
@@ -347,8 +370,8 @@ Questions Q-01 to Q-10 are the numbered batch sent to the project owner during t
 | # | Check | Result |
 | --- | --- | --- |
 | 1 | Every decision referenced by a use case or a matrix exists here | Passed. `D-01` to `D-55`, all 55 referenced and all 55 defined |
-| 2 | Every conflict referenced by another document exists here | Passed. `C-01` to `C-10`, all referenced and all defined |
-| 3 | Every question referenced by another document exists here | Passed. `Q-07`, `Q-08`, `Q-09a`, `Q-09b`, `Q-10a`, `Q-10b`, `Q-10c`, `Q-11`, `Q-12`, `Q-13`, `Q-14`, `Q-14b` are referenced; `Q-01` to `Q-06` and `Q-15` are defined here for completeness |
+| 2 | Every conflict referenced by another document exists here | Passed. `C-01` to `C-11`, all defined; `C-01` to `C-09` are referenced by other documents, and `C-10` and `C-11` are raised here |
+| 3 | Every question referenced by another document exists here | Passed. `Q-07`, `Q-08`, `Q-09a`, `Q-09b`, `Q-10a`, `Q-10b`, `Q-10c`, `Q-11`, `Q-12`, `Q-13`, `Q-14`, `Q-14b` are referenced; `Q-01` to `Q-06` and `Q-15` are defined here for completeness. All fifteen are answered |
 | 4 | Every conflict cites a section that exists in the cited document | Passed. Each was opened and read: `database-schema.md` sections 1.1, 2, 3.1, 3.2, 3.22, 12; `authentication-authorization.md` sections 2, 3.2, 3.4, 4, 7.1, 8.1, 8.7, 10.2, 11, 13, 14; `architecture-decisions.md` AD-05, AD-23, AD-28; `backend-modules.md` 4.1; `key-workflows.md` 8.3, 8.4; `api-architecture.md` 9.1; `architecture-overview.md` finding F3 |
 | 5 | Every conflict names the documents and use cases it affects | Passed |
 | 6 | Approved decisions, conflicts and questions are visually and structurally distinct | Passed. Three separate registers, three separate ID prefixes |

@@ -238,8 +238,8 @@ The registers this map refers to are in `decision-and-conflict-register.md`: `A-
 | same | UC-AA-09, UC-AA-12 | Session language and the token version |
 | same | UC-AA-13 | `account_token` named, `EMAIL_CHANGED` as the revocation reason, the email path recorded as a dependency |
 | same | UC-AA-14, UC-AA-15 | Approval columns named; the rejected-upgrade branch records the owner's answer |
-| same | UC-AA-16 | The closure policy stays open as Q-12 |
-| same | UC-AA-17 | The forced-change recommendation stays open as Q-13 |
+| updated | UC-AA-16 | Closure is refused while a Pending Order or an Unpaid Invoice exists, the reason is stated, and a pending order is cancelled only on the customer's explicit confirmation (A-15, Q-12) |
+| updated | UC-AA-17 | A new administrator must change the temporary password at first sign-in (A-16, Q-13) |
 | same | UC-AA-18 | `admin_permission` named |
 | same | UC-AA-20 | Both reset paths in scope |
 | same | UC-AA-21 | `audit_log` named, append only |
@@ -296,7 +296,7 @@ Stated so that the absence of a change is not mistaken for an oversight.
 4. **No code, migration or SQL was written.** The database package describes a design. Nothing was executed against a database.
 5. **The requirements baseline was not committed.** A-08 settled that it stays out of this phase.
 6. **Five product questions remain open.** One contact person, closure with an open document, forced first password change, audit read grantability, and an external compromised-password check. Each is recorded in `database-schema.md` section 11 and in the register.
-7. **Two documentation gaps remain recorded rather than fixed.** C-09, the baseline that is not in the repository, and C-10, the undefined phrase "sensitive operation".
+7. **One documentation gap remains open, one was closed and one was found.** C-09 is closed: the baseline is committed verbatim at `docs/project-management/toolhub-requirements-v2.md`. C-10, the undefined phrase "sensitive operation", is still open. Committing the baseline exposed C-11: section 13 of the database package traces 28 rules and the committed file carries 25.
 
 ## 8. Validation performed on this map
 
