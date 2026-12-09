@@ -4,15 +4,19 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `architecture-overview.md` |
-| Package | System Architecture Design Package v1.3 |
-| Version | 1.3 |
+| Package | System Architecture Design Package v1.3.1 |
+| Version | 1.3.1 |
 | Status | **Approved** by the project owner on 10 December 2026 |
 | Date | 9 December 2026, corrected and approved 10 December 2026 |
 | Audience | Project team, academic supervisor, project owner |
 | Depends on | `docs/database/ERD.md`, `docs/database/database-schema.md`, `docs/database/data-dictionary.md` (revision 8, 27 tables, 45 foreign keys), `docs/api/api-contract-specification.md` (84 operations, approved 9 December 2026), Requirements Baseline V3 |
 | Scope | Architecture design and documentation only. No application code, no database changes. |
 
-> Status note: this package is **Approved** by the project owner on 10 December 2026, as version 1.3. It records what is decided, the reasoning behind each decision, and the two operational decisions that belong to the deployment phase. Implementation may start against it, and when reality forces a change the decision record changes first and the code second.
+> Status note: this package is **Approved** by the project owner on 10 December 2026, as version 1.3.1. It records what is decided, the reasoning behind each decision, and the two operational decisions that belong to the deployment phase. Implementation may start against it, and when reality forces a change the decision record changes first and the code second.
+
+## Changes in version 1.3.1
+
+Version 1.3.1 raises the version of this package and adds nothing to its text. Two corrections made on the project owner's instruction of 10 December 2026 had landed inside approved packages without a version change: section 2 of `authentication-authorization.md` now names the `sid` claim, the per-request session check and the revocation that follows, and row API-014 of the API contract now agrees with `AQ-07`. Both are recorded as finding RF-32 in `decision-and-conflict-register.md`. Version 1.3.1, and version 1.1.1 of the contract, record that the approved text and its version number agree again. No business rule, decision, diagram, count or approval status changes, and the package stays Approved as of 10 December 2026. The section below records what version 1.3 itself changed.
 
 ## Changes in version 1.3
 
@@ -66,7 +70,7 @@ Version 1.1 records the project owner's decisions of 9 December 2026 and carries
 
 ## 1. Purpose
 
-This document is the entry point to the ToolHub System Architecture Design Package v1.3. It explains what the system is, which decisions are already settled, how the pieces fit together, where the boundaries are, and which questions the project owner answered.
+This document is the entry point to the ToolHub System Architecture Design Package v1.3.1. It explains what the system is, which decisions are already settled, how the pieces fit together, where the boundaries are, and which questions the project owner answered.
 
 The package answers one question for the project team: **what is the shape of the system we are about to build, and why is it shaped that way?**
 
