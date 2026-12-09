@@ -8,7 +8,7 @@
 | Status | **Approved** by the project owner on 10 December 2026, at version 1.4 after the independent review of the same day |
 | Date | 10 December 2026 |
 | Phase | Use Case Design and Review, Accounts and Authentication domain |
-| Baseline | Requirements baseline V3 (as quoted in `docs/database/database-schema.md` section 13), Database Design Package v1.2 (revision 8), Architecture Design Package v1.3 (AD-01 to AD-43) |
+| Baseline | Requirements baseline V3 (as quoted in `docs/database/database-schema.md` section 13), Database Design Package v1.2 (revision 8), Architecture Design Package v1.3.1 (AD-01 to AD-43) |
 | Scope | Documentation and analysis only. No application code, no migration, no SQL, no API implementation. |
 
 ## What is in this package
