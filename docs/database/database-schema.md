@@ -10,7 +10,7 @@
 | Target database | PostgreSQL 16 |
 | ORM | Django ORM, custom User model in the first migration |
 | Tables | 27 |
-| Relationships | 43 foreign keys |
+| Relationships | 45 foreign keys |
 
 > This document is the detailed specification. `ERD.md` shows the same model as a diagram, and `data-dictionary.md` explains every column in plain language. Where a precision, length, default or constraint is stated here, this document wins.
 
@@ -37,7 +37,7 @@ Three shapes repeat through the model.
 | 1 | `account` | accounts | Stores every authenticated identity: customers and administrators. This is the project's custom Django User model, created in the first migration. It holds authentication data only; customer-specific data lives in customer_profile. |
 | 2 | `customer_profile` | accounts | Holds the customer-specific half of a customer account: whether the customer is an individual or a business, and the company data that only a business account carries. |
 | 3 | `address` | accounts | Stores the saved delivery addresses a customer can choose from at checkout. Addresses are convenience data: an order keeps its own copy, so editing or deleting an address never changes a past order. |
-| 4 | `language` | localization | Lists the languages the application serves and marks the fallback language. Translation tables reference it so a translation cannot point at a language the application does not support. |
+| 4 | `language` | localization | Lists the languages the application serves and records which one the catalog presents as the default. The translation fallback itself is `store_setting.default_language_code`, not this table. Translation tables reference it so a translation cannot point at a language the application does not support. |
 | 5 | `category` | products | Groups products into the catalog categories customers browse. The category itself holds only identity and lifecycle; its names live in category_translation. |
 | 6 | `category_translation` | localization | One row per category per language, holding the translated category name and description. |
 | 7 | `product` | products | The catalog item: the HAZET article number, its category, its standard price and its lifecycle state. Text content lives in product_translation; stock lives in inventory. |
@@ -251,7 +251,7 @@ Three shapes repeat through the model.
 
 **Module:** localization
 
-**Purpose:** Lists the languages the application serves and marks the fallback language. Translation tables reference it so a translation cannot point at a language the application does not support.
+**Purpose:** Lists the languages the application serves and records which one the catalog presents as the default. The translation fallback is `store_setting.default_language_code`, which this flag mirrors; it is not read for the fallback. Translation tables reference it so a translation cannot point at a language the application does not support.
 
 **Why it exists:** Rule 22 needs a defined language set and a defined fallback for missing translations.
 
@@ -259,7 +259,7 @@ Three shapes repeat through the model.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `code` | `VARCHAR(5)` | Yes |  | NO | No |  | ISO 639-1 language code, used as the primary key. |
 | `name` | `VARCHAR(50)` | No |  | NO | No |  | Language name as its speakers write it. |
-| `is_default` | `BOOLEAN` | No |  | NO | No | `false` | Whether this language is the fallback when a translation is missing. |
+| `is_default` | `BOOLEAN` | No |  | NO | No | `false` | Whether this language is the default the catalog presents. It mirrors `store_setting.default_language_code`, which is the only source for the translation fallback. |
 | `is_active` | `BOOLEAN` | No |  | NO | No | `true` | Whether the language is offered in the interface. |
 | `created_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Row creation timestamp (UTC). |
 | `updated_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Last modification timestamp (UTC). |
@@ -270,11 +270,11 @@ Three shapes repeat through the model.
 
 | Name | Definition | Why it exists |
 | --- | --- | --- |
-| `uq_language_default` | UNIQUE (is_default) WHERE is_default | Exactly one fallback language can exist. |
+| `uq_language_default` | UNIQUE (is_default) WHERE is_default | At most one row can carry the default flag, so the flag cannot name a second default beside the configured one. |
 
 **Implementation notes**
 
-- Seeded with ('ar','العربية',false) and ('en','English',false); the default row is set by data, not by code.
+- Seeded with ('ar','العربية',true) and ('en','English',false), and `store_setting.default_language_code` is seeded to `'ar'`, so the flag and the setting name the same language from the first migration. A later change to the setting (`API-083`) must move the flag to the same row in the same transaction, because the partial unique index allows only one.
 - Adding a third language later needs no schema change.
 
 ### 3.5 `category`
@@ -419,7 +419,7 @@ Three shapes repeat through the model.
 
 **Implementation notes**
 
-- Fallback order: requested language, then the default language from language.is_default.
+- Fallback order: requested language, then the default language from `store_setting.default_language_code`.
 - The two GIN indexes need the pg_trgm extension, created by the first migration. They serve ILIKE '%term%' and the similarity operators, which is the documented search strategy in section 5.
 - Description is nullable, so the GIN index is smaller than it looks: rows with no description are not indexed.
 
@@ -700,7 +700,7 @@ Three shapes repeat through the model.
 | `ix_sales_order_customer` | (customer_id, placed_at DESC) | Customer order history, newest first. |
 | `ix_sales_order_status_placed` | (status, placed_at DESC) | The admin review queue filters by status and reads newest first, which is the index order. |
 | `ix_sales_order_payment_status` | (payment_status) | Billing screens list unpaid orders. |
-| `ix_sales_order_reservation_expiry` | (reservation_expires_at) WHERE status = 'PENDING_REVIEW' | The scheduled expiry job only ever looks at unconfirmed orders with a deadline. |
+| `uq_sales_order_quotation` | UNIQUE (quotation_id) | A quotation converts to at most one order. This is the named form of the UNIQUE rule on `quotation_id` marked in the column table above, and the object that sections 4.6 and 12 cite. |
 
 **Referential actions**
 
@@ -758,7 +758,7 @@ Three shapes repeat through the model.
 
 **Referential actions**
 
-- `sales_order_id` → `sales_order.id`, ON DELETE CASCADE, ON UPDATE RESTRICT.
+- `sales_order_id` → `sales_order.id`, ON DELETE RESTRICT, ON UPDATE RESTRICT.
 - `product_id` → `product.id`, ON DELETE RESTRICT, ON UPDATE RESTRICT.
 
 **Implementation notes**
@@ -890,7 +890,7 @@ Three shapes repeat through the model.
 | Column | PostgreSQL Data Type | PK | FK | NULL | UNIQUE | DEFAULT | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `id` | `BIGINT` | Yes |  | NO | No |  | Internal surrogate key. |
-| `sales_order_id` | `BIGINT` | No | `sales_order.id` ON DELETE CASCADE | NO | No |  | Order being paid. |
+| `sales_order_id` | `BIGINT` | No | `sales_order.id` ON DELETE RESTRICT | NO | No |  | Order being paid. |
 | `method` | `VARCHAR(20)` | No |  | NO | No |  | Simulated payment method chosen by the customer. |
 | `status` | `VARCHAR(20)` | No |  | NO | No | `'PENDING'` | Outcome of this payment attempt. `PARTIALLY_REFUNDED` and `REFUNDED` describe a completed payment that has been refunded in part or in full. |
 | `amount` | `NUMERIC(12,2)` | No |  | NO | No |  | Amount this payment covers. |
@@ -926,7 +926,7 @@ Three shapes repeat through the model.
 
 **Referential actions**
 
-- `sales_order_id` → `sales_order.id`, ON DELETE CASCADE, ON UPDATE RESTRICT.
+- `sales_order_id` → `sales_order.id`, ON DELETE RESTRICT, ON UPDATE RESTRICT.
 
 **Implementation notes**
 
@@ -934,7 +934,7 @@ Three shapes repeat through the model.
 - A refund never edits this row's `amount` or `paid_at`. It increments `refunded_amount` and moves `status` to `PARTIALLY_REFUNDED` or `REFUNDED`, and the check constraints refuse any other combination.
 - Cancelling a confirmed order creates one refund per completed payment for its remaining balance, in the same transaction as the cancellation.
 - A payment whose status is `FAILED` or `PENDING` can never be refunded: the refund service refuses it, and `ck_payment_refund_consistency` keeps its refunded total at zero.
-- No card number, CVV, expiry or gateway token column exists anywhere in this design (rule 18).
+- A payment is financial history and is never deleted with its order: `sales_order_id` is ON DELETE RESTRICT, the same rule `invoice` and `refund` follow, so an order that carries payments cannot be deleted. Cancellation and refund are status changes on these rows, never deletions of them.
 
 ### 3.19 `quotation`
 
@@ -1057,7 +1057,7 @@ Three shapes repeat through the model.
 | `vat_rate` | `NUMERIC(5,4)` | No |  | NO | No | `0.1400` | VAT rate as a fraction of the price, applied to new orders, invoices and quotations. |
 | `shipping_fee` | `NUMERIC(12,2)` | No |  | NO | No | `0.00` | Fixed shipping fee applied to new orders. |
 | `currency` | `CHAR(3)` | No |  | NO | No | `'EGP'` | Currency used for all prices and documents. |
-| `default_language_code` | `VARCHAR(5)` | No | `language.code` ON DELETE RESTRICT | NO | No | `'ar'` | Language used when a translation is missing and when no language is requested. |
+| `default_language_code` | `VARCHAR(5)` | No | `language.code` ON DELETE RESTRICT | NO | No | `'ar'` | Language used when a translation is missing and when no language is requested. It is the only source for the translation fallback. |
 | `reservation_window_hours` | `SMALLINT` | No |  | NO | No | `48` | How long an order holds its stock reservation before the expiry job releases it. |
 | `seller_legal_name` | `VARCHAR(200)` | No |  | NO | No |  | Seller legal name printed on invoices. |
 | `seller_address` | `TEXT` | No |  | NO | No |  | Seller address printed on invoices. |
@@ -1386,7 +1386,7 @@ Three shapes repeat through the model.
 | `purpose` | `VARCHAR(20)` | No |  | NO | No |  | `PASSWORD_RESET`, `EMAIL_CHANGE` or `REACTIVATION`. The endpoint that consumes the token refuses one whose purpose does not match it. |
 | `token_hash` | `CHAR(64)` | No |  | NO | Yes |  | Lower-case hexadecimal SHA-256 of the raw token. The raw value exists only in the email. |
 | `payload` | `VARCHAR(254)` | No |  | YES | No |  | For `EMAIL_CHANGE`, the address the account would move to. It is not a secret, and holding it here means the confirmation does not depend on a value the client sends back. |
-| `expires_at` | `TIMESTAMPTZ` | No |  | NO | No |  | When the link stops working. One hour for a reset, twenty-four hours for an email change. |
+| `expires_at` | `TIMESTAMPTZ` | No |  | NO | No |  | When the link stops working: 15 minutes after `created_at` for every purpose, `PASSWORD_RESET`, `EMAIL_CHANGE` and `REACTIVATION` alike (`AQ-16`). |
 | `consumed_at` | `TIMESTAMPTZ` | No |  | YES | No |  | When the token was used. NULL while it is still usable. |
 | `requested_by_id` | `BIGINT` | No | `account.id` ON DELETE SET NULL | YES | No |  | The Super Admin who triggered an assisted reset. NULL for a request the account holder made themselves. |
 | `requested_ip` | `INET` | No |  | YES | No |  | Address the request came from, for the audit trail and for rate limiting. |
@@ -1400,7 +1400,7 @@ Three shapes repeat through the model.
 | `ck_account_token_hash` | `token_hash ~ '^[0-9a-f]{64}$'` | The stored value is a SHA-256 hash, not a token and not a truncated one. |
 | `ck_account_token_purpose` | `purpose IN ('PASSWORD_RESET','EMAIL_CHANGE','REACTIVATION')` | Three purposes only, so a link cannot be reused across flows. |
 | `ck_account_token_expiry` | `expires_at > created_at` | A token cannot expire before it was issued. |
-| `ck_account_token_short_lived` | `expires_at <= created_at + INTERVAL '24 hours'` | No token lives longer than a day, whatever the caller asks for. |
+| `ck_account_token_short_lived` | `expires_at <= created_at + INTERVAL '15 minutes'` | No token lives longer than the approved 15 minutes, whatever the caller asks for (`AQ-16`). |
 | `ck_account_token_payload` | `purpose <> 'EMAIL_CHANGE' OR payload IS NOT NULL` | An email change token always carries the address it is confirming. |
 
 **Indexes and unique constraints**
@@ -1624,7 +1624,7 @@ Two devices signing in at the same moment produce two sessions and cannot interf
 
 ### 4.10 Password reset and email change transaction
 
-1. **Request.** Generate 32 random bytes, keep the raw value for the email only, and insert one `account_token` row with its SHA-256 hash, the `purpose`, `expires_at`, `requested_by_id` and `requested_ip`. In the same transaction, set `consumed_at` on the account's other live tokens of the same purpose, so only the newest link works. Write the `PASSWORD_RESET_REQUESTED` or `EMAIL_CHANGE_REQUESTED` audit row. The response is the same whether or not the address matched an account.
+1. **Request.** Generate 32 random bytes, keep the raw value for the email only, and insert one `account_token` row with its SHA-256 hash, the `purpose`, `expires_at = now() + INTERVAL '15 minutes'` for every purpose (`AQ-16`), `requested_by_id` and `requested_ip`. In the same transaction, set `consumed_at` on the account's other live tokens of the same purpose, so only the newest link works. Write the `PASSWORD_RESET_REQUESTED` or `EMAIL_CHANGE_REQUESTED` audit row. The response is the same whether or not the address matched an account.
 2. **Confirm.** Present the raw token. Look it up by `token_hash`; refuse if `consumed_at` is set, if `expires_at` has passed, or if the row's `purpose` does not match the endpoint.
 3. Begin `transaction.atomic()`. Run `UPDATE account_token SET consumed_at = now() WHERE id = ? AND consumed_at IS NULL`; a zero row count means another request won the race and this one is refused. Then apply the change: for `PASSWORD_RESET` set `account.password`; for `EMAIL_CHANGE` set `account.email` from `payload` and `uq_account_email` refuses an address that is already taken. In both cases raise `account.token_version = account.token_version + 1`, revoke every live session of the account with `PASSWORD_RESET` or `EMAIL_CHANGED`, and write the audit row. Commit.
 4. **Assisted reset.** A Super Admin triggering a reset for an administrator follows the same steps with `requested_by_id` set to the Super Admin and the audit action `PASSWORD_RESET_BY_ADMIN`. The administrator never sees or chooses the password; the link goes to the mailbox on the account.
@@ -1827,7 +1827,7 @@ Subtotal 4991.00, VAT 698.74, shipping 75.00, total 5764.74. Rounding per line a
 
 The interface is bilingual, Arabic and English, and the data model serves both without duplicating business records.
 
-**One language table.** `language` holds the supported languages and marks exactly one as the default. A partial unique index enforces the single default.
+**One language table.** `language` holds the supported languages and records which one the catalog presents as the default. The fallback is not read from this table: `store_setting.default_language_code` is the single authority, and `uq_language_default` allows only one row to carry the flag, which must stay on the language the setting names.
 
 **One translation row per object per language.** `product_translation` and `category_translation` each hold the translated name and description for one object in one language, with a unique constraint on `(object_id, language_code)`. Adding a third language is two new `language` rows and a data import, not a schema change.
 
@@ -1884,7 +1884,7 @@ The interface is bilingual, Arabic and English, and the data model serves both w
 - **A37.** A refresh token and an account token are stored only as a SHA-256 hash. Effect on the schema: `refresh_token.token_hash` and `account_token.token_hash`, both `CHAR(64)`, each with a format check and a unique index.
 - **A38.** One sign-in produces one session, and a detected reuse revokes that session only. Effect on the schema: the `session` table with its idle and absolute deadlines, `refresh_token.session_id` replacing `family_id`, and `ix_refresh_token_session`. Decided in v1.2, replacing the earlier token-session assumption, because a session with no row of its own could not answer where the account was signed in or end one device without ending them all.
 - **A39.** Forgot password is in scope for every actor: a customer, an administrator and a Super Admin each recover their own account through an emailed reset link. A Super Admin may also trigger a reset for an administrator account, and the administrator never sees or chooses the password. Effect on the schema: `account_token` with the `PASSWORD_RESET` purpose, `requested_by_id` for the assisted case, and the transaction in section 4.10. SMTP becomes a deployment dependency, recorded in the architecture package.
-- **A40.** One `account_token` table serves both `EMAIL_CHANGE` and `PASSWORD_RESET`. A token is single use, purpose bound, short lived and stored only as a hash, and its purpose must match the endpoint that consumes it. Effect on the schema: `account_token` with `purpose`, `ck_account_token_purpose`, `ck_account_token_short_lived`, and single use enforced by a conditional update.
+- **A40.** One `account_token` table serves all three purposes, `EMAIL_CHANGE`, `PASSWORD_RESET` and `REACTIVATION`. A token is single use, purpose bound, 15 minutes from issuance for every purpose (`AQ-16`) and stored only as a hash, and its purpose must match the endpoint that consumes it. Effect on the schema: `account_token` with `purpose`, `ck_account_token_purpose`, `ck_account_token_short_lived`, and single use enforced by a conditional update.
 - **A41.** Account status is three states, `ACTIVE`, `SUSPENDED` and `DEACTIVATED`, held in a column rather than a boolean. Effect on the schema: `account.status` with `ck_account_status`, and `ix_account_role_status` in place of `ix_account_role_active`. A boolean could not distinguish a temporary hold from a closure, and the difference matters because one is reversible by the customer's next sign-in attempt and the other is not.
 - **A42.** An access token is invalidated by a version, not only by its expiry. Effect on the schema: `account.token_version`, raised on every password change, password reset, email change, forced sign-out, suspension and deactivation; the access token carries the version it was issued with.
 - **A43.** Every administrative action is recorded centrally, with the values before and after it, whether it succeeded or failed, and never with a credential. Effect on the schema: `audit_log`, its four indexes, and `ck_audit_log_no_secrets`. Its two `JSONB` columns are the approved exception to the no-`JSONB` convention in section 2.
@@ -1910,7 +1910,7 @@ Each of these was open in an earlier revision of this document and has been answ
 | R8 | Are partial refunds in scope, and how is a refund represented? | Yes. Full and partial refunds, several against one payment, and a final refund that completes the balance. A refund is its own record with its own status. | `refund` table; `payment.refunded_amount` with two check constraints; `payment.status` gains `PARTIALLY_REFUNDED`; `sales_order.payment_status` gains `PARTIALLY_REFUNDED` and is widened to `VARCHAR(20)`; the refund transaction is section 4.7. |
 | R9 | Which module owns store configuration? | One module, `store_settings`, which owns `store_setting` and exposes it through a service. No other module reads the table directly. | No schema change. The module label on `store_setting` changes from `settings` to `store_settings`. |
 | R10 | Who can recover a forgotten password, and how? | Everyone. A customer, an administrator and a Super Admin each use an emailed reset link, and a Super Admin can also trigger a reset for an administrator. | `account_token` with the `PASSWORD_RESET` purpose and `requested_by_id`; section 4.10; SMTP as a deployment dependency. |
-| R11 | One token table or two? | One `account_token` table, serving `EMAIL_CHANGE` and `PASSWORD_RESET`, with the purpose checked at confirmation. | `account_token.purpose` with `ck_account_token_purpose`; `payload` holds the pending address for an email change. |
+| R11 | One token table or two? | One `account_token` table, serving `EMAIL_CHANGE` and `PASSWORD_RESET`, with the purpose checked at confirmation. The purpose set was widened to three by R20 (`AQ-17`). | `account_token.purpose` with `ck_account_token_purpose`; `payload` holds the pending address for an email change. |
 | R12 | How is a signed-in device represented? | As its own session entity. One session is one device, refresh tokens belong to a session and rotate within it, the idle window is one day, the absolute window is seven days from creation, and rotation does not reset the absolute window. A reuse revokes that session only. | `session` with `started_at`, `last_used_at`, `idle_expires_at`, `absolute_expires_at`, `device_label`, `revoked_reason`; `refresh_token.session_id` replaces `family_id`; three new check constraints; section 4.9. |
 | R13 | How does a password change take effect on access tokens already issued? | Through a version the account carries. | `account.token_version`, raised on every credential change, forced sign-out, suspension and deactivation. |
 | R14 | What are the account states? | Three: `ACTIVE`, `SUSPENDED`, `DEACTIVATED`, in a column, not a boolean. | `account.status` with `ck_account_status`; `is_active` removed from `account`; `ix_account_role_status`. |
@@ -1945,11 +1945,11 @@ Two documentation gaps are recorded rather than fixed, because fixing them means
 
 ## 12. Validation performed on this schema
 
-Automated checks run against the single schema definition that generates every document in this package:
+Automated checks run against the schema tables in this document, and the results below are their output, re-run after every revision. The three documents of this package are maintained by hand from the same design and cross-checked against each other; the repository contains no generator and no single definition file, and `ERD.png` is the only artefact in this package rendered from a source inside it (`ERD.md` section 6); `docs/architecture/architecture-diagrams.png` is a separate rendering of `system-diagrams.md`:
 
 - Table names are unique (27 tables).
 - Every declared relationship maps to a real FK column (45 relationships).
-- Every FK references an existing primary key or unique column (40 FK columns).
+- Every FK references an existing primary key or unique column (45 FK columns).
 - Every table has exactly one surrogate primary key.
 - Every table carries created_at and updated_at (data model principle 5), except `audit_log`, which is append only and carries `created_at` alone.
 - Every monetary and rate column is NUMERIC (30 columns); no floating-point type anywhere.
@@ -1959,7 +1959,7 @@ Manual review against the 18 validation points of the design brief, plus two add
 | # | Check | Result |
 | --- | --- | --- |
 | 1 | Every FK references an existing PK or valid unique candidate key | Passed. All 45 foreign keys were checked programmatically against the target column's PK or unique flag. |
-| 2 | Every relationship appears consistently in the schema and the ERD | Passed. The ERD, the schema document and the data dictionary are generated from one definition file, so each of the 45 relationships appears in all three. |
+| 2 | Every relationship appears consistently in the schema and the ERD | Passed. The ERD, the schema document and the data dictionary are maintained separately from the same design and cross-checked against each other, so each of the 45 relationships appears in all three. |
 | 3 | No required relationship is missing | Passed. Every table the workflows join is connected; `store_setting` is the only table with no outgoing document reference, which is correct for configuration. |
 | 4 | No unnecessary duplicated data | Passed with four deliberate exceptions, each required by rule 16 and rule 24: product text on document lines, the shipping address on the order, the seller details on the invoice, and the financial breakdown on the invoice. Each is a snapshot of a past state, not a copy of current data. `quantity_reserved` is a second figure on inventory but not a copy: it is a separate fact, and available quantity is derived from both rather than stored. |
 | 5 | Historical order and invoice data remain stable | Passed. No document line or invoice header reads the catalog or the settings, and every financial and identity input (price, VAT rate, shipping fee, address, seller details) is copied onto the document at creation. |
