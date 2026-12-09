@@ -475,7 +475,7 @@ Still open with the project owner. None of these blocks the design, and each is 
 | --- | --- | --- |
 | 1 | Does a business account need exactly one contact person, or may it have several? | A policy answer. Several would add a `customer_contact` table |
 | 2 | May a customer close their account while an order is pending or an invoice is unpaid? | A policy answer. If closure must be blocked, it is a service check, not a constraint |
-| 3 | Must an administrator change their password at first sign-in? | A policy answer. It would add `account.password_changed_at` and a sign-in check |
+| 3 | Must an administrator change their password at first sign-in? | **Answered as A-16: required, and approved.** `account.password_changed_at` is in the approved schema (`AQ-05`), and the sign-in check is the `403 PASSWORD_CHANGE_REQUIRED` gate of the API contract |
 | 4 | Is reading the audit trail a grantable permission, or never grantable to an ordinary administrator? | It decides whether `audit.read` enters the permission catalogue. The table is unchanged either way |
 | 5 | Should a reset or a sign-in be checked against an external list of compromised passwords? | An outbound dependency, and a privacy question about sending a password prefix to a third party |
 
