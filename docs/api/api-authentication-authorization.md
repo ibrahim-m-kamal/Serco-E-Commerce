@@ -6,7 +6,7 @@
 | Document | `docs/api/api-authentication-authorization.md` |
 | Package | API Contract Design Package v1.0 |
 | Version | 1.0 |
-| Status | **Pending Review. Not approved while the API design questions in `api-contract-specification.md` section 14 are open** |
+| Status | **Approved by the project owner on 9 December 2026, as part of the complete API Contract** |
 | Date | 9 December 2026 |
 | Depends on | `docs/architecture/authentication-authorization.md`, `docs/use-cases/permission-matrix.md`, `docs/database/database-schema.md` sections 3.1, 3.24, 3.25 and 3.26, `docs/architecture/api-architecture.md` sections 4 and 5 |
 | Scope | Who may call each endpoint, what the API checks before a handler runs, which fields each actor sees, and which actions are audited |
@@ -47,6 +47,9 @@ Four rules follow and none of them is optional:
 | 2 | `account.status = 'ACTIVE'` for the account in `sub` | `403` | `ACCOUNT_INACTIVE` |
 | 3 | The `session` row named by `sid` exists | `401` | `SESSION_INVALID` |
 | 4 | That session belongs to that account, is not revoked and has not passed its idle or absolute deadline | `401` | `SESSION_INVALID` |
+| 5 | `account.password_changed_at` is set, unless the operation is one of the four documented exemptions | `403` | `PASSWORD_CHANGE_REQUIRED` |
+
+Check 5 is the first-sign-in gate. `A-16` requires that a newly provisioned administrator change the temporary password before anything else, and the approved `AQ-05` revision stores the fact in `account.password_changed_at` (`database-schema.md` section 3.1). The column is NULL until the account holder sets a password of their own, so a newly created administrator is refused everywhere except `API-009` (the reset confirmation that completes a change), `API-012` (the identity probe that tells the client to route to the change screen), `API-013` (the change itself) and `API-004` (sign out). The refusal is `403 PASSWORD_CHANGE_REQUIRED`, in the same envelope as every other `403`. Registration sets the column in the transaction that creates the account, so a customer never meets the gate.
 
 Checks 3 and 4 are why revoking a session stops an access token immediately, even inside its fifteen minutes (`RB-28`). `token_version` stays as the account-wide lever for a credential change or a forced sign-out.
 
@@ -321,7 +324,7 @@ A denial beats a grant, so an explicit restriction cannot be silently overridden
 
 ## 13. Questions and validation
 
-The questions that bore on this document are decided: `AQ-03` (RFQ eligibility), `AQ-05` (the first-sign-in password gate, dependent on a database revision), `AQ-07` (the assisted reset), `AQ-09` (who may read the audit trail), `AQ-13` (the catalogue, extended by five codes), `AQ-14` (the reactivation token), `AQ-15` (which removed `refunds.request`) and `AQ-16` (one 15-minute lifetime for every out-of-band token) and `AQ-17`, which is the one question still open: the `account_token` purpose value the reactivation token needs, recorded as a proposed database revision in section 14.5 of the contract. Each is stated in full in `api-contract-specification.md` section 14.
+The questions that bore on this document are decided, and the two that were still open at the final review are approved. `AQ-03`, `AQ-07`, `AQ-09`, `AQ-13`, `AQ-14`, `AQ-15` and `AQ-16` are the decisions in section 14.1 of `api-contract-specification.md`. `AQ-05` and `AQ-17` were approved by the project owner on 9 December 2026 together with the complete package: the first-sign-in password change is enforced through `account.password_changed_at`, the derived `must_change_password` and the `403 PASSWORD_CHANGE_REQUIRED` gate of section 3 above, and the `REACTIVATION` purpose the self-reactivation flow needs is part of the approved `ck_account_token_purpose` (`database-schema.md` sections 3.1 and 3.27). Every question is stated in full in section 14 of that document.
 
 | # | Check | Result |
 | --- | --- | --- |
@@ -334,4 +337,4 @@ The questions that bore on this document are decided: `AQ-03` (RFQ eligibility),
 | 7 | No authorization decision is cached | Passed. Section 3 checks the session row on every request |
 | 8 | Every customer-owned endpoint starts from the caller's profile | Passed, section 10 |
 
-**Document status: Pending Review. Package status: Pending Review.**
+**Document status: Approved (project owner, 9 December 2026). Package status: Approved.**
