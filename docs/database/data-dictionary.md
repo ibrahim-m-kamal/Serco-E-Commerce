@@ -1207,3 +1207,4 @@ Every status or type column is a `VARCHAR` with a check constraint, so the datab
 | VAT rate | A fraction held in `store_setting` (0.1400 for 14 percent) and snapshotted onto each document. |
 | Soft deactivation | Setting a row inactive instead of deleting it: `account.status = 'DEACTIVATED'` for accounts, `is_active = false` for products and categories. |
 | Translation row | One row holding a translatable field for one object in one language. |
+
