@@ -41,6 +41,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 | `token_version` | `INTEGER` | Raised whenever every access token already issued must stop being accepted. The access token carries the version it was issued with. | `3` | Defaults to 0; never decreases; raised on a password change, a password reset, an email change, a forced sign-out, a suspension and a deactivation. |  |
 | `date_joined` | `TIMESTAMPTZ` | When the account was created. | `2026-11-02 10:04:00+02` | Required |  |
 | `last_login` | `TIMESTAMPTZ` | When the account last signed in successfully. | `2026-12-08 21:31:12+02` | Nullable |  |
+| `password_changed_at` | `TIMESTAMPTZ` | When the account holder last set a password of their own. NULL means the account still carries the password it was provisioned with, so the first-sign-in change is still owed. | `2026-12-09 10:12:44+02` | Nullable. Set by the password change, by a completed password reset and at registration; left NULL when an administrator is created with a temporary password. |  |
 | `created_at` | `TIMESTAMPTZ` | Row creation timestamp (UTC). | `2026-12-09 08:15:22+02` | Set by the database on insert; never edited by hand. |  |
 | `updated_at` | `TIMESTAMPTZ` | Last modification timestamp (UTC). | `2026-12-09 08:40:03+02` | Set on insert and refreshed on every update (Django auto_now). |  |
 
@@ -1038,7 +1039,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 
 ## 27. `account_token`
 
-**What it is for.** One single-use, purpose-bound verification token: a password reset link or an email change confirmation.
+**What it is for.** One single-use, purpose-bound verification token: a password reset link, an email change confirmation or a self-reactivation confirmation.
 
 **Why it exists.** Forgot password is in scope for every actor, and changing an email address needs the same proof. Both need a token that expires, works once and cannot cross purposes.
 
@@ -1048,7 +1049,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 | --- | --- | --- | --- | --- | --- |
 | `id` | `BIGINT` | Internal surrogate key. | `1` | Required |  |
 | `account_id` | `BIGINT` | Account the token was issued for. | `42` | Required. | FK to `account.id` (ON DELETE CASCADE) |
-| `purpose` | `VARCHAR(20)` | `PASSWORD_RESET` or `EMAIL_CHANGE`. | `PASSWORD_RESET` | CHECK against the two values; must match the endpoint that consumes it. |  |
+| `purpose` | `VARCHAR(20)` | `PASSWORD_RESET`, `EMAIL_CHANGE` or `REACTIVATION`. | `PASSWORD_RESET` | CHECK against the three values; must match the endpoint that consumes it. |  |
 | `token_hash` | `CHAR(64)` | Lower-case hexadecimal SHA-256 of the raw token. | `4a1f...` | Required; 64 lower-case hex characters; UNIQUE. |  |
 | `payload` | `VARCHAR(254)` | For an email change, the address the account would move to. | `new.address@example.com` | Required for `EMAIL_CHANGE`. |  |
 | `expires_at` | `TIMESTAMPTZ` | When the link stops working. | `2026-12-09 13:04:00+02` | Required; after `created_at`; no more than a day after it. |  |
@@ -1205,4 +1206,3 @@ Every status or type column is a `VARCHAR` with a check constraint, so the datab
 | VAT rate | A fraction held in `store_setting` (0.1400 for 14 percent) and snapshotted onto each document. |
 | Soft deactivation | Setting a row inactive instead of deleting it: `account.status = 'DEACTIVATED'` for accounts, `is_active = false` for products and categories. |
 | Translation row | One row holding a translatable field for one object in one language. |
-
