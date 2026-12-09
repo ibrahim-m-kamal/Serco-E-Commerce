@@ -227,7 +227,7 @@ Limits are counted in the database, not in process memory, because the deploymen
 
 1. The visitor submits an email address, a password, a first name, a last name, an optional phone number, `customer_type = INDIVIDUAL` and a preferred language.
 2. The system validates the request: the email is syntactically valid and not already registered, the password satisfies the policy in D-29, the names are present, and the preferred language exists in the `language` table.
-3. The system opens one transaction and creates the `account` row with `role = 'CUSTOMER'`, `is_staff = false`, `is_superuser = false`, `status = 'ACTIVE'`, and the password stored only as a hash.
+3. The system opens one transaction and creates the `account` row with `role = 'CUSTOMER'`, `is_staff = false`, `is_superuser = false`, `status = 'ACTIVE'`, `password_changed_at = now()` because the customer chose this password (`AQ-05`), and the password stored only as a hash.
 4. In the same transaction it creates the `customer_profile` row with `customer_type = 'INDIVIDUAL'`, no company fields, and the preferred language.
 5. In the same transaction it creates the customer's `cart` row, because a customer has exactly one cart from the moment the account exists (A11).
 6. The transaction commits. The account is Active immediately; no email verification step exists (D-03).
@@ -912,7 +912,7 @@ The rules that Group 4 fixes, stated once:
 
 1. The actor submits a new email address and their current password.
 2. The system validates that the address is syntactically valid and is not already registered.
-3. The system creates a single use verification token bound to the account, the new address and the purpose `EMAIL_CHANGE`, with a short expiry, storing only its hash (C-08 resolved: the table is `account_token`).
+3. The system creates a single use verification token bound to the account, the new address and the purpose `EMAIL_CHANGE`, with a 15-minute expiry (`AQ-16`), storing only its hash (C-08 resolved: the table is `account_token`).
 4. The system sends a verification message to the new address.
 5. The actor opens the link and the client submits the token.
 6. The system validates the token: it exists, it has not been used, it has not expired, and it belongs to this account and this address.
@@ -1286,7 +1286,7 @@ The rules that Group 4 fixes, stated once:
 
 1. The administrator submits their email address.
 2. The system responds with the same message whether or not the address exists, so the endpoint is not an account directory.
-3. If the account exists, the system creates a single use `PASSWORD_RESET` token with a short expiry, storing only its hash, and sends it by email.
+3. If the account exists, the system creates a single use `PASSWORD_RESET` token with a 15-minute expiry (`AQ-16`), storing only its hash, and sends it by email.
 4. The administrator submits the token and a new password.
 5. The system validates the token, validates the password against the policy, stores the new hash, marks the token used, revokes every refresh session with `PASSWORD_CHANGED` and raises the token version.
 6. The administrator signs in with the new password.
@@ -1628,7 +1628,7 @@ The requirements baseline is now committed as `docs/project-management/toolhub-r
 | 4 | Every conflict referenced by a use case exists in the register, and every resolved one says so | Passed. `C-01` to `C-11`; C-01 to C-11 are resolved by the owner's answers of 9 December 2026 |
 | 5 | Every question referenced by a use case exists in the register | Passed. `Q-07`, `Q-09`, `Q-10`, `Q-11`, `Q-12`, `Q-13`, `Q-14`; all fifteen questions are answered |
 | 6 | Every non functional requirement referenced by a use case is defined in section 13 | Passed. `NFR-AA-01` to `NFR-AA-15` |
-| 7 | Every database claim names a real table, column or constraint of v1.2 | Passed. Each was checked against `database-schema.md`: `account`, `customer_profile`, `address`, `cart`, `refresh_token`, `language`, `quotation`, `sales_order`, and the named constraints `ck_account_role`, `ck_account_role_staff`, `ck_account_superuser_staff`, `ck_customer_profile_company_fields`, `ck_customer_profile_contact_reachable`, `ck_refresh_token_revoked_reason`, `uq_account_email`, `uq_account_phone`, `uq_address_default_per_customer`, `uq_refresh_token_hash`, `ix_refresh_token_account` |
+| 7 | Every database claim names a real table, column or constraint of v1.2 | Passed. Each was checked against `database-schema.md`: `account`, `customer_profile`, `address`, `cart`, `refresh_token`, `language`, `quotation`, `sales_order`, and the named constraints `ck_account_role`, `ck_account_role_staff`, `ck_account_superuser_staff`, `ck_customer_profile_company_fields`, `ck_customer_profile_contact_reachable`, `ck_refresh_token_revoked_reason`, `uq_account_email`, `uq_account_phone`, `uq_address_default_per_customer`, `uq_refresh_token_hash`, `ix_refresh_token_session` |
 | 8 | Every API operation named as existing appears in `api-architecture.md` section 9 | Passed. `auth/register/`, `auth/login/`, `auth/refresh/`, `auth/logout/`, `auth/me/`, `auth/password/change/`, `me/`, `me/addresses/`, `customers/`, `customers/{id}/`, `admin/accounts/`, and the public catalog reads. Every operation that does not exist is labelled proposed |
 | 9 | No use case specifies application code, a migration, a SQL statement or an interface design | Passed. Section 8 of the phase brief is respected throughout |
 | 10 | Business approval status is never described as a role | Passed. Stated once in section 2.3 and applied in UC-AA-02, UC-AA-03, UC-AA-14 and UC-AA-15 |
