@@ -321,7 +321,7 @@ A denial beats a grant, so an explicit restriction cannot be silently overridden
 
 ## 13. Questions and validation
 
-The questions that bore on this document are decided: `AQ-03` (RFQ eligibility), `AQ-05` (the first-sign-in password gate, dependent on a database revision), `AQ-07` (the assisted reset), `AQ-09` (who may read the audit trail), `AQ-13` (the catalogue, extended by five codes), `AQ-14` (the reactivation token), `AQ-15` (which removed `refunds.request`) `AQ-16` (one 15-minute lifetime for every out-of-band token) and `AQ-17`, which is the one question still open: the `account_token` purpose value the reactivation token needs, recorded as a proposed database revision in section 14.5 of the contract. Each is stated in full in `api-contract-specification.md` section 14.
+The questions that bore on this document are decided: `AQ-03` (RFQ eligibility), `AQ-05` (the first-sign-in password gate, dependent on a database revision), `AQ-07` (the assisted reset), `AQ-09` (who may read the audit trail), `AQ-13` (the catalogue, extended by five codes), `AQ-14` (the reactivation token), `AQ-15` (which removed `refunds.request`) and `AQ-16` (one 15-minute lifetime for every out-of-band token) and `AQ-17`, which is the one question still open: the `account_token` purpose value the reactivation token needs, recorded as a proposed database revision in section 14.5 of the contract. Each is stated in full in `api-contract-specification.md` section 14.
 
 | # | Check | Result |
 | --- | --- | --- |
