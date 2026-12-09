@@ -207,7 +207,7 @@ The raw `user_agent` is **not** returned (NFR-AA-12: minimised metadata). The `r
 | `email` | `string` | No | `account.email` | |
 | `password` | `string` | No | — | Verified without opening a session |
 | `confirm` | `boolean` | No | — | `false` asks for the preview and changes nothing; `true` performs the transition (`AQ-04`) |
-| `token` | `string` | Conditional | `account_token.token_hash`, purpose `REACTIVATION` | Required when `confirm = true` and ignored otherwise. The single-use token the preview call emails to the registered address, valid 15 minutes, validated for purpose, expiry and use before any status change (`AQ-14`, `AQ-16`) |
+| `token` | `string` | Conditional | `account_token.token_hash`, purpose `REACTIVATION` | Required when `confirm = true` and ignored otherwise. The single-use token the preview call emails to the registered address, valid 15 minutes, validated for purpose, expiry and use before any status change; the `REACTIVATION` purpose it carries needs the `AQ-17` database revision before it can be stored (`AQ-14`, `AQ-16`) |
 
 ### DM-14 `ReactivationPreview`
 
