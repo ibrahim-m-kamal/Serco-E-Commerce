@@ -4,8 +4,8 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `ERD-architecture-mapping.md` |
-| Package | System Architecture Design Package v1.3 |
-| Version | 1.3 |
+| Package | System Architecture Design Package v1.3.1 |
+| Version | 1.3.1 |
 | Status | **Approved** by the project owner on 10 December 2026 |
 | Date | 9 December 2026, corrected and approved 10 December 2026 |
 | Source | `docs/database/ERD.md`, `docs/database/database-schema.md`, `docs/database/data-dictionary.md` (revision 8, 27 tables, 45 foreign keys) |
