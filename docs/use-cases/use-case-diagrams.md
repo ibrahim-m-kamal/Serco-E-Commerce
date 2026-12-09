@@ -4,9 +4,9 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `use-case-diagrams.md` |
-| Package | Use Case Design Package (Accounts and Authentication) v1.0 |
-| Version | 1.0 |
-| Status | **Pending Review** |
+| Package | Use Case Design Package (Accounts and Authentication) v1.3 |
+| Version | 1.3 |
+| Status | **Approved** by the project owner on 10 December 2026 |
 | Date | 9 December 2026 |
 | Diagrams | 6 UML use case diagrams |
 | Notation | UML 2.5 use case diagrams, written in PlantUML |
@@ -329,4 +329,4 @@ Twenty five use cases, twenty five rows, no orphan in either direction.
 - **Cross domain use cases.** Order confirmation and quotation response are named in section 5.4 of the specification as invariants and are not drawn here.
 - **Sequences and timing.** A use case diagram does not show order of events. The refresh flow and the rotation transaction are written out in `key-workflows.md` section 8 and in UC-AA-07.
 
-**Document status: Pending Review. Package status: Pending Review.**
+**Document status: Approved. Package status: Approved by the project owner on 10 December 2026.**
