@@ -4,11 +4,11 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Package | Use Case Design Package (Accounts and Authentication) |
-| Version | 1.1 |
-| Status | **Pending Review** |
+| Version | 1.3 |
+| Status | **Approved** by the project owner on 10 December 2026 |
 | Date | 9 December 2026 |
 | Phase | Use Case Design and Review, Accounts and Authentication domain |
-| Baseline | Requirements baseline V3 (as quoted in `docs/database/database-schema.md` section 13), Database Design Package v1.2 (revision 5), Architecture Design Package v1.2 (AD-01 to AD-35) |
+| Baseline | Requirements baseline V3 (as quoted in `docs/database/database-schema.md` section 13), Database Design Package v1.2 (revision 8), Architecture Design Package v1.3 (AD-01 to AD-43) |
 | Scope | Documentation and analysis only. No application code, no migration, no SQL, no API implementation. |
 
 ## What is in this package
@@ -61,11 +61,11 @@ The package follows the conventions the repository already uses in `docs/databas
 
 ## What this package deliberately does not do
 
-- It does not redesign the database or the architecture on its own authority. Where a requirement could not be met by the design as it stood, the gap was recorded as a conflict with the evidence; the project owner then decided each one, and the database and architecture packages were updated to v1.2 to carry the decisions rather than this package quietly patching around them.
+- It does not redesign the database or the architecture on its own authority. Where a requirement could not be met by the design as it stood, the gap was recorded as a conflict with the evidence; the project owner then decided each one, and the database and architecture packages were updated to carry the decisions rather than this package quietly patching around them.
 - It does not specify API contracts. Likely operations are named where they already exist in `api-architecture.md` section 9, and marked as proposed where they do not.
 - It does not design Orders, Inventory, Quotations or Billing. Those appear only where an Accounts and Authentication rule depends on them.
 - It does not start UI or UX design.
 
 ## Status
 
-Every document in this package is **Pending Review**. The questions the owner answered on 9 December 2026 are applied throughout, and the database and architecture packages were revised to v1.2 so the three packages agree. Five product questions are still open and are listed in section 4.1 of the decision register: one contact person, closure with a pending order or an unpaid invoice, a forced first password change for administrators, whether the audit read can be granted to an ordinary administrator, and an external compromised-password check. None of them blocks the design.
+Every document in this package is **Approved** by the project owner on 10 December 2026, at version 1.3, so the three packages agree: this one, the architecture package and the approved API contract. The five product questions this package carried are answered and recorded in section 4.1 of the decision register: one contact person per business account (`A-14`), closure refused while an order or an invoice is outstanding (`A-15`), a forced password change at an administrator's first sign-in (`A-16`), the audit read delegable to an ordinary administrator and every read audited (`A-18`), and no external compromised-password service (`A-19`). Nothing in this package is waiting on an answer.
