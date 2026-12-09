@@ -1933,7 +1933,7 @@ The design questions this document raised are answered and recorded in section 1
 | --- | --- | --- | --- |
 | 1 | Does a business account need exactly one contact person, or may it have several? | One contact person today. Several would need a `customer_contact` table and the three `contact_person_*` columns would move to it. | `docs/use-cases/decision-and-conflict-register.md`, Q-11, answered as A-14 |
 | 2 | May a customer close their account while an order is pending or an invoice is unpaid? | A closure rule in the service layer. If closure must be blocked, `account.status` keeps `DEACTIVATED` and the refusal is a service check, not a constraint. | Q-12, answered as A-15 |
-| 3 | Must an administrator change their password at first sign-in? | One nullable `account.password_changed_at`, plus a check in the sign-in service. Nothing else moves. | Q-13, answered as A-16 |
+| 3 | Must an administrator change their password at first sign-in? | One nullable `account.password_changed_at`, plus a check in the sign-in service. Nothing else moves. **The column is proposed, not part of the approved schema in section 3.1**: it belongs to the change request recorded in `docs/api/api-contract-specification.md` section 14.3, which is not approved. Until it is approved no column exists and the API does not claim one. | Q-13, answered as A-16 |
 | 4 | Is reading the audit trail itself a grantable permission, or never grantable to an ordinary administrator? | Whether `audit.read` appears in the `admin_permission` catalogue. The table is unchanged either way. | Q-14, Q-14b, answered as A-17 and A-18 |
 | 5 | Should a reset or a sign-in be checked against an external list of compromised passwords? | An outbound dependency at reset time and possibly a settings row. No column change. | Q-15, answered as A-19 |
 
@@ -2008,9 +2008,9 @@ Manual review against the 18 validation points of the design brief, plus two add
 | 22. Translation table instead of duplicated columns | `language`, `product_translation` and `category_translation`, unique per object per language. |
 | 23. SKU is a string | `product.sku VARCHAR(64)` with a surrogate `BIGINT` primary key. |
 | 24. Every order and invoice line stores its sold price | `sales_order_item.unit_price` and `invoice_item.unit_price`, each copied at creation and never re-read from `product`. |
+| 25. Fixed-precision decimals everywhere | `NUMERIC` columns at every layer, and a rule that the DRF serializer field is `DecimalField(max_digits=12, decimal_places=2)`. |
 | 26. Refunds are full or partial, several per payment, never above the paid amount | `refund` with its own status; `payment.refunded_amount` guarded by `ck_payment_refunded_amount_range` and `ck_payment_refund_consistency`; the refund transaction in section 4.7. |
 | 27. Order, payment and refund states are distinct | `sales_order.payment_status` (four values), `payment.status` (five values) and `refund.status` (four values), each with its own check constraint and its own meaning. |
-| 25. Fixed-precision decimals everywhere | `NUMERIC` columns at every layer, and a rule that the DRF serializer field is `DecimalField(max_digits=12, decimal_places=2)`. |
 | 28. Sessions are revocable and refresh tokens are single use | `session` with `revoked_at`, `revoked_reason` and its two deadlines; `refresh_token` with `revoked_reason`, `replaced_by_id` and `session_id`; the rotation, reuse and revocation rules in sections 4.8 and 4.9. |
 
 Rules 1 to 28 are the numbered rules of section 8 of the requirements baseline, now at version 3, quoted here as they appear elsewhere in this package. The baseline is committed at `docs/project-management/toolhub-requirements-v2.md` (A-20, C-09) and numbers rules 1 to 28, so every row above has a source in the committed file: C-11 is closed, and rules 26 to 28 were added to the baseline rather than renumbered.
@@ -2034,4 +2034,3 @@ Rules 1 to 28 are the numbered rules of section 8 of the requirements baseline, 
 Refunds are in scope as of v1.1: full and partial, recorded as their own rows. Sessions, the audit trail, per-administrator permissions and account tokens are in scope as of v1.2.
 
 Out of scope as agreed, and therefore absent from the schema rather than half-built: Egyptian electronic invoicing and any submission payload, credit notes, customer returns and restocking, product variants and sets, multiple currencies, multiple warehouses or stock locations, and customer-specific price lists.
-
