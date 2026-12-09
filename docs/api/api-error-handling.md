@@ -69,7 +69,7 @@ A **successful** response never carries an `error` key, and an error response ne
 | `VALIDATION_ERROR` | 400 | One or more fields failed validation, or the payload is malformed | Every endpoint that takes a body |
 | `FIELD_NOT_WRITABLE` | 400 | The payload carries a field the server never accepts on this endpoint: a legal company field on the profile, `role` or `is_staff` on an account create, a price or a total on any create | API-017, API-077 |
 | `PASSWORD_POLICY_VIOLATION` | 400 | The new password fails the configured validators | API-001, API-009, API-013, API-077 |
-| `TOKEN_INVALID` | 400 | The account token is unknown, consumed, expired or of the wrong purpose | API-009, API-011 |
+| `TOKEN_INVALID` | 400 | The account token is unknown, already consumed, expired even if never used, superseded by a newer token for the same account and purpose, or of the wrong purpose. One code covers every rejection, so a caller learns nothing about which of them applies (`AQ-16`) | API-009, API-011, API-015 |
 | `IMAGE_INVALID` | 400 | The uploaded file is not an allowed image, or exceeds the size limit | API-035 |
 | `ADDRESS_NOT_FOUND` | 400 | `address_id` does not name an address of the caller. A body field that names another customer's address is a validation failure, not a `404`, so the response confirms nothing | API-047 |
 | `PERMISSION_CODE_UNKNOWN` | 400 | The permission code is not in the catalogue, which is also how a Super Admin capability is refused | API-080 |
@@ -125,7 +125,7 @@ The owner's decision was to review this register before adding to it. The review
 | --- | --- |
 | `AUTHENTICATION_REQUIRED` and `NOT_AUTHENTICATED`, both `401` | Kept apart. The first is a missing credential, the second a credential that is present and unusable, and a client treats them differently: one sends the user to sign in, the other clears a corrupt header. Both are quoted from the approved documents |
 | `PAYMENT_NOT_PERMITTED` and `ORDER_STATE_CONFLICT`, `403` and `409` | Kept apart. One is a refusal of the caller, the other of the order's state, and conflating them would make a permission problem look like a state problem |
-| `TOKEN_INVALID` and `TOKEN_EXPIRED`, `400` and `401` | Kept apart. A wrong-purpose token is a malformed request; an expired one is an authentication failure |
+| `TOKEN_INVALID` and `TOKEN_EXPIRED`, `400` and `401` | Kept apart, and they name different tokens. `TOKEN_INVALID` is an out-of-band account token that is unknown, consumed, expired or wrong-purpose, and it answers `400` because the request carries a bad value. `TOKEN_EXPIRED` is an access JWT whose `exp` has passed, and it answers `401` because the caller has to refresh a session |
 | `INVALID_TRANSITION` and `ORDER_STATE_CONFLICT` | Kept apart. The first is a document lifecycle move that the state machine forbids, the second the order-specific guard that money and stock depend on |
 | A duplicate successful payment | **Genuinely missing.** No code named it, and `ORDER_STATE_CONFLICT` would misdescribe a conflict between two payments rather than between an action and a state. `PAYMENT_ALREADY_RECORDED` was added |
 | `VALIDATION_ERROR` for a business rule | Rejected. The owner's decision keeps `VALIDATION_ERROR` for field-level input, so every business-rule refusal keeps a distinct code |
