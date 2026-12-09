@@ -6,7 +6,7 @@
 | Document | `docs/api/api-data-models.md` |
 | Package | API Contract Design Package v1.0 |
 | Version | 1.0 |
-| Status | **Pending Review. Not approved while the API design questions in `api-contract-specification.md` section 14 are open** |
+| Status | **Approved by the project owner on 9 December 2026, as part of the complete API Contract** |
 | Date | 9 December 2026 |
 | Depends on | `docs/database/database-schema.md` sections 3 and 4, `docs/database/data-dictionary.md`, `docs/architecture/api-architecture.md` section 5, `docs/use-cases/accounts-authentication-use-case-specification.md` |
 | Scope | The JSON models the API sends and receives. No serializer, model or view code |
@@ -180,7 +180,7 @@ No `role`, `is_staff`, `is_superuser`, `status` or `approval_status` field exist
 | `customer_type` | `CustomerType` | YES | `customer_profile.customer_type` | `null` for an administrator, who has no profile |
 | `approval_status` | `ApprovalStatus` | YES | `customer_profile.approval_status` | `null` for an administrator |
 | `preferred_language_code` | `string` | YES | `customer_profile.preferred_language_code` | |
-| `must_change_password` | `boolean` | No | — | **No column exists.** Derived from `account.password_changed_at` once the `AQ-05` database revision is approved (section 14.3 of the contract); never client-writable, and not returned until that revision is approved |
+| `must_change_password` | `boolean` | No | `account.password_changed_at` | Derived: `true` while `account.password_changed_at` is NULL, so the account still carries a temporary password and must change it before any other action (`A-16`, `AQ-05`, approved). Read-only; never client-writable. Returned by API-001, API-002, API-012 and API-015 |
 | `date_joined` | `timestamp` | No | `account.date_joined` | |
 | `last_login` | `timestamp` | YES | `account.last_login` | |
 
@@ -1105,11 +1105,10 @@ The response is resolved for the target administrator, not for the caller, so a 
 
 ## 16. What this document deliberately leaves open
 
-Three questions the first draft carried are now decided and are not repeated here: the customer identifier is `customer_profile.id` with no `account_id` exposed (`AQ-02`), revenue is completed payments minus completed refunds on completion timestamps in `Africa/Cairo` (`AQ-12`), and a payment is recorded only against a `CONFIRMED` or `DELIVERED` order (`AQ-01`). What remains genuinely open is storage, not shape:
+Three questions the first draft carried are now decided and are not repeated here: the customer identifier is `customer_profile.id` with no `account_id` exposed (`AQ-02`), revenue is completed payments minus completed refunds on completion timestamps in `Africa/Cairo` (`AQ-12`), and a payment is recorded only against a `CONFIRMED` or `DELIVERED` order (`AQ-01`). The `must_change_password` storage question is closed too: `AQ-05` is approved and the field is derived from `account.password_changed_at`. What remains open is one deferred flow, not a shape:
 
 | Item | Why it is not specified here | Where it is decided |
 | --- | --- | --- |
-| `must_change_password` in DM-11 | `A-16` requires the gate and the approved schema has no column to carry it, so the field is specified and withheld until the database revision is approved | `AQ-05`, section 14.3 of the contract |
 | The legal company information change request model | The flow is deferred by the owner's decision, so no model exists and no field of it can be written | `AQ-06`, section 14.4 of the contract |
 
 ## 17. The operations that exchange no JSON model
