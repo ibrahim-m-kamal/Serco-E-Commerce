@@ -4,11 +4,11 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | ERD.md |
-| Design version | 1.0 |
-| Revision | 3, revised after the owner's answers of 9 December 2026: quotation conversion, privilege escalation, cart ownership, e-invoicing out of scope, contact person, VAT at 14 percent. Revision 2 covered stock reservation, seller details and the order lifecycle |
+| Design version | 1.1 |
+| Revision | 4, version 1.1, revised after the owner's answers of 9 December 2026: hybrid JWT authentication with refresh-token rotation, full and partial refunds as separate records, the four-value order payment status, and the two documentation corrections in A9 and A26. Revision 3 covered quotation conversion, privilege escalation, cart ownership, e-invoicing out of scope, contact person and VAT at 14 percent; revision 2 covered stock reservation, seller details and the order lifecycle |
 | Status | **Pending Review** |
 | Database | PostgreSQL 16, accessed through the Django ORM |
-| Entities | 21 tables |
+| Entities | 23 tables |
 | Source of truth | This file and `database-schema.md` describe the same model; `database-schema.md` is authoritative for exact types, lengths, constraints and indexes |
 | Companion files | `ERD.png` (rendered from the Mermaid block below), `database-schema.md`, `data-dictionary.md` |
 
@@ -64,6 +64,11 @@ erDiagram
     PRODUCT ||--o{ QUOTATION_ITEM : "quoted as"
     ACCOUNT |o--o{ QUOTATION : "quotes"
     LANGUAGE ||--o| STORE_SETTING : "default for"
+    ACCOUNT ||--o{ REFRESH_TOKEN : "owns"
+    REFRESH_TOKEN |o--o| REFRESH_TOKEN : "replaced by"
+    PAYMENT ||--o{ REFUND : "refunded by"
+    ACCOUNT |o--o{ REFUND : "requests"
+    ACCOUNT |o--o{ REFUND : "processes"
     ACCOUNT {
         bigint id PK
         varchar email UK
@@ -294,6 +299,7 @@ erDiagram
         varchar method
         varchar status
         numeric amount
+        numeric refunded_amount
         char currency
         varchar reference
         timestamptz paid_at
@@ -348,6 +354,40 @@ erDiagram
         timestamptz created_at
         timestamptz updated_at
     }
+    REFRESH_TOKEN {
+        bigint id PK
+        bigint account_id FK
+        char token_hash UK
+        uuid family_id
+        timestamptz issued_at
+        timestamptz expires_at
+        timestamptz revoked_at
+        varchar revoked_reason
+        bigint replaced_by_id FK,UK
+        varchar user_agent
+        inet ip_address
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    REFUND {
+        bigint id PK
+        varchar refund_number UK
+        bigint payment_id FK
+        numeric amount
+        char currency
+        varchar status
+        text reason
+        text internal_note
+        varchar idempotency_key
+        bigint requested_by_id FK
+        bigint processed_by_id FK
+        timestamptz requested_at
+        timestamptz processed_at
+        timestamptz completed_at
+        text failure_reason
+        timestamptz created_at
+        timestamptz updated_at
+    }
 ```
 
 ## 2. Entity overview
@@ -374,7 +414,9 @@ erDiagram
 | 18 | `payment` | billing | Payment is modelled separately from order status, and the academic project must record simulated payments without storing sensitive credentials. |
 | 19 | `quotation` | quotations | Bulk buying is handled through RFQ, which is a separate workflow from ordering and never touches inventory. |
 | 20 | `quotation_item` | quotations | The requested and the quoted information must both survive, and a quoted price needs a place to live. |
-| 21 | `store_setting` | settings | Rule 19 forbids a hard-coded VAT rate, and shipping is a fixed fee that the administrator sets in one place. |
+| 22 | `refresh_token` | accounts | Rotation, single-use refresh tokens and reuse detection cannot be enforced by a stateless token, so each issued refresh token needs a server-side row with its family, its expiry and its revocation state. |
+| 23 | `refund` | billing | A refund is a financial operation with its own lifecycle, status and audit trail. It cannot be a flag on the payment, because a payment may be refunded several times in part. |
+| 21 | `store_setting` | store_settings | Rule 19 forbids a hard-coded VAT rate, and shipping is a fixed fee that the administrator sets in one place. |
 
 ## 3. Relationships
 
@@ -414,6 +456,11 @@ Every relationship below is one foreign key on the child table. The cardinality 
 | 30 | `product` | `quotation_item` | `product_id` | exactly one : zero or more | RESTRICT | A product may appear in many RFQ lines; every RFQ line refers to exactly one product. |
 | 31 | `account` | `quotation` | `responded_by_id` | zero or one : zero or more | SET NULL | An administrator may respond to many RFQs; an unanswered RFQ has no responding administrator. |
 | 32 | `language` | `store_setting` | `default_language_code` | exactly one : zero or one | RESTRICT | The single settings row names the fallback language; a language can be the fallback of that one row. |
+| 33 | `account` | `refresh_token` | `account_id` | exactly one : zero or more | CASCADE | An account may hold several refresh tokens, one per signed-in browser. A token belongs to exactly one account. |
+| 34 | `refresh_token` | `refresh_token` | `replaced_by_id` | zero or one : zero or one | SET NULL | A rotated token points at the token that replaced it. Each token replaces at most one other token, enforced by a partial unique index. |
+| 35 | `payment` | `refund` | `payment_id` | exactly one : zero or more | RESTRICT | A completed payment may be refunded once in full, or several times in part. Every refund belongs to exactly one payment. |
+| 36 | `account` | `refund` | `requested_by_id` | zero or one : zero or more | SET NULL | The account that asked for the refund, customer or administrator. |
+| 37 | `account` | `refund` | `processed_by_id` | zero or one : zero or more | SET NULL | The administrator who processed it. A pending refund has none. |
 
 ### 3.1 Relationship groups
 
@@ -425,7 +472,7 @@ Every relationship below is one foreign key on the child table. The cardinality 
 
 **Orders.** `customer_profile` to `sales_order` is one-to-many. `sales_order` to `sales_order_item` is one-to-many and every order has at least one line. Each line points at `product` with `ON DELETE RESTRICT`, so a product that has been sold cannot be deleted. `account` reaches `sales_order` twice: `confirmed_by_id` records the administrator who confirmed the order and `cancelled_by_id` records whoever cancelled it. `sales_order` to `stock_movement` is one-to-many, and it is how an order's whole stock history hangs together.
 
-**Billing.** `sales_order` to `invoice` is one-to-one: an order has at most one invoice, and the unique constraint on `sales_order_id` makes a second one impossible. `invoice` to `invoice_item` is one-to-many, and each invoice line points at exactly one order line through `sales_order_item_id`, which is unique, so no order line is billed twice. `sales_order` to `payment` is one-to-many because a simulated payment can be attempted more than once.
+**Billing.** A `payment` may be followed by zero or more `refund` rows, each carrying its own amount, status and audit fields; `payment.refunded_amount` holds the completed total, which is how the database can refuse a refund beyond the paid amount. `sales_order` to `invoice` is one-to-one: an order has at most one invoice, and the unique constraint on `sales_order_id` makes a second one impossible. `invoice` to `invoice_item` is one-to-many, and each invoice line points at exactly one order line through `sales_order_item_id`, which is unique, so no order line is billed twice. `sales_order` to `payment` is one-to-many because a simulated payment can be attempted more than once.
 
 **Quotations.** `customer_profile` to `quotation` is one-to-many and `quotation` to `quotation_item` is one-to-many. `quotation_item` points at `product` but has no path to `inventory` and no path to `sales_order`, which is what makes it impossible for an RFQ to touch stock or silently become an order.
 
@@ -458,8 +505,10 @@ A category hierarchy (a category containing categories) would be a self-referenc
 - **Order lines and invoice lines snapshot the sale.** Each line stores the SKU, the product name in both languages, the unit price and the VAT amount it was sold with. That is what makes rule 16 true: changing a product name, a price or the VAT rate later cannot alter a past order or invoice.
 - **The order copies the shipping address.** `sales_order` stores `ship_*` columns and does not reference `address`. A customer can edit or delete an address at any time without rewriting an order that was shipped to it.
 - **Shipping fee and VAT rate are snapshotted, not looked up.** Both are copied from `store_setting` onto the order, and the VAT rate is copied again onto the invoice. The settings row is the source for new documents only.
-- **Payment is a separate table with a simulated status.** `payment` records attempts and outcomes, including a refund. `sales_order.payment_status` is the order-level rollup the billing screens read, kept in step by the same service call that records the payment or the refund. Payment status never drives order status, and the reverse is also true: cancelling a paid order changes both, but each through its own rule.
+- **Payment is a separate table with a simulated status.** `payment` records attempts and outcomes. `refund` is a second table rather than a flag on the payment, because a payment can be refunded several times in part, each with its own status, reason, requester and idempotency key. `sales_order.payment_status` is the order-level rollup the billing screens read, kept in step by the same service call that records the payment or the refund. Payment status never drives order status, and the reverse is also true: cancelling a paid order changes both, but each through its own rule.
 - **Seller details are snapshotted onto the invoice.** The seller's legal name, address, phone and email are settings in `store_setting` and are copied onto each invoice at issue. An invoice printed last month must still show the address the company had then, so the printed document never reads current settings.
+- **Refunds are separate financial records, never edits.** A refund reduces neither the invoice total nor the order total. It writes its own row, and `payment.refunded_amount` is incremented by exactly the completed amount, guarded by a check constraint that keeps it between zero and the paid amount. The invoice keeps the amount it was issued with, which is why a refunded order still shows its original invoice and a refund record beside it.
+- **Authentication state is stored, the access token is not.** `refresh_token` holds a SHA-256 hash of each refresh token, its family, its expiry and its revocation, which is what makes rotation, single use and reuse detection enforceable. The access token is a short-lived JWT that is never written to the database.
 - **Invoices are one per order and never edited.** A unique `sales_order_id` prevents a second invoice for the same order. The invoice copies the amounts it prints, so it stays readable on its own. Voiding sets `status = 'VOID'` and leaves every amount untouched, and cancelling a confirmed order voids its invoice in the same transaction rather than deleting it.
 - **A quotation converts into an order, once.** The customer converts an accepted quotation and the conversion creates the order, using the quoted unit prices instead of the catalog prices and keeping the snapshots the quotation already holds. `sales_order.quotation_id` is unique, so one quotation produces one order and a second attempt fails at the database. The order then follows the normal path: it reserves stock and waits for an administrator.
 - **Privilege is enforced in the application layer, not by a column.** `role`, `is_staff` and `is_superuser` are data. The check constraints keep them consistent with each other, and the API decides on every request what an administrator may do. No serializer accepts a privilege field, registration forces `CUSTOMER`, and only a superuser-only endpoint creates administrators. Section 6 writes the rules out.
@@ -480,9 +529,9 @@ These are minimal assumptions made where the requirements are silent. Each one i
 | A4 | Either the customer or an administrator may cancel an order from `PENDING_REVIEW`. | `cancelled_by_id` references `account`, so it holds whichever account cancelled. |
 | A5 | Cancelling a confirmed order restores the deducted quantity with one `ORDER_CANCELLATION` movement per line, and voids the invoice in the same transaction. | The cancellation partial unique index makes the restoration happen at most once; `invoice.status = 'VOID'` with amounts untouched. |
 | A6 | Cancelling a delivered order is a return. Returns are out of scope for v1.0, so the service layer refuses the transition and no return table exists. | The schema needs no change for this: a future returns table would reference the order and its lines, and `stock_committed_at` already records the deduction it would reverse. |
-| A7 | A paid order that is cancelled has its completed payment marked `REFUNDED` and the order's `payment_status` set to `REFUNDED` in the same transaction. Refunds are simulated and partial refunds are out of scope. A cancelled order that was never paid stays `UNPAID`. | `payment.status` gains `REFUNDED` with `refunded_at` and two check constraints; `sales_order.payment_status` already has `REFUNDED` in its value list. |
+| A7 | Cancelling a confirmed order refunds the remaining balance of its completed payments by creating one `refund` row per payment, in the same transaction. Refunds are simulated. A cancelled order that was never paid stays `UNPAID`. | `refund` table, `payment.refunded_amount`, the five-value `payment.status` and the four-value `sales_order.payment_status`. Superseded in v1.1: refunds are now a first-class record, not a flag on the payment. |
 | A8 | Rejecting an order from `PENDING_REVIEW` releases its reservation, because a rejected order will never be confirmed. | `rejected_at`, the release movement, and the same release partial unique index used by cancellation and expiry. |
-| A9 | Accepting a quotation does not create an order. The customer places a normal order at the standard catalog prices. | `quotation_item.quoted_unit_price` keeps the quoted price on the RFQ itself; there is no link from `quotation` to `sales_order`. |
+| A9 | A quoted RFQ converts into an order at the quoted prices when the customer converts it, once. Conversion is the acceptance, and the order it creates still waits for administrator confirmation. | `sales_order.quotation_id`, nullable and unique; `quotation.status` value `CONVERTED` with `converted_at`; the conversion transaction is in `database-schema.md` section 4.6. Corrected in v1.1: the earlier text contradicted R1 and relationship 14. |
 | A10 | Super Admin is Django's `is_superuser` flag on an `ADMIN` account. | `account.is_superuser` plus the two check constraints. |
 | A11 | The cart belongs to the customer, not to a session. It survives logout, and a second sign-in on another device reads the same cart. Guest carts are not stored at all. | `cart.customer_id` is unique and there is no session table. |
 | A12 | Invoices are numbered sequentially per year from a PostgreSQL sequence and are immutable after issue. Corrections happen by voiding and issuing a new document; credit notes are out of scope for v1.0. | `invoice.invoice_number` unique, `invoice.status` with `ISSUED` and `VOID`. |
@@ -499,13 +548,19 @@ These are minimal assumptions made where the requirements are silent. Each one i
 | A23 | A product has at most one primary image; any number of secondary images, ordered by `display_order`. | Partial unique index `UNIQUE (product_id) WHERE is_primary` on `product_image`. |
 | A24 | Accounts and products are deactivated, never deleted, once they own history. | `is_active` on `account`, `product` and `category`; `ON DELETE RESTRICT` from every document line. |
 | A25 | Order status has five states: `PENDING_REVIEW`, `CONFIRMED`, `DELIVERED`, `CANCELLED`, `REJECTED`. Transitions run in one direction and are enforced in the service layer. | `ck_sales_order_status` lists the five values; `delivered_at`, `cancelled_at`, `cancelled_by_id`, `cancellation_reason` and `rejected_at` record each terminal step. |
-| A26 | Payment status has four values: `UNPAID`, `PAID`, `REFUNDED`, and the payment attempt states `PENDING`, `COMPLETED`, `FAILED`, `REFUNDED`. A simulated payment can be attempted several times. | `ck_sales_order_payment_status` and `ck_payment_status`. |
+| A26 | Two different columns, described separately. `sales_order.payment_status` is the order-level rollup with four values: `UNPAID`, `PAID`, `PARTIALLY_REFUNDED`, `REFUNDED`. `payment.status` is one payment attempt with five values: `PENDING`, `COMPLETED`, `FAILED`, `PARTIALLY_REFUNDED`, `REFUNDED`. `refund.status` is one refund operation with four values: `PENDING`, `COMPLETED`, `FAILED`, `REJECTED`. | `ck_sales_order_payment_status`, `ck_payment_status`, `ck_refund_status`; `sales_order.payment_status` widened to `VARCHAR(20)` to hold `PARTIALLY_REFUNDED`. Corrected in v1.1: the earlier text mixed the two columns. |
 | A27 | A business customer's contact person is stored as a name, a phone and an email. The phone and email are nullable, but a business account must carry at least one of them, because a name alone cannot be reached when an administrator needs to confirm a bulk order. | `customer_profile.contact_person_phone` and `contact_person_email`, both nullable, with `ck_customer_profile_contact_reachable` requiring one of them for `BUSINESS` and `ck_customer_profile_company_fields` requiring both to be empty for `INDIVIDUAL`. |
 | A28 | The seller's legal name, address, phone and email are stored as settings and snapshotted onto every invoice. The seller's tax registration number is deliberately not stored. | Four `seller_*` columns on `store_setting` and four `seller_*` snapshots on `invoice`. Adding a seller tax registration number later is one column on each table. |
 | A29 | Categories are flat; a product belongs to exactly one category. | `product.category_id` is `NOT NULL`; `category` has no `parent_id`. |
 | A30 | One brand, HAZET. No brand table, no product variants, no sets or kits. | Follows the scope in the requirements baseline. |
 | A31 | Electronic invoicing is out of scope for v1.0. The system serves customers and administrators only, and no invoice is submitted to an external tax system. | No change to the invoice tables: they keep their immutability, their void rule and their per-year numbering. Credit notes and any submission payload are out of scope. |
 | A32 | Guest visitors produce no database rows. | No session, visitor or anonymous-cart table exists. |
+| A33 | A refund is a record against one completed payment. Several partial refunds may follow one another, and the last of them may complete the remaining balance. | `refund` with its own status and `payment.refunded_amount`, guarded by `ck_payment_refunded_amount_range`. |
+| A34 | Only a `COMPLETED` refund counts towards the refunded amount. A `PENDING`, `FAILED` or `REJECTED` refund moves no money. | `payment.refunded_amount` is incremented only on completion, inside the same transaction. |
+| A35 | A refund does not return stock. Physical returns and restocking are separate operations that an administrator records as a stock adjustment, never as a side effect of a refund. | No column links `refund` to `inventory` or `stock_movement`. |
+| A36 | Credit notes are out of scope for v1.1. A refund is recorded beside the invoice, and the invoice keeps its issued amounts. | No credit-note table; `invoice` is unchanged apart from its link to the payments it bills. |
+| A37 | A refresh token is stored only as a SHA-256 hash. The raw token exists only in the cookie and in the response that issued it. | `refresh_token.token_hash CHAR(64)` with a format check and a unique index. |
+| A38 | One sign-in produces one token family. Rotation keeps the family, and a detected reuse revokes the whole family. | `refresh_token.family_id` plus the family index; no separate session table. |
 
 ## 6. Regenerating the PNG
 

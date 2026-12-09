@@ -1,0 +1,498 @@
+# ToolHub System Architecture: Decision Records
+
+| Field | Value |
+| --- | --- |
+| Project | ToolHub (Serco E-Commerce) |
+| Document | `architecture-decisions.md` |
+| Package | System Architecture Design Package v1.1 |
+| Version | 1.1 |
+| Status | **Pending Review** |
+| Date | 9 December 2026 |
+| Records | 29 decision records |
+| Scope | Decisions and their reasoning. No implementation. |
+
+## 1. How to read these records
+
+Each record has a stable ID, a status, the context that forced the decision, the options that were considered, the decision or recommendation, and its consequences, including the ones that are inconvenient.
+
+| Status | Meaning |
+| --- | --- |
+| **Approved** | Decided by the project owner, by the requirements baseline, or by the approved database design. This package preserves it. |
+| **Proposed** | Recommended by this package, awaiting review. Implementation may begin on the assumption that it holds, but it can be changed cheaply now and expensively later. |
+| **Pending Approval** | An open question that changes how the system is built. Implementation of the affected area waits for an answer. |
+
+Statuses are used consistently across the package: the same ID in `architecture-overview.md`, `backend-modules.md` or `authentication-authorization.md` means the same record.
+
+## 2. Index
+
+| ID | Title | Status |
+| --- | --- | --- |
+| AD-01 | Modular monolith architecture | Approved |
+| AD-02 | React single-page application over a DRF REST API | Approved |
+| AD-03 | PostgreSQL with the Django ORM and migrations | Approved |
+| AD-04 | Custom user model in the first migration, with a separate customer profile | Approved |
+| AD-05 | Two role values, Super Admin as a flag | Approved |
+| AD-06 | Backend module boundaries | **Approved**: nine modules, the ninth named `store_settings` |
+| AD-07 | Authentication mechanism | **Approved**: hybrid JWT |
+| AD-08 | Authorization enforced in the API, not in the interface | Approved principle, Proposed mechanics |
+| AD-09 | Stock reserved at placement, deducted at confirmation | Approved |
+| AD-10 | Stock ledger with partial unique indexes for exactly-once effects | Approved |
+| AD-11 | Documents snapshot their values | Approved |
+| AD-12 | Order status and payment status are independent | Approved, extended in v1.1 with the partial refund state |
+| AD-13 | Translation rows with a server-side fallback | Approved |
+| AD-14 | The invoice is issued inside the confirmation transaction | Approved |
+| AD-15 | A quoted RFQ converts into an order | Approved |
+| AD-16 | A service layer inside each Django app | Proposed |
+| AD-17 | API version in the URL path | Proposed |
+| AD-18 | One error envelope with stable codes | Proposed |
+| AD-19 | Cursor pagination on the catalog and order lists | Proposed |
+| AD-20 | Money as decimal strings in JSON | Proposed representation of an approved type |
+| AD-21 | One React build with two route trees | Proposed |
+| AD-22 | Same origin deployment, with a development proxy | Proposed |
+| AD-23 | No cache, broker, queue, replica or container orchestrator | Approved |
+| AD-24 | Invoice PDF rendered on demand, outside the transaction | Proposed |
+| AD-25 | Refresh tokens rotate, are single use, and a reuse ends the family | **Approved** (owner, 9 December 2026) |
+| AD-26 | Refunds are their own records, full or partial | **Approved** (owner, 9 December 2026) |
+| AD-27 | Refund integrity: cumulative limit, idempotency, completed-only | **Approved** rules, proposed mechanics |
+| AD-28 | Security controls baseline: CSRF, XSS, headers, uploads, secrets, limits, audit | **Approved** |
+| AD-29 | The order payment status is a derived rollup, never a hand-set value | **Approved** |
+
+---
+
+## AD-01 Modular monolith architecture
+
+**Status:** Approved (requirements baseline section 7).
+
+**Context.** The system has nine logical areas of responsibility, one team of three students, one deployment, and an academic deadline. It also has rules that span several areas at once, such as confirmation deducting stock and issuing an invoice in one transaction.
+
+**Options considered.**
+1. A single Django app with everything in it.
+2. A modular monolith: one project, one deployment, separate apps with defined boundaries.
+3. Microservices, with a service per domain and an API gateway.
+
+**Decision.** Option 2. One Django project, one process, one database, with business modules that own their tables and expose services.
+
+**Consequences.** Cross-module rules run in one database transaction, which is the only way to keep confirmation atomic. Deployment is a single artefact. The boundaries are conventions rather than network calls, so they must be enforced by review and by the dependency rules in `backend-modules.md`; nothing stops a careless import. Option 3 was rejected because it would move a transaction that must be atomic into a distributed protocol, and because a team of three cannot operate service discovery, message delivery guarantees and partial failure for a course project.
+
+## AD-02 React single-page application over a DRF REST API
+
+**Status:** Approved (requirements baseline section 7).
+
+**Context.** Two interfaces are needed, a customer storefront and an administrative dashboard, both bilingual, both over the same data.
+
+**Options considered.**
+1. Django templates with server-rendered pages.
+2. A React single-page application calling a Django REST Framework API.
+3. Server-rendered React with a Node server.
+
+**Decision.** Option 2, as approved. React with React Router, Bootstrap and Axios; DRF for the API.
+
+**Consequences.** The frontend is a separate build with its own state, which is why the backend must be authoritative for every financial value. Two interfaces share one API and one permission model, so a rule is written once. The cost is that nothing renders without JavaScript, and search engines see an empty page, which matters for a real storefront and not for this project.
+
+## AD-03 PostgreSQL with the Django ORM and migrations
+
+**Status:** Approved (requirements baseline sections 7 and 9).
+
+**Context.** The design relies on behaviour SQLite does not provide: check constraints, partial unique indexes, expression indexes, `SELECT ... FOR UPDATE`, and trigram search.
+
+**Options considered.**
+1. SQLite for development, PostgreSQL in production.
+2. PostgreSQL from the first commit, through the ORM and committed migrations.
+3. Hand-written SQL against PostgreSQL, without the ORM.
+
+**Decision.** Option 2.
+
+**Consequences.** The concurrency behaviour that the architecture depends on is exercised from day one, so a locking bug appears in development rather than in the demo. Every developer runs PostgreSQL locally, which is the main cost. Option 3 was rejected because the ORM's bind parameters are the primary defence against SQL injection, and because the schema must ship as migrations.
+
+## AD-04 Custom user model in the first migration, with a separate customer profile
+
+**Status:** Approved (requirements baseline section 6, database design).
+
+**Context.** The project needs authentication data and customer data, and the two have different lifecycles. Changing the user model after the first migration is the most expensive migration in a Django project.
+
+**Options considered.**
+1. Django's default `User`, with a profile in a second table.
+2. A custom user model from the first migration, holding authentication data only, with `customer_profile` for customer data.
+3. One wide table holding both.
+
+**Decision.** Option 2, with the table named `account` because `user` is reserved in PostgreSQL.
+
+**Consequences.** Company fields, customer type and preferred language live on the profile, where the business rules for business accounts can be enforced without touching the authentication table. An administrator has an account and no profile. The cost is one extra join on most customer queries, which the indexes already cover.
+
+## AD-05 Two role values, Super Admin as a flag
+
+**Status:** Approved (requirements baseline section 6, database-schema section 10 R2).
+
+**Context.** The system has customers, administrators, and an elevated administrator who may create other administrators. A third role value would need its own permission set and its own migration path.
+
+**Options considered.**
+1. Three role values: `CUSTOMER`, `ADMIN`, `SUPER_ADMIN`.
+2. Two role values with `is_superuser` as the elevation.
+3. A separate permissions table with per-user grants.
+
+**Decision.** Option 2. `role` holds `CUSTOMER` or `ADMIN`; `is_superuser` marks the elevated administrator; two check constraints keep `role`, `is_staff` and `is_superuser` consistent.
+
+**Consequences.** The permission model stays small enough to reason about, and Django's own `is_superuser` semantics apply. The cost is that a future need for a third kind of administrator, such as a read-only auditor, would need a new mechanism rather than a new role value.
+
+## AD-06 Backend module boundaries
+
+**Status:** **Approved** by the project owner on 9 December 2026: nine modules, with the ninth named `store_settings`.
+
+**Context.** The requirements baseline confirms seven modules. The approved database design labels its tables with nine module names, adding `localization` and `store_settings`. The architecture has to pick one story.
+
+**Options considered.**
+1. Seven modules only: put `language` and the translation tables inside `products`, and `store_setting` inside `billing`.
+2. Nine modules: add `localization` and `store_settings` as small, low-dependency modules.
+3. A different split, for example a `catalog` module merging products and inventory.
+
+**Decision.** Option 2, approved. The ninth module is named `store_settings`, not `configuration` as version 1.0 proposed, so the module name, the Django app and the table it owns all read the same. `store_settings` owns global configuration and exposes one read service and one update service; no other module reads the table or a Django setting for a commercial value. The confirmed dependency direction is `accounts` to `localization`, and `accounts` does not depend on `products`.
+
+**Consequences.** With nine modules, `accounts` does not depend on the catalog, and the translation fallback has one home. With seven, `accounts` would import `products` to validate a language code and `orders` and `quotations` would import `billing` for a tax rate, both of which point the dependency graph the wrong way. Option 3 was rejected because inventory must be able to lock and change stock without the catalog module in the same transaction, and because the confirmed list already separates them. Option 1 is recorded in `backend-modules.md` section 9 as the road not taken, with its costs.
+
+## AD-07 Authentication mechanism
+
+**Status:** **Approved** by the project owner on 9 December 2026: hybrid JWT. See `authentication-authorization.md`.
+
+**Context.** A browser-only React application, a DRF backend, a public storefront and an administrative dashboard, with a requirement that a deactivated administrator loses access immediately.
+
+**Options considered.**
+1. Django session authentication with cookies and CSRF protection.
+2. JWT with an access and refresh token pair.
+
+**Decision.** Option 2, in the hybrid form: a short-lived access token (15 minutes) held in JavaScript memory and sent as a Bearer token, and a refresh token (7 days) in a `Secure`, `HttpOnly`, `SameSite=Lax` cookie scoped to the authentication endpoints, rotated on every use, single use, with reuse detection and family revocation. The access token carries the account id and a token version and no role, so permission is always read from the account row. Session authentication was this package's recommendation in version 1.0 and is now the documented alternative, with the comparison kept in `authentication-authorization.md` section 9.
+
+**Consequences.** A stolen refresh token is usable at most once, and a replay ends the whole family, which signs the legitimate holder out too. A database leak exposes only token hashes. Permissions are read from the database on every request, so a demoted or deactivated administrator loses access at once. The costs are real and are accepted: the team writes the rotation and reuse-detection service, the client needs a single-flight refresh queue, and the refresh and sign-out endpoints need their own CSRF defence (origin and header checks, `SameSite`, and a CORS allowlist) because they carry a cookie. Session authentication would have needed none of that custom code; it is documented in `authentication-authorization.md` section 9 with the two things the approved design buys instead.
+
+## AD-08 Authorization enforced in the API, not in the interface
+
+**Status:** Approved principle (requirements baseline, database-schema section 6). Proposed mechanics.
+
+**Context.** The frontend can hide a button, but the API can be called directly. Row-level access matters as much as role access: a customer must not read another customer's order.
+
+**Options considered.**
+1. Frontend route guards and hidden controls.
+2. Permission classes plus queryset scoping on the server.
+3. Database row-level security policies.
+
+**Decision.** Option 2. Permission classes decide whether a view is reachable, and every customer-owned queryset starts from the authenticated customer, so an identifier in a URL cannot widen it.
+
+**Consequences.** A wrong identifier produces 404 rather than 403, which avoids confirming that a document exists. Option 3 was rejected as unnecessary complexity for one application role, and because the permission rules depend on request context that is easier to express in Python.
+
+## AD-09 Stock reserved at placement, deducted at confirmation
+
+**Status:** Approved (database-schema assumption A1, decided in review).
+
+**Context.** The approved rule is that creating an order does not deduct stock, and that an administrator's confirmation is what removes units. That rule alone allows two customers to order the last unit and both be accepted.
+
+**Options considered.**
+1. No reservation: check availability at checkout, deduct at confirmation, and let the administrator reject or partially fulfil the loser.
+2. Reserve at placement, deduct at confirmation.
+3. Deduct at placement and restore on rejection.
+
+**Decision.** Option 2. Placement raises `quantity_reserved`; confirmation lowers both `quantity_on_hand` and `quantity_reserved`.
+
+**Consequences.** The approved rule holds literally, because `quantity_on_hand` never changes at placement. Two customers cannot be promised the same unit. The cost is a second figure on the inventory row, a reservation deadline on the order, and a scheduled job that releases lapsed reservations. Option 3 was rejected because it contradicts the approved rule directly. Option 1 remains the simpler design if the owner prefers it, and `key-workflows.md` section 10 records what would change.
+
+## AD-10 Stock ledger with partial unique indexes for exactly-once effects
+
+**Status:** Approved (database design).
+
+**Context.** "Deduct exactly once" and "release exactly once" are rules about transitions, not about a single row's state. A check constraint cannot see a previous state or a concurrent transaction.
+
+**Options considered.**
+1. A service-layer flag, such as a boolean on the order.
+2. A ledger table with one partial unique index per movement kind.
+3. A database trigger.
+
+**Decision.** Option 2, with `stock_movement` recording every change and four partial unique indexes on `(sales_order_id, product_id)` filtered by `movement_type`.
+
+**Consequences.** The guarantee survives a future code path that forgets a check, and the ledger doubles as an audit trail. The cost is one extra insert per line per transition, and a rule that every figure change must write a ledger row. Option 1 was rejected because it depends on every future caller remembering to look. Option 3 was rejected because a trigger is harder to test and to debug than a constraint plus a service.
+
+## AD-11 Documents snapshot their values
+
+**Status:** Approved (requirements baseline rules 16, 19, 20, 24; database design).
+
+**Context.** A printed invoice must not change when a product is renamed, a price is corrected, the VAT rate is adjusted or an address is edited.
+
+**Options considered.**
+1. Documents reference current data and render from it.
+2. Documents copy the values they print at issue time.
+
+**Decision.** Option 2, on every document line and on the order and invoice headers.
+
+**Consequences.** Historical documents are stable and readable without joins. The cost is duplicated text and amounts by design, which the database validation section records as a deliberate exception to normalisation. It also means a correction is a new document or a void, never an edit.
+
+## AD-12 Order status and payment status are independent
+
+**Status:** Approved (requirements baseline, database design).
+
+**Context.** An order can be confirmed and unpaid, confirmed and paid, cancelled after payment, or rejected before any payment. One status column cannot express that without inventing a value per combination.
+
+**Options considered.**
+1. One status column covering both concerns.
+2. Two columns with separate value lists and separate rules.
+3. A payment-driven order status, where paying moves the order.
+
+**Decision.** Option 2.
+
+**Consequences.** A refund does not move the order, and a cancellation of an unpaid order does not invent a payment. Screens must show both, which is a small interface cost. Option 3 was rejected because it would make the order's lifecycle depend on a simulated payment, and because it cannot represent an order that is delivered but unpaid. Version 1.1 extends the payment side with a third column: `sales_order.payment_status` (four values, the order rollup), `payment.status` (five values, one attempt) and `refund.status` (four values, one refund operation). AD-29 records why they stay separate.
+
+## AD-13 Translation rows with a server-side fallback
+
+**Status:** Approved (requirements baseline rule 22, database design).
+
+**Context.** Arabic and English are both required, and the catalog will eventually be imported from supplier data where more fields will need translating.
+
+**Options considered.**
+1. `name_ar` and `name_en` columns on each table.
+2. One generic translation table keyed by entity type, entity id and field.
+3. One translation table per translated entity.
+
+**Decision.** Option 3, with `language`, `product_translation` and `category_translation`, and a fallback chain implemented once on the server.
+
+**Consequences.** Adding a third language is data, not a schema change. Foreign keys stay real, so a deleted product cannot leave orphan translations. The cost is a join on every catalog read and a fallback rule that must be applied consistently, which is why it lives in one serializer mixin. Option 2 was rejected because it cannot hold a foreign key to the row it translates.
+
+## AD-14 The invoice is issued inside the confirmation transaction
+
+**Status:** Approved (database design, sections 4.2 and 4.3).
+
+**Context.** The approved design requires that a confirmed order always has an invoice and that a confirmed order never exists without one.
+
+**Options considered.**
+1. Issue the invoice at order placement.
+2. Issue the invoice inside the confirmation transaction.
+3. Issue the invoice asynchronously after confirmation.
+
+**Decision.** Option 2, with `billing.issue_invoice(order)` called by the `orders` service before the commit.
+
+**Consequences.** One transaction guarantees both rows exist or neither does, and it is the single cross-module call inside a transaction in the system. The cost is a longer transaction that holds the inventory row lock for the extra inserts, which is measured in milliseconds and is why nothing else, such as PDF rendering or email, happens inside it. Option 1 was rejected because it would create invoices for orders that may be rejected. Option 3 was rejected because it allows a window where a confirmed order has no invoice.
+
+## AD-15 A quoted RFQ converts into an order
+
+**Status:** Approved (database-schema section 10 R1 and section 4.6; confirmed again by the project owner on 9 December 2026).
+
+**Context.** Bulk buying runs through RFQ, which is a separate path from ordering. The requirements baseline left open whether accepting a quote creates an order. If it does not, the quoted price has nowhere to live as a transaction.
+
+**Options considered.**
+1. A quotation never becomes an order; the customer re-enters the cart at catalog prices.
+2. The customer converts a quoted RFQ into an order at the quoted prices, once.
+3. Acceptance automatically creates an order without a further customer action.
+
+**Decision.** Option 2. Conversion is the customer's explicit act, it happens once, and the order it creates still waits for administrator confirmation.
+
+**Consequences.** A quoted price is honoured and recorded. The RFQ path itself still never touches inventory; the order that conversion creates reserves stock and follows the normal confirmation path. Option 1 was rejected because the quoted price would be lost. Option 3 was rejected because it would turn an administrator's quote into an order without the customer agreeing to it.
+
+## AD-16 A service layer inside each Django app
+
+**Status:** Proposed.
+
+**Context.** Django's default layout puts logic in views and models. Multi-row rules, transactions and cross-module calls fit badly in either.
+
+**Options considered.**
+1. Fat models and thin views.
+2. A `services.py` and a `selectors.py` in each app, with thin views.
+3. A separate domain package outside the Django apps.
+
+**Decision.** Option 2.
+
+**Consequences.** Each use case has one function that opens the transaction, and it can be called from an API view or from a management command without going through HTTP. Reads are separated from writes, which keeps querysets in one place. The cost is more files, and the discipline of not putting a rule back into a view. Option 1 was rejected because a model method cannot see other tables cleanly, and option 3 because it separates the code from the models it operates on for no gain at this size.
+
+## AD-17 API version in the URL path
+
+**Status:** Proposed.
+
+**Context.** The API will change during the project, and the frontend and backend are deployed together.
+
+**Options considered.**
+1. No versioning.
+2. Version in the URL: `/api/v1/`.
+3. Version in a request header.
+
+**Decision.** Option 2.
+
+**Consequences.** The version is visible in logs, in the browser and in Postman. A breaking change is a new path, and adding fields stays inside the current version. Option 3 is tidier in theory and harder to debug in practice for this team.
+
+## AD-18 One error envelope with stable codes
+
+**Status:** Proposed.
+
+**Context.** Two React areas consume the API, and both must react to the same failures the same way, including business conflicts such as insufficient stock.
+
+**Options considered.**
+1. DRF's default error shapes, which differ between field errors and exceptions.
+2. One envelope with `code`, `message` and `details`, produced by a single exception handler.
+3. HTTP status alone, with a message string.
+
+**Decision.** Option 2, with 409 for state and stock conflicts and 400 for validation.
+
+**Consequences.** The frontend branches on a stable code rather than on prose. The cost is a custom exception handler and a mapping table that must be maintained. Option 1 was rejected because the frontend would need to know three shapes, and option 3 because a status code cannot distinguish "not enough stock" from "already confirmed".
+
+## AD-19 Cursor pagination on the catalog and order lists
+
+**Status:** Proposed.
+
+**Context.** Offset pagination costs more as pages get deeper, and the catalog is the most frequently paged list in the system.
+
+**Options considered.**
+1. Page-number pagination everywhere.
+2. Cursor pagination on the catalog and customer order lists, page numbers on administrative screens.
+3. No pagination, with a hard row cap.
+
+**Decision.** Option 2.
+
+**Consequences.** Page 200 costs the same as page 1 on the storefront, and administrative screens keep a page number that a human can reason about. The cost is two pagination behaviours to document and to test. Option 3 was rejected because a capped list silently hides data.
+
+## AD-20 Money as decimal strings in JSON
+
+**Status:** Proposed representation of an approved type (requirements baseline rule 25).
+
+**Context.** Amounts are `NUMERIC` in the database and `Decimal` in Python. JSON has no decimal type.
+
+**Options considered.**
+1. JSON numbers.
+2. JSON strings with two decimals.
+3. Integer minor units, such as piastres.
+
+**Decision.** Option 2.
+
+**Consequences.** No client can introduce a binary rounding error by parsing a number, and a total that is one piastre out is impossible. The cost is that the frontend must parse for arithmetic and must never re-serialise an amount it did not compute. Option 1 was rejected because JavaScript numbers are binary floating point. Option 3 would work and would change every payload and the database layer's contract, which is too large a change for the benefit.
+
+## AD-21 One React build with two route trees
+
+**Status:** Proposed.
+
+**Context.** The storefront and the dashboard share an API client, error handling, localization and design system, but have different audiences.
+
+**Options considered.**
+1. Two separate React applications.
+2. One application with storefront routes and lazily loaded admin routes.
+3. One application with no separation between the areas.
+
+**Decision.** Option 2.
+
+**Consequences.** One build, one deployment, one API client and one localization layer. A storefront visitor never downloads the dashboard bundle. The cost is that the admin area is one route guard away from the storefront, which is why the guard is described as a convenience and every administrative endpoint enforces the role itself.
+
+## AD-22 Same origin deployment, with a development proxy
+
+**Status:** Proposed, and assumed by the authentication recommendation.
+
+**Context.** Session cookies are first-party only when the frontend and the API share an origin. In development they usually do not.
+
+**Options considered.**
+1. Separate origins, with CORS, credentialed requests and a `SameSite=None` cookie.
+2. Same origin in production, with a development proxy that makes the browser see one origin in development too.
+3. Serve the React build from Django in every environment.
+
+**Decision.** Option 2. The frontend development server proxies `/api` to Django, and the production reverse proxy serves the built files and forwards `/api`.
+
+**Consequences.** No CORS configuration, no third-party cookie behaviour, and the same relative API base URL in both environments. The cost is one proxy rule in the development configuration and one in the deployment, and a developer who runs the API without the proxy will see 404s that look like routing bugs. Option 3 was rejected because Django would have to serve the frontend during development, losing hot reload.
+
+## AD-23 No cache, broker, queue, replica or container orchestrator
+
+**Status:** Approved (requirements baseline section 7, database-schema section 5.6).
+
+**Context.** A production system of this size often accumulates infrastructure that is not needed at the size the project actually is.
+
+**Options considered.**
+1. Add Redis, a task queue, a read replica and containers, for growth.
+2. Add none of them; use a scheduled management command for the one periodic job.
+3. Add a queue only, for the expiry job.
+
+**Decision.** Option 2.
+
+**Consequences.** The deployment stays small enough to run on one host and to explain in a viva. The cost is that the expiry job depends on a scheduler the team must configure, and that nothing is asynchronous, which is acceptable because the only slow operation, the invoice PDF, is rendered on request and outside a transaction. Each of these can be added later behind the same service boundary if a measurement justifies it.
+
+## AD-24 Invoice PDF rendered on demand, outside the transaction
+
+**Status:** Proposed.
+
+**Context.** Customers and administrators need a printable invoice and a downloadable PDF. The invoice rows are immutable once issued.
+
+**Options considered.**
+1. Render the PDF inside the confirmation transaction and store the file.
+2. Render on demand from the stored rows, outside any transaction.
+3. Store the PDF and also render on demand.
+
+**Decision.** Option 2.
+
+**Consequences.** Nothing slow happens while inventory rows are locked, and no file storage is needed for a document that can be regenerated exactly from its own rows. The cost is CPU per download and a rendering step that must be tested, plus the fact that a change to the template changes the appearance of old invoices, which is acceptable because the amounts and the parties are stored, not rendered from current data. Option 1 was rejected because it would hold row locks during a rendering job.
+
+---
+
+## AD-25 Refresh tokens rotate, are single use, and a reuse ends the family
+
+**Status:** **Approved** by the project owner on 9 December 2026, as part of the authentication decision.
+
+**Context.** A refresh token is the long-lived half of the pair. If it is a signed value that the server trusts until it expires, a stolen token gives an attacker a session for its whole lifetime, and nothing reveals the theft. The approved design already stores one row per issued refresh token, so the question is what those rows are for.
+
+**Options considered.**
+1. A long-lived refresh token, not rotated, with a blacklist consulted on refresh.
+2. A refresh token rotated on every use, single use, with reuse detection and family revocation.
+3. A long-lived refresh token with no server-side record at all.
+
+**Decision.** Option 2.
+
+**Consequences.** Every refresh costs one insert and one update, and the family id links the chain, so the rotation history is auditable. A token presented twice is treated as stolen: the whole family is revoked, which signs out the legitimate holder as well. That is the intended trade, because the alternative leaves an attacker with a working session. Two clients refreshing with the same token at the same moment is the reuse case, so the client must keep one refresh in flight and queue the rest. Option 3 was rejected because a token the server cannot revoke is a session the server cannot end, and because reuse cannot be detected without a row.
+
+## AD-26 Refunds are their own records, full or partial
+
+**Status:** **Approved** by the project owner on 9 December 2026.
+
+**Context.** Version 1.0 modelled a refund as a flag on the payment: one completed payment, cancelled, marked `REFUNDED`. The owner put refunds in scope as full and partial, several against one payment, with a final refund that completes the balance.
+
+**Options considered.**
+1. A status flag on `payment` plus a `refunded_at` timestamp, as in version 1.0.
+2. A `refund` table with one row per refund operation, and `payment.refunded_amount` as the running total.
+3. A separate refund document with its own lines per order line.
+
+**Decision.** Option 2.
+
+**Consequences.** A payment can carry several refunds, each with its own amount, reason, requester, processor and status, and the audit trail is the rows themselves. The invoice is untouched: a refund is not an invoice correction, and credit notes are explicitly out of scope (A36). Option 3 was rejected for this scope because a refund against a payment does not need to re-allocate amounts to lines, and it would double the document machinery for no business rule the project has. The order's payment rollup is recomputed from the payments and refunds after every change (AD-29).
+
+## AD-27 Refund integrity: cumulative limit, idempotency, completed-only
+
+**Status:** Approved rules. The mechanics below are this package's proposal for implementing them.
+
+**Context.** Three ways a refund system goes wrong: it refunds more than was paid, it refunds twice for one request, or it treats a failed attempt as money moved. All three are cheap to prevent in the schema and expensive to correct afterwards.
+
+**Options considered.**
+1. Application checks only.
+2. Database constraints plus a row lock in the service.
+3. Constraints, a lock, and a client-supplied idempotency key.
+
+**Decision.** Option 3.
+
+**Consequences.** `ck_payment_refunded_amount_range` refuses a total above the paid amount and below zero, `ck_payment_refund_consistency` refuses a status that disagrees with the total, `uq_refund_idempotency` refuses a duplicate key for the same payment, and the service reads the remaining balance under `SELECT ... FOR UPDATE` so two concurrent partial refunds cannot both consume it. Only a `COMPLETED` refund increments `payment.refunded_amount`; a pending, failed or rejected refund leaves it untouched. A refund does not restock (A35), so the stock ledger and the money record cannot drift into each other.
+
+## AD-28 Security controls baseline: CSRF, XSS, headers, uploads, secrets, limits, audit
+
+**Status:** **Approved** by the project owner on 9 December 2026, as part of the authentication decision.
+
+**Context.** The approved mechanism has two kinds of endpoint: those authenticated by a Bearer header, and those that carry a cookie. Treating them the same is how a project ends up with a CSRF hole on one and a token in `localStorage` on the other.
+
+**Options considered.**
+1. One CSRF strategy for every endpoint.
+2. Separate rules per credential type, with the cookie endpoints defended by origin and header checks.
+3. Rely on `SameSite` alone.
+
+**Decision.** Option 2, with this baseline: Bearer endpoints need no CSRF token because a header is not attached automatically; the refresh, sign-out, sign-in and registration endpoints require an allowed `Origin` (or `Referer`), a custom `X-Requested-With` header, `SameSite=Lax`, and a CORS allowlist with no wildcard. `HttpOnly` is recorded honestly: it stops a script reading the refresh token, and it does not stop a script acting as the user while the page is open, which is why escaping by default, no `dangerouslySetInnerHTML`, a CSP without `unsafe-inline` and dependency review are part of the same decision.
+
+**Consequences.** The defence is four independent checks rather than one, which costs a few lines in a shared decorator and removes the single point of failure. Option 3 was rejected because `SameSite` behaviour varies with browser and with older clients. The rest of the baseline is fixed here so it is not rediscovered per endpoint: password hashing with Django's hasher and its validators, rate limits on sign in, registration, refresh, password change and refunds, secrets from the environment with `.env` ignored, uploads restricted by type and size with re-encoding and a generated name, least privilege for the database role, and append-only audit rows for sign-in, administrative transitions, payments and refunds. Section 8 of `authentication-authorization.md` holds the full list.
+
+## AD-29 The order payment status is a derived rollup, never a hand-set value
+
+**Status:** **Approved** by the project owner on 9 December 2026, as part of the refund decision.
+
+**Context.** Three columns describe money, and version 1.0's database text mixed two of them in assumption A26. With partial refunds in scope, the order-level column has four values and the payment column has five, and a screen or a service that sets either one by hand will eventually disagree with the rows underneath.
+
+**Options considered.**
+1. One status column for everything, as version 1.0's A26 text implied.
+2. Three columns, each with its own value list, and the order column derived by one function.
+3. Three columns, with the order column updated wherever a payment or refund is written.
+
+**Decision.** Option 2.
+
+**Consequences.** `sales_order.payment_status` is recomputed, in the same transaction, from the completed payments and the completed refunds, by one service function in `billing`. `payment.status` describes one attempt. `refund.status` describes one refund operation. No endpoint accepts a payment status as input. Option 3 was rejected because the rule would then exist in as many places as there are writers, and the first one to be forgotten produces an order that says `PAID` with a refund against it. The database keeps the three value lists as check constraints so an out-of-set value cannot be stored even by a migration.
+
+
+**Package status: Pending Review.**

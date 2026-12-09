@@ -4,13 +4,13 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | database-schema.md (authoritative schema specification) |
-| Design version | 1.0 |
-| Revision | 3, revised after the owner's answers of 9 December 2026: quotation conversion, privilege escalation, cart ownership, e-invoicing out of scope, contact person, VAT at 14 percent. Revision 2 covered stock reservation, seller details and the order lifecycle |
+| Design version | 1.1 |
+| Revision | 4, version 1.1: hybrid JWT authentication with refresh-token rotation and reuse detection, full and partial refunds as their own records, the four-value order payment status and five-value payment status, and the corrections to A9 and A26. Revision 3 covered quotation conversion, privilege escalation, cart ownership, e-invoicing out of scope, contact person and VAT at 14 percent; revision 2 covered stock reservation, seller details and the order lifecycle |
 | Status | **Pending Review** |
 | Target database | PostgreSQL 16 |
 | ORM | Django ORM, custom User model in the first migration |
-| Tables | 21 |
-| Relationships | 32 foreign keys |
+| Tables | 23 |
+| Relationships | 37 foreign keys |
 
 > This document is the detailed specification. `ERD.md` shows the same model as a diagram, and `data-dictionary.md` explains every column in plain language. Where a precision, length, default or constraint is stated here, this document wins.
 
@@ -19,6 +19,8 @@
 ToolHub stores one PostgreSQL database for the whole application. The tables are grouped by the logical module that owns them, matching the modular monolith described in the requirements baseline: accounts, localization, products, inventory, cart, orders, billing, quotations and settings.
 
 Three shapes repeat through the model.
+
+**Authentication state.** `refresh_token` holds one row per issued refresh token: a hash of the token, the family it belongs to, its expiry and its revocation. The access token is a short-lived JWT and is never stored, because it needs no server-side state.
 
 **Account and profile.** `account` holds everything needed to sign in. `customer_profile` holds what makes a customer a customer, including the company data a business account carries. An administrator has an account and no profile. Splitting them keeps authentication data in one place and lets the business rules for business accounts live on their own table.
 
@@ -50,7 +52,9 @@ Three shapes repeat through the model.
 | 18 | `payment` | billing | A simulated payment attempt against an order: method, amount and outcome. No card data is stored, because no real gateway is used. |
 | 19 | `quotation` | quotations | A request for quotation (RFQ): the customer's bulk request, the administrator's response with quoted prices, and the validity period of that response. |
 | 20 | `quotation_item` | quotations | One product line of an RFQ: the requested quantity, the product text at request time, and the unit price the administrator quoted for it. |
-| 21 | `store_setting` | settings | The single row of application-wide commercial settings: the VAT rate, the fixed shipping fee, the currency and the default language. |
+| 21 | `store_setting` | store_settings | The single row of application-wide commercial settings: the VAT rate, the fixed shipping fee, the currency and the default language. |
+| 22 | `refresh_token` | accounts | One row per issued refresh token, holding its hash, its family, its expiry and its revocation state. It is what makes rotation, single use and reuse detection enforceable. The access token is never stored. |
+| 23 | `refund` | billing | One refund operation against a completed payment, full or partial, with its own status, requester, reason and idempotency key. |
 
 ## 2. Conventions
 
@@ -613,7 +617,7 @@ Three shapes repeat through the model.
 | `customer_id` | `BIGINT` | No | `customer_profile.id` ON DELETE RESTRICT | NO | No |  | Customer who placed the order. |
 | `quotation_id` | `BIGINT` | No | `quotation.id` ON DELETE RESTRICT | YES | Yes |  | The RFQ this order was converted from, when it came from one. |
 | `status` | `VARCHAR(20)` | No |  | NO | No | `'PENDING_REVIEW'` | Lifecycle state of the order itself. |
-| `payment_status` | `VARCHAR(10)` | No |  | NO | No | `'UNPAID'` | Payment state, tracked separately from order status. |
+| `payment_status` | `VARCHAR(20)` | No |  | NO | No | `'UNPAID'` | Order-level payment rollup, tracked separately from order status. Widened in v1.1 to hold `PARTIALLY_REFUNDED`. |
 | `currency` | `CHAR(3)` | No |  | NO | No | `'EGP'` | Currency of every amount on the order. |
 | `subtotal` | `NUMERIC(12,2)` | No |  | NO | No |  | Sum of the order lines, excluding VAT. |
 | `vat_rate` | `NUMERIC(5,4)` | No |  | NO | No |  | VAT rate as a fraction, snapshotted when the order was placed. |
@@ -648,7 +652,7 @@ Three shapes repeat through the model.
 | Constraint | Expression | Purpose |
 | --- | --- | --- |
 | `ck_sales_order_status` | `status IN ('PENDING_REVIEW','CONFIRMED','DELIVERED','CANCELLED','REJECTED')` | Only the five approved order states exist. |
-| `ck_sales_order_payment_status` | `payment_status IN ('UNPAID','PAID','REFUNDED')` | Payment state is a closed, independent set of values. |
+| `ck_sales_order_payment_status` | `payment_status IN ('UNPAID','PAID','PARTIALLY_REFUNDED','REFUNDED')` | The order-level payment rollup is a closed, independent set of values. It is derived from completed payments and completed refunds, never set by hand. |
 | `ck_sales_order_currency` | `currency ~ '^[A-Z]{3}$'` | Currency is a three-letter upper-case ISO code. |
 | `ck_sales_order_vat_rate` | `vat_rate >= 0 AND vat_rate <= 1` | A VAT rate is a fraction between 0 and 1. |
 | `ck_sales_order_amounts` | `subtotal >= 0 AND vat_amount >= 0 AND shipping_fee >= 0 AND total >= 0` | No negative money on an order. |
@@ -860,12 +864,13 @@ Three shapes repeat through the model.
 | `id` | `BIGINT` | Yes |  | NO | No |  | Internal surrogate key. |
 | `sales_order_id` | `BIGINT` | No | `sales_order.id` ON DELETE CASCADE | NO | No |  | Order being paid. |
 | `method` | `VARCHAR(20)` | No |  | NO | No |  | Simulated payment method chosen by the customer. |
-| `status` | `VARCHAR(20)` | No |  | NO | No | `'PENDING'` | Outcome of this payment attempt. |
+| `status` | `VARCHAR(20)` | No |  | NO | No | `'PENDING'` | Outcome of this payment attempt. `PARTIALLY_REFUNDED` and `REFUNDED` describe a completed payment that has been refunded in part or in full. |
 | `amount` | `NUMERIC(12,2)` | No |  | NO | No |  | Amount this payment covers. |
+| `refunded_amount` | `NUMERIC(12,2)` | No |  | NO | No | `0` | Sum of the completed refunds recorded against this payment. Incremented only when a refund completes, inside the same transaction. |
 | `currency` | `CHAR(3)` | No |  | NO | No | `'EGP'` | Currency of the payment. |
 | `reference` | `VARCHAR(64)` | No |  | YES | No |  | Simulated transaction reference generated by the application. |
 | `paid_at` | `TIMESTAMPTZ` | No |  | YES | No |  | When the payment completed. |
-| `refunded_at` | `TIMESTAMPTZ` | No |  | YES | No |  | When a completed payment was refunded after the order was cancelled. |
+| `refunded_at` | `TIMESTAMPTZ` | No |  | YES | No |  | When the first completed refund against this payment was recorded. |
 | `created_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Row creation timestamp (UTC). |
 | `updated_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Last modification timestamp (UTC). |
 
@@ -874,12 +879,14 @@ Three shapes repeat through the model.
 | Constraint | Expression | Purpose |
 | --- | --- | --- |
 | `ck_payment_method` | `method IN ('CASH_ON_DELIVERY','BANK_TRANSFER','SIMULATED_CARD')` | Only the approved simulated methods exist. |
-| `ck_payment_status` | `status IN ('PENDING','COMPLETED','FAILED','REFUNDED')` | Payment state is a closed set of values. |
+| `ck_payment_status` | `status IN ('PENDING','COMPLETED','FAILED','PARTIALLY_REFUNDED','REFUNDED')` | Payment state is a closed set of values. |
+| `ck_payment_refunded_amount_range` | `refunded_amount >= 0 AND refunded_amount <= amount` | Cumulative completed refunds can never exceed the amount that was paid, and can never be negative. |
+| `ck_payment_refund_consistency` | `CASE status WHEN 'PARTIALLY_REFUNDED' THEN refunded_amount > 0 AND refunded_amount < amount WHEN 'REFUNDED' THEN refunded_amount = amount ELSE refunded_amount = 0 END` | The payment status and the refunded total cannot disagree with each other. |
 | `ck_payment_amount` | `amount > 0` | A payment of zero is not a payment. |
 | `ck_payment_currency` | `currency ~ '^[A-Z]{3}$'` | Currency is a three-letter upper-case ISO code. |
 | `ck_payment_paid_at` | `status <> 'COMPLETED' OR paid_at IS NOT NULL` | A completed payment always records when it completed. |
-| `ck_payment_refunded_at` | `status <> 'REFUNDED' OR refunded_at IS NOT NULL` | A refunded payment always records when it was refunded. |
-| `ck_payment_refunded_after_paid` | `status <> 'REFUNDED' OR (paid_at IS NOT NULL AND refunded_at >= paid_at)` | A refund can only follow a completed payment. |
+| `ck_payment_refunded_at` | `status NOT IN ('PARTIALLY_REFUNDED','REFUNDED') OR refunded_at IS NOT NULL` | A refunded or partly refunded payment always records when the first refund completed. |
+| `ck_payment_refunded_after_paid` | `status NOT IN ('PARTIALLY_REFUNDED','REFUNDED') OR (paid_at IS NOT NULL AND refunded_at >= paid_at)` | A refund can only follow a completed payment. |
 
 **Indexes and unique constraints**
 
@@ -887,6 +894,7 @@ Three shapes repeat through the model.
 | --- | --- | --- |
 | `ix_payment_order` | (sales_order_id) | Loading the payments of an order. |
 | `ix_payment_status` | (status) | Billing screens list pending or failed payments. |
+| `ix_payment_refunded` | (refunded_amount) WHERE refunded_amount > 0 | Payments that carry a refund, for the refund screens and reconciliation. |
 
 **Referential actions**
 
@@ -894,8 +902,10 @@ Three shapes repeat through the model.
 
 **Implementation notes**
 
-- Multiple attempts are allowed per order; only a COMPLETED attempt moves the order's payment_status to PAID.
-- Cancelling a paid order marks its completed payment REFUNDED and sets the order's payment_status to REFUNDED in the same transaction. A cancelled order that was never paid keeps payment_status UNPAID.
+- Multiple attempts are allowed per order. The order's `payment_status` is recomputed from the completed payments and the completed refunds after any change, in the same transaction, by one service function.
+- A refund never edits this row's `amount` or `paid_at`. It increments `refunded_amount` and moves `status` to `PARTIALLY_REFUNDED` or `REFUNDED`, and the check constraints refuse any other combination.
+- Cancelling a confirmed order creates one refund per completed payment for its remaining balance, in the same transaction as the cancellation.
+- A payment whose status is `FAILED` or `PENDING` can never be refunded: the refund service refuses it, and `ck_payment_refund_consistency` keeps its refunded total at zero.
 - No card number, CVV, expiry or gateway token column exists anywhere in this design (rule 18).
 
 ### 3.19 `quotation`
@@ -1052,6 +1062,124 @@ Three shapes repeat through the model.
 - Shipping is a single fee, never distance-based (rule 6).
 - Dashboard statistics are calculated from business tables; no statistics table exists.
 
+### 3.22 `refresh_token`
+
+**Module:** accounts
+
+**Purpose:** The server-side record of one issued refresh token: a hash of the token, the family it belongs to, its expiry and its revocation state.
+
+**Why it exists:** Rotation, single-use refresh tokens and reuse detection cannot be enforced by a stateless token. Each issued token needs a row that can be marked used, linked to its successor, and revoked with its whole family.
+
+| Column | PostgreSQL Data Type | PK | FK | NULL | UNIQUE | DEFAULT | Description |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `id` | `BIGINT` | Yes |  | NO | No |  | Internal surrogate key. |
+| `account_id` | `BIGINT` | No | `account.id` ON DELETE CASCADE | NO | No |  | Account this token was issued to. |
+| `token_hash` | `CHAR(64)` | No |  | NO | Yes |  | Lower-case hexadecimal SHA-256 of the raw refresh token. The raw value is never stored. |
+| `family_id` | `UUID` | No |  | NO | No |  | Identifier shared by every token descended from one sign-in. Rotation keeps the family; a detected reuse revokes it. |
+| `issued_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | When this token was issued. |
+| `expires_at` | `TIMESTAMPTZ` | No |  | NO | No |  | Absolute expiry of this token. |
+| `revoked_at` | `TIMESTAMPTZ` | No |  | YES | No |  | When the token was revoked. NULL on the one live token of a family. |
+| `revoked_reason` | `VARCHAR(30)` | No |  | YES | No |  | Why it was revoked. Required whenever `revoked_at` is set. |
+| `replaced_by_id` | `BIGINT` | No | `refresh_token.id` ON DELETE SET NULL | YES | Yes |  | The token issued in its place by rotation. Required when the reason is `ROTATED`, and unique, so a token is replaced at most once. |
+| `user_agent` | `VARCHAR(255)` | No |  | YES | No |  | Client user agent at issue time, for the session list and for audit. |
+| `ip_address` | `INET` | No |  | YES | No |  | Client address at issue time. Personal data, retained no longer than the token row. |
+| `created_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Row creation timestamp (UTC). |
+| `updated_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Last modification timestamp (UTC). |
+
+**Check constraints**
+
+| Constraint | Expression | Purpose |
+| --- | --- | --- |
+| `ck_refresh_token_hash` | `token_hash ~ '^[0-9a-f]{64}$'` | The stored value is a SHA-256 hash, not a token and not a truncated one. |
+| `ck_refresh_token_expiry` | `expires_at > issued_at` | A token cannot expire before it was issued. |
+| `ck_refresh_token_revoked_reason` | `revoked_reason IN ('ROTATED','LOGOUT','REUSE_DETECTED','PASSWORD_CHANGED','ACCOUNT_DEACTIVATED','ADMIN_REVOKED','EXPIRED')` | Revocation has a closed set of reasons, so an audit query is possible. |
+| `ck_refresh_token_revoked_complete` | `(revoked_at IS NULL AND revoked_reason IS NULL) OR (revoked_at IS NOT NULL AND revoked_reason IS NOT NULL)` | A revoked token says when and why; a live token says neither. |
+| `ck_refresh_token_rotated_replaced` | `revoked_reason IS DISTINCT FROM 'ROTATED' OR replaced_by_id IS NOT NULL` | A rotated token always points at its successor, which is what makes the chain auditable. |
+
+**Indexes and unique constraints**
+
+| Name | Definition | Why it exists |
+| --- | --- | --- |
+| `uq_refresh_token_hash` | (token_hash) | The lookup on every refresh, and the guarantee that two rows cannot describe the same token. |
+| `ix_refresh_token_family` | (family_id) | Revoking a whole family when reuse is detected, and listing the sessions of one sign-in. |
+| `ix_refresh_token_account` | (account_id, expires_at) | "Sign out everywhere", and the cleanup of expired rows. |
+| `uq_refresh_token_replaced` | (replaced_by_id) WHERE replaced_by_id IS NOT NULL | A token is the successor of at most one token, so the rotation chain is a chain and not a tree. |
+
+**Referential actions**
+
+- `account_id` → `account.id`, ON DELETE CASCADE. Accounts are deactivated rather than deleted, so this is a safety net.
+- `replaced_by_id` → `refresh_token.id`, ON DELETE SET NULL. Deleting an old row loses the link but never the live token.
+
+**Implementation notes**
+
+- One row per issued token, including every rotation. A family with twenty rotations is twenty rows: nineteen revoked with `ROTATED`, one live.
+- Reuse detection: a refresh request whose token row is already revoked is a reuse. The service revokes every row of that family with `REUSE_DETECTED` in one transaction and refuses the request. The legitimate holder is signed out too, which is the correct outcome, because the token was replayed.
+- Logout revokes the presented token and its whole family with `LOGOUT`. A password change revokes every family of that account with `PASSWORD_CHANGED`. Deactivating an account revokes every family with `ACCOUNT_DEACTIVATED`.
+- The access token is never stored. It is a signed JWT with a short life, and the database holds nothing about it.
+- Cleanup deletes rows whose `expires_at` is older than the retention window. A deleted token cannot be presented, because the lookup by hash finds nothing and the request is refused.
+
+### 3.23 `refund`
+
+**Module:** billing
+
+**Purpose:** One refund operation against a completed payment, full or partial, with its own status, its own requester, its own reason and its own audit trail.
+
+**Why it exists:** A refund is a financial operation, not a flag. A payment can be refunded several times in part, each with a different reason and approver, and the order and the invoice must keep showing what actually happened.
+
+| Column | PostgreSQL Data Type | PK | FK | NULL | UNIQUE | DEFAULT | Description |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `id` | `BIGINT` | Yes |  | NO | No |  | Internal surrogate key. |
+| `refund_number` | `VARCHAR(20)` | No |  | NO | Yes |  | Customer-facing reference, `TH-RFD-YYYY-NNNNNN`, generated inside the writing transaction. |
+| `payment_id` | `BIGINT` | No | `payment.id` ON DELETE RESTRICT | NO | No |  | The payment being refunded. A payment with refunds cannot be deleted. |
+| `amount` | `NUMERIC(12,2)` | No |  | NO | No |  | Amount of this refund. Strictly positive. |
+| `currency` | `CHAR(3)` | No |  | NO | No | `'EGP'` | Currency of the refund. Must match the payment's currency. |
+| `status` | `VARCHAR(20)` | No |  | NO | No | `'PENDING'` | State of this refund operation. |
+| `reason` | `TEXT` | No |  | YES | No |  | Why the refund was requested. Shown to the customer. |
+| `internal_note` | `TEXT` | No |  | YES | No |  | Administrator note, not shown to the customer. |
+| `idempotency_key` | `VARCHAR(64)` | No |  | YES | No |  | Client-supplied key that makes a repeated request return the original refund instead of creating a second one. |
+| `requested_by_id` | `BIGINT` | No | `account.id` ON DELETE SET NULL | YES | No |  | Account that asked for the refund. |
+| `processed_by_id` | `BIGINT` | No | `account.id` ON DELETE SET NULL | YES | No |  | Administrator who processed it. |
+| `requested_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | When the refund was requested. |
+| `processed_at` | `TIMESTAMPTZ` | No |  | YES | No |  | When an administrator began processing it. |
+| `completed_at` | `TIMESTAMPTZ` | No |  | YES | No |  | When the refund completed. Only a completed refund moves money. |
+| `failure_reason` | `TEXT` | No |  | YES | No |  | Why a refund failed or was rejected. Required in those states. |
+| `created_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Row creation timestamp (UTC). |
+| `updated_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Last modification timestamp (UTC). |
+
+**Check constraints**
+
+| Constraint | Expression | Purpose |
+| --- | --- | --- |
+| `ck_refund_amount` | `amount > 0` | A refund of zero is not a refund. |
+| `ck_refund_currency` | `currency ~ '^[A-Z]{3}$'` | Currency is a three-letter upper-case ISO code. |
+| `ck_refund_status` | `status IN ('PENDING','COMPLETED','FAILED','REJECTED')` | Refund state is a closed set of values. |
+| `ck_refund_completed` | `status <> 'COMPLETED' OR (completed_at IS NOT NULL AND processed_by_id IS NOT NULL)` | A completed refund records when it completed and who processed it. |
+| `ck_refund_failure_reason` | `status NOT IN ('FAILED','REJECTED') OR failure_reason IS NOT NULL` | A failed or rejected refund always says why. |
+| `ck_refund_processed_after_requested` | `processed_at IS NULL OR processed_at >= requested_at` | Time runs forward. |
+| `ck_refund_completed_after_processed` | `completed_at IS NULL OR (processed_at IS NOT NULL AND completed_at >= processed_at)` | A refund completes only after it was processed. |
+
+**Indexes and unique constraints**
+
+| Name | Definition | Why it exists |
+| --- | --- | --- |
+| `uq_refund_number` | (refund_number) | The customer-facing reference is unique. |
+| `ix_refund_payment` | (payment_id, created_at) | The refunds of one payment, in order, on the billing screen. |
+| `ix_refund_status` | (status, created_at DESC) | The refund queue: pending, failed and rejected refunds first. |
+| `uq_refund_idempotency` | (payment_id, idempotency_key) WHERE idempotency_key IS NOT NULL | A repeated request with the same key cannot create a second refund for the same payment. |
+
+**Referential actions**
+
+- `payment_id` → `payment.id`, ON DELETE RESTRICT. A payment that carries refunds cannot be deleted, which protects the financial record.
+- `requested_by_id` and `processed_by_id` → `account.id`, ON DELETE SET NULL.
+
+**Implementation notes**
+
+- A refund never touches `payment.amount`, `payment.paid_at`, `sales_order.total` or any `invoice` amount. It is a new row and an increment on `payment.refunded_amount`.
+- The cumulative limit is enforced three times over: the service reads the remaining balance under a row lock on the payment, `ck_payment_refunded_amount_range` refuses a total above the paid amount, and `uq_refund_idempotency` refuses a duplicate request.
+- Only `COMPLETED` refunds count. A `PENDING`, `FAILED` or `REJECTED` refund leaves `payment.refunded_amount` untouched, so a failed attempt can never make the order look refunded.
+- A refund does not return stock. Restocking is an `ADMIN_ADJUSTMENT` stock movement recorded separately, with its own reason.
+- Credit notes are out of scope for v1.1. If the company later needs one, the shape is a `credit_note` table referencing the invoice with its own number and lines, and the invoice stays untouched. That is a deferred design, not a missing one.
+
 ## 4. Cross-table rules and how they are enforced
 
 Some of these rules are guaranteed by the database on their own. Others span several rows or tables, or describe a transition rather than a state, and cannot be guaranteed by a declarative constraint, no matter how it is written. For those, the table below names the transaction or service-layer rule that enforces them. A check constraint can compare columns inside one row; it cannot see another row, another table, a previous state or a concurrent transaction, so a design that claims otherwise is wrong. The reservation rules are exactly this kind of rule: `quantity_reserved <= quantity_on_hand` is a constraint, but "this order reserved once and releases once" is a set of indexes, locks and transaction boundaries.
@@ -1091,6 +1219,13 @@ Some of these rules are guaranteed by the database on their own. Others span sev
 | No API field can grant privilege | Serializer design: `role`, `is_staff` and `is_superuser` are never writable. Section 6. |
 | Only a superuser creates administrators | DRF permission class on the single admin-creation endpoint. Section 6. |
 | SQL injection has no route through the application | ORM-only queries with bind parameters; raw SQL forbidden unless parameterised. Section 6. |
+| Completed refunds never exceed the paid amount | `ck_payment_refunded_amount_range`, plus the payment row lock the refund service takes before reading the remaining balance. |
+| A refund cannot be recorded twice for one request | Unique index `uq_refund_idempotency` on `(payment_id, idempotency_key)` where the key is present. |
+| Only a completed refund moves money | `payment.refunded_amount` is incremented in the same transaction that sets the refund to `COMPLETED`, and in no other path. |
+| The order payment rollup matches its payments and refunds | Service layer: one function recomputes `sales_order.payment_status` from the completed payments and completed refunds after every change, in the same transaction. |
+| A refresh token is single use | `refresh_token.revoked_at` is set in the same transaction that issues its successor, and `uq_refresh_token_replaced` makes a second successor impossible. |
+| A reused refresh token ends its whole family | Service layer: every row with the same `family_id` is revoked with `REUSE_DETECTED` in one transaction, and the request is refused. |
+| Access tokens are never stored | Design: no column exists for them, and the JWT is verified by signature rather than by lookup. |
 
 ### 4.1 Checkout transaction: reserve stock
 
@@ -1146,7 +1281,7 @@ Cancellation has two paths, and which one runs depends on the order's state.
 3. Lock the inventory rows `FOR UPDATE`.
 4. For each line, insert an `ORDER_CANCELLATION` movement with `quantity_delta = +quantity`, `reserved_delta = 0`, and raise `inventory.quantity_on_hand`. The partial unique index on the cancellation kind makes the restoration happen at most once.
 5. Set `status = 'CANCELLED'`, `cancelled_at`, `cancelled_by_id`, `cancellation_reason`.
-6. If a completed payment exists, mark it `REFUNDED` with `refunded_at` and set `payment_status = 'REFUNDED'`.
+6. If a completed payment exists, insert one `refund` row for its remaining balance, complete it, increment `payment.refunded_amount`, set the payment to `PARTIALLY_REFUNDED` or `REFUNDED`, and recompute the order's `payment_status`. A payment that was never completed is left alone.
 7. Void the invoice: `invoice.status = 'VOID'`, amounts untouched.
 8. Commit.
 
@@ -1201,6 +1336,35 @@ Two guarantees come out of this. The order reserves stock and waits for an admin
 The quotation keeps its own record: the quoted prices stay on `quotation_item`, the quotation is not edited after conversion apart from its status and timestamp, and the order's lines are a snapshot of the quoted deal.
 
 
+### 4.7 Refund transaction: full, partial and final
+
+A refund is requested by an administrator, or created automatically when a confirmed order is cancelled. It runs in one transaction:
+
+1. Begin `transaction.atomic()` and select the `payment` row `FOR UPDATE`. The lock is what makes two concurrent refund requests safe.
+2. Refuse unless `payment.status` is `COMPLETED` or `PARTIALLY_REFUNDED`. A pending or failed payment has nothing to refund.
+3. Compute `remaining = payment.amount - payment.refunded_amount`. Refuse if the requested amount is greater than `remaining`, naming both figures.
+4. If an idempotency key was supplied, look for an existing refund on this payment with that key. If one exists, return it and change nothing.
+5. Insert the `refund` row with status `PENDING`, the amount, the reason, the requester and the key.
+6. Simulate the outcome. On success, set `status = 'COMPLETED'`, `completed_at` and `processed_by_id`, and raise `payment.refunded_amount` by the amount. On failure, set `status = 'FAILED'` and `failure_reason`, and leave `refunded_amount` untouched.
+7. Set `payment.status` from the new total: `REFUNDED` when `refunded_amount = amount`, otherwise `PARTIALLY_REFUNDED`. Set `refunded_at` on the first completed refund.
+8. Recompute `sales_order.payment_status` from the completed payments and completed refunds.
+9. Commit.
+
+Three guarantees follow. A refund cannot exceed what was paid, because step 3 checks it and `ck_payment_refunded_amount_range` enforces it. Two concurrent partial refunds cannot both consume the same remaining balance, because they serialise on the payment row. A repeated request cannot create a second refund, because of the idempotency key.
+
+The last refund of a payment is not a special case in the schema: it is the one whose amount brings `refunded_amount` to `amount`, which moves the status to `REFUNDED`.
+
+### 4.8 Refresh transaction: rotation, reuse detection and revocation
+
+1. Read the refresh token from the `HttpOnly` cookie. Hash it and look up `refresh_token` by `token_hash`. An unknown hash is a 401 with no further detail.
+2. If `revoked_at` is set, the token has already been used or revoked. This is a reuse: revoke every row with the same `family_id` with `REUSE_DETECTED` in one transaction, then refuse with 401. The whole session ends, including for whoever holds the newest token.
+3. If `expires_at` has passed, set `revoked_at` and `revoked_reason = 'EXPIRED'`, and refuse with 401.
+4. Load the account. Refuse if it is inactive, revoking the family with `ACCOUNT_DEACTIVATED`.
+5. Begin `transaction.atomic()`, insert the successor token with the same `family_id` and a new expiry, set the presented row to `revoked_reason = 'ROTATED'` with `replaced_by_id` pointing at the successor, and commit.
+6. Return a new access token and set the new refresh token as an `HttpOnly` cookie.
+
+Two rotations racing with the same token is the reuse case: the second transaction finds the row already revoked and ends the family. That is the intended behaviour, because two holders of one refresh token is exactly the situation reuse detection exists for.
+
 ## 5. Performance and scale
 
 This section exists because the project has to hold up for a real company, and because the data model on its own never answers the question "will it be fast". It answers three things: which queries the application will run most, which index serves each of them, and where the limits are.
@@ -1229,6 +1393,9 @@ This section exists because the project has to hold up for a real company, and b
 | Cart load | The customer's cart, then its items joined to products. | `uq_cart_customer`; `uq_cart_item_cart_product` on `(cart_id, product_id)` | Existing. The composite unique index serves a `cart_id` lookup as its leading column. |
 | Sign in and profile load | Account by email, then its profile. | `uq_account_email`; `uq_customer_profile_account` | Existing. |
 | Payments of an order | `payment` where `sales_order_id = ?`. | `ix_payment_order` | Existing. |
+| Refunds of a payment | `refund` where `payment_id = ?`, newest first. | `ix_refund_payment` on `(payment_id, created_at)` | Added in v1.1 with the refund table. |
+| Refund queue | `refund` where `status = ?`, newest first. | `ix_refund_status` on `(status, created_at DESC)` | Added in v1.1. |
+| Refresh a session | `refresh_token` by `token_hash`, then the family | `uq_refresh_token_hash`; `ix_refresh_token_family` | Added in v1.1. Two single-row lookups per refresh. |
 
 ### 5.2 Indexes added or corrected in this revision
 
@@ -1325,6 +1492,8 @@ Two of the most damaging things that can happen to this system are one customer 
 | The application connects with an ordinary role | A database account that can drop tables or create roles is a second way in, and it turns one injection bug into a total compromise. | The application role has data rights on the schema only. Migrations run under a separate role, and no application code path holds `SUPERUSER` or `CREATEDB`. |
 | Error responses do not leak the schema | A stack trace or a raw database error in an API response tells an attacker the table and column names, which is most of the work. | `DEBUG = False` in production, a DRF exception handler that returns a generic message, and logging on the server side only. |
 | Row access is filtered, not hidden | Rule 14: a customer reaches only their own orders, quotations and invoices. Hiding a link in the interface is not access control. | Querysets start from `request.user.customer_profile`, so another customer's identifier in a URL produces a 404 rather than a filtered empty list. The tests request each customer document as a second customer and expect 404. |
+| A refresh token is single use and its family is revocable | A stolen refresh token is usable once at most, and a replay ends the whole family rather than leaving the attacker signed in | `refresh_token.revoked_at`, `revoked_reason`, `uq_refresh_token_replaced`, and the family revocation in section 4.8 |
+| Access tokens are short-lived and never stored | A leaked database row cannot be replayed as a session, because the database holds no access token | JWT signed with the server secret, 15-minute life, no storage column |
 | Sensitive data is not stored, so it cannot leak | Rule 18: no card numbers, CVVs or gateway tokens anywhere in the schema. The safest field is the one that does not exist. | `payment` stores a method, an amount, a status and a simulated reference, and nothing else. |
 
 What the schema does contribute, and what it does not:
@@ -1363,6 +1532,8 @@ Subtotal 4991.00, VAT 698.74, shipping 75.00, total 5764.74. Rounding per line a
 
 **Why the totals are stored and also constrained.** Storing them keeps historical documents readable without a join. The check constraints `ck_sales_order_total` and `ck_invoice_total` make a document whose parts do not add up impossible to store, so a bug in a calculation cannot quietly become a record.
 
+**Refund amounts.** A refund is a `NUMERIC(12,2)` amount with the same rounding rules, and `payment.refunded_amount` is the sum of the completed refunds for that payment, maintained by increment rather than recomputed on read. The check constraint keeps it between zero and the paid amount, so the printed figures can never say that more was refunded than was received.
+
 **Where the rate comes from.** `store_setting.vat_rate` is the single source for new documents, seeded at `0.1400`. Each order, invoice and quotation copies the rate it used, and an order converted from a quotation copies the quotation's rate, so a later change to the setting cannot reach a document that was already issued.
 
 ## 8. Localization
@@ -1393,7 +1564,7 @@ The interface is bilingual, Arabic and English, and the data model serves both w
 - **A4.** Either the customer or an administrator may cancel an order from `PENDING_REVIEW`. Effect on the schema: `cancelled_by_id` references `account`, so it holds whichever account cancelled.
 - **A5.** Cancelling a confirmed order restores the deducted quantity with one `ORDER_CANCELLATION` movement per line, and voids the invoice in the same transaction. Effect on the schema: The cancellation partial unique index makes the restoration happen at most once; `invoice.status = 'VOID'` with amounts untouched.
 - **A6.** Cancelling a delivered order is a return. Returns are out of scope for v1.0, so the service layer refuses the transition and no return table exists. Effect on the schema: The schema needs no change for this: a future returns table would reference the order and its lines, and `stock_committed_at` already records the deduction it would reverse.
-- **A7.** A paid order that is cancelled has its completed payment marked `REFUNDED` and the order's `payment_status` set to `REFUNDED` in the same transaction. Refunds are simulated and partial refunds are out of scope. A cancelled order that was never paid stays `UNPAID`. Effect on the schema: `payment.status` gains `REFUNDED` with `refunded_at` and two check constraints; `sales_order.payment_status` already has `REFUNDED` in its value list.
+- **A7.** Cancelling a confirmed order refunds the remaining balance of each completed payment by creating one `refund` row per payment, in the same transaction. Refunds are simulated. A cancelled order that was never paid stays `UNPAID`. Effect on the schema: the `refund` table, `payment.refunded_amount`, the five-value `payment.status` and the four-value `sales_order.payment_status`. Superseded in v1.1, where refunds became a first-class record instead of a flag.
 - **A8.** Rejecting an order from `PENDING_REVIEW` releases its reservation, because a rejected order will never be confirmed. Effect on the schema: `rejected_at`, the release movement, and the same release partial unique index used by cancellation and expiry.
 - **A9.** Accepting a quotation does not create an order. The customer places a normal order at the standard catalog prices. Effect on the schema: `quotation_item.quoted_unit_price` keeps the quoted price on the RFQ itself; there is no link from `quotation` to `sales_order`.
 - **A10.** Super Admin is Django's `is_superuser` flag on an `ADMIN` account. Effect on the schema: `account.is_superuser` plus the two check constraints.
@@ -1412,13 +1583,19 @@ The interface is bilingual, Arabic and English, and the data model serves both w
 - **A23.** A product has at most one primary image; any number of secondary images, ordered by `display_order`. Effect on the schema: Partial unique index `UNIQUE (product_id) WHERE is_primary` on `product_image`.
 - **A24.** Accounts and products are deactivated, never deleted, once they own history. Effect on the schema: `is_active` on `account`, `product` and `category`; `ON DELETE RESTRICT` from every document line.
 - **A25.** Order status has five states: `PENDING_REVIEW`, `CONFIRMED`, `DELIVERED`, `CANCELLED`, `REJECTED`. Transitions run in one direction and are enforced in the service layer. Effect on the schema: `ck_sales_order_status` lists the five values; `delivered_at`, `cancelled_at`, `cancelled_by_id`, `cancellation_reason` and `rejected_at` record each terminal step.
-- **A26.** Payment status has four values: `UNPAID`, `PAID`, `REFUNDED`, and the payment attempt states `PENDING`, `COMPLETED`, `FAILED`, `REFUNDED`. A simulated payment can be attempted several times. Effect on the schema: `ck_sales_order_payment_status` and `ck_payment_status`.
+- **A26.** Two different columns, described separately. `sales_order.payment_status` is the order rollup with four values: `UNPAID`, `PAID`, `PARTIALLY_REFUNDED`, `REFUNDED`. `payment.status` is one attempt with five values: `PENDING`, `COMPLETED`, `FAILED`, `PARTIALLY_REFUNDED`, `REFUNDED`. `refund.status` is one refund with four values: `PENDING`, `COMPLETED`, `FAILED`, `REJECTED`. Effect on the schema: three check constraints, and `sales_order.payment_status` widened to `VARCHAR(20)`. Corrected in v1.1.
 - **A27.** A business customer's contact person is stored as a name, a phone and an email. The phone and email are nullable, but a business account must carry at least one of them, because a name alone cannot be reached when an administrator needs to confirm a bulk order. Effect on the schema: `customer_profile.contact_person_phone` and `contact_person_email`, both nullable, with `ck_customer_profile_contact_reachable` requiring one of them for `BUSINESS` and `ck_customer_profile_company_fields` requiring both to be empty for `INDIVIDUAL`.
 - **A28.** The seller's legal name, address, phone and email are stored as settings and snapshotted onto every invoice. The seller's tax registration number is deliberately not stored. Effect on the schema: Four `seller_*` columns on `store_setting` and four `seller_*` snapshots on `invoice`. Adding a seller tax registration number later is one column on each table.
 - **A29.** Categories are flat; a product belongs to exactly one category. Effect on the schema: `product.category_id` is `NOT NULL`; `category` has no `parent_id`.
 - **A30.** One brand, HAZET. No brand table, no product variants, no sets or kits. Effect on the schema: Follows the scope in the requirements baseline.
 - **A31.** Electronic invoicing is out of scope for v1.0. The system serves customers and administrators only, and no invoice is submitted to an external tax system. Effect on the schema: No change to the invoice tables: they keep their immutability, their void rule and their per-year numbering. Credit notes and any submission payload are out of scope.
 - **A32.** Guest visitors produce no database rows. Effect on the schema: No session, visitor or anonymous-cart table exists.
+- **A33.** A refund is a record against one completed payment. Several partial refunds may follow one another, and the last may complete the remaining balance. Effect on the schema: the `refund` table and `payment.refunded_amount`.
+- **A34.** Only a `COMPLETED` refund counts towards the refunded amount. A `PENDING`, `FAILED` or `REJECTED` refund moves no money. Effect on the schema: `refunded_amount` is incremented only on completion, inside the same transaction.
+- **A35.** A refund does not return stock. Restocking is a separate `ADMIN_ADJUSTMENT` movement. Effect on the schema: no column links `refund` to `inventory` or `stock_movement`.
+- **A36.** Credit notes are out of scope for v1.1. Effect on the schema: no credit-note table; the invoice keeps its issued amounts.
+- **A37.** A refresh token is stored only as a SHA-256 hash. Effect on the schema: `refresh_token.token_hash CHAR(64)` with a format check and a unique index.
+- **A38.** One sign-in produces one token family, and a detected reuse revokes the whole family. Effect on the schema: `refresh_token.family_id` and `ix_refresh_token_family`; no separate session table.
 
 ## 10. Decisions resolved in review
 
@@ -1433,6 +1610,10 @@ Each of these was open in an earlier revision of this document and has been answ
 | R5 | Should the business contact person carry a phone and an email? | Yes, both, as optional fields, with at least one of them required for a business account. | `customer_profile.contact_person_phone` and `contact_person_email`, plus `ck_customer_profile_contact_reachable`. |
 | R6 | Are prices shown with or without VAT, and what is the rate? | Prices stay excluding VAT. The rate is 14 percent and the company has confirmed it. | `store_setting.vat_rate` seeded `0.1400`; the four rate columns are `NUMERIC(5,4)` holding a fraction, so 14 percent is 0.1400 and an amount is `line_subtotal * vat_rate`. |
 
+| R7 | How are sessions authenticated, and where is the refresh token persisted? | Hybrid JWT: a short-lived access token held in JavaScript memory, and a refresh token in a Secure HttpOnly cookie, rotated on every use, single use, with reuse detection. | `refresh_token` with `token_hash`, `family_id`, `expires_at`, `revoked_at`, `revoked_reason` and `replaced_by_id`; no storage for the access token; the rotation transaction is section 4.8. |
+| R8 | Are partial refunds in scope, and how is a refund represented? | Yes. Full and partial refunds, several against one payment, and a final refund that completes the balance. A refund is its own record with its own status. | `refund` table; `payment.refunded_amount` with two check constraints; `payment.status` gains `PARTIALLY_REFUNDED`; `sales_order.payment_status` gains `PARTIALLY_REFUNDED` and is widened to `VARCHAR(20)`; the refund transaction is section 4.7. |
+| R9 | Which module owns store configuration? | One module, `store_settings`, which owns `store_setting` and exposes it through a service. No other module reads the table directly. | No schema change. The module label on `store_setting` changes from `settings` to `store_settings`. |
+
 Three earlier answers are recorded in revision 2 of this document rather than here: stock is reserved at order placement and deducted at confirmation, the seller's four details are snapshotted onto each invoice without a tax registration number, and the order lifecycle gained a delivered state and cancellation.
 
 ## 11. Open decisions
@@ -1443,23 +1624,23 @@ No open decisions remain. Every question this design raised has been answered an
 
 Automated checks run against the single schema definition that generates every document in this package:
 
-- Table names are unique (21 tables).
-- Every declared relationship maps to a real FK column (32 relationships).
+- Table names are unique (23 tables).
+- Every declared relationship maps to a real FK column (37 relationships).
 - Every FK references an existing primary key or unique column (32 FK columns).
 - Every table has exactly one surrogate primary key.
 - Every table carries created_at and updated_at (data model principle 5).
-- Every monetary and rate column is NUMERIC (28 columns); no floating-point type anywhere.
+- Every monetary and rate column is NUMERIC (30 columns); no floating-point type anywhere.
 
 Manual review against the 18 validation points of the design brief, plus two added in this revision for the decisions taken since (rows 19 and 20):
 
 | # | Check | Result |
 | --- | --- | --- |
-| 1 | Every FK references an existing PK or valid unique candidate key | Passed. All 32 foreign keys were checked programmatically against the target column's PK or unique flag. |
-| 2 | Every relationship appears consistently in the schema and the ERD | Passed. The ERD, the schema document and the data dictionary are generated from one definition file, so each of the 32 relationships appears in all three. |
+| 1 | Every FK references an existing PK or valid unique candidate key | Passed. All 37 foreign keys were checked programmatically against the target column's PK or unique flag. |
+| 2 | Every relationship appears consistently in the schema and the ERD | Passed. The ERD, the schema document and the data dictionary are generated from one definition file, so each of the 37 relationships appears in all three. |
 | 3 | No required relationship is missing | Passed. Every table the workflows join is connected; `store_setting` is the only table with no outgoing document reference, which is correct for configuration. |
 | 4 | No unnecessary duplicated data | Passed with four deliberate exceptions, each required by rule 16 and rule 24: product text on document lines, the shipping address on the order, the seller details on the invoice, and the financial breakdown on the invoice. Each is a snapshot of a past state, not a copy of current data. `quantity_reserved` is a second figure on inventory but not a copy: it is a separate fact, and available quantity is derived from both rather than stored. |
 | 5 | Historical order and invoice data remain stable | Passed. No document line or invoice header reads the catalog or the settings, and every financial and identity input (price, VAT rate, shipping fee, address, seller details) is copied onto the document at creation. |
-| 6 | Monetary calculations use exact numeric types | Passed. 24 monetary columns are `NUMERIC(12,2)` and 4 rate columns are `NUMERIC(5,4)` holding a fraction between 0 and 1; no float, real, double or money type exists. |
+| 6 | Monetary calculations use exact numeric types | Passed. 26 monetary columns are `NUMERIC(12,2)` and 4 rate columns are `NUMERIC(5,4)` holding a fraction between 0 and 1; no float, real, double or money type exists. |
 | 7 | Quantities cannot become negative | Passed. `quantity_on_hand >= 0`, `quantity_reserved >= 0`, `quantity_reserved <= quantity_on_hand`, `quantity_on_hand_after >= 0` and `quantity_reserved_after <= quantity_on_hand_after` on the ledger, and every line quantity `> 0`, each as a database check constraint. |
 | 8 | SKU uniqueness is enforced | Passed. Unique index `uq_product_sku` on `product.sku`, a `VARCHAR(64)` column that accepts `/` and `-`. |
 | 9 | Duplicate cart items are prevented | Passed. Unique index `uq_cart_item_cart_product` on `(cart_id, product_id)`. |
@@ -1503,6 +1684,9 @@ Manual review against the 18 validation points of the design brief, plus two add
 | 22. Translation table instead of duplicated columns | `language`, `product_translation` and `category_translation`, unique per object per language. |
 | 23. SKU is a string | `product.sku VARCHAR(64)` with a surrogate `BIGINT` primary key. |
 | 24. Every order and invoice line stores its sold price | `sales_order_item.unit_price` and `invoice_item.unit_price`, each copied at creation and never re-read from `product`. |
+| 26. Refunds are full or partial, several per payment, never above the paid amount | `refund` with its own status; `payment.refunded_amount` guarded by `ck_payment_refunded_amount_range` and `ck_payment_refund_consistency`; the refund transaction in section 4.7. |
+| 27. Order, payment and refund states are distinct | `sales_order.payment_status` (four values), `payment.status` (five values) and `refund.status` (four values), each with its own check constraint and its own meaning. |
+| 28. Sessions are revocable and refresh tokens are single use | `refresh_token` with `family_id`, `revoked_reason` and `replaced_by_id`; the rotation and reuse rules in section 4.8. |
 | 25. Fixed-precision decimals everywhere | `NUMERIC` columns at every layer, and a rule that the DRF serializer field is `DecimalField(max_digits=12, decimal_places=2)`. |
 
 ## 14. Not in this phase
@@ -1511,5 +1695,7 @@ Manual review against the 18 validation points of the design brief, plus two add
 - No SQL DDL was executed against any database.
 - No repository commit or push was made.
 
-Out of scope for v1.0 as agreed, and therefore absent from the schema rather than half-built: Egyptian electronic invoicing and any submission payload, credit notes, customer returns, product variants and sets, multiple currencies, multiple warehouses or stock locations, and customer-specific price lists.
+Refunds are in scope as of v1.1: full and partial, recorded as their own rows.
+
+Out of scope as agreed, and therefore absent from the schema rather than half-built: Egyptian electronic invoicing and any submission payload, credit notes, customer returns and restocking, product variants and sets, multiple currencies, multiple warehouses or stock locations, and customer-specific price lists.
 
