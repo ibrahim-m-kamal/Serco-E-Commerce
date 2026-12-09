@@ -5,8 +5,8 @@
 | Project | ToolHub (Serco E-Commerce) |
 | Document | database-schema.md (authoritative schema specification) |
 | Design version | 1.2 |
-| Revision | 5, version 1.2: the session entity, the audit trail, per-administrator permissions, account status and token version, the account verification token, and business approval on the customer profile. Revision 4, version 1.1: hybrid JWT authentication with refresh-token rotation and reuse detection, full and partial refunds as their own records, the four-value order payment status and five-value payment status, and the corrections to A9 and A26. Revision 3 covered quotation conversion, privilege escalation, cart ownership, e-invoicing out of scope, contact person and VAT at 14 percent; revision 2 covered stock reservation, seller details and the order lifecycle |
-| Status | **Pending Review** |
+| Revision | 6, version 1.2, 9 December 2026: the two approved database change requests, `account.password_changed_at` for the first-sign-in password change (`AQ-05`, decision R19 in section 10) and the `REACTIVATION` value in `ck_account_token_purpose` (`AQ-17`, decision R20 in section 10). Revision 5, version 1.2: the session entity, the audit trail, per-administrator permissions, account status and token version, the account verification token, and business approval on the customer profile. Revision 4, version 1.1: hybrid JWT authentication with refresh-token rotation and reuse detection, full and partial refunds as their own records, the four-value order payment status and five-value payment status, and the corrections to A9 and A26. Revision 3 covered quotation conversion, privilege escalation, cart ownership, e-invoicing out of scope, contact person and VAT at 14 percent; revision 2 covered stock reservation, seller details and the order lifecycle |
+| Status | **Pending Review.** Two revisions inside it are approved by the project owner on 9 December 2026: `account.password_changed_at` (`AQ-05`) and the third `account_token` purpose (`AQ-17`), decisions R19 and R20 in section 10 |
 | Target database | PostgreSQL 16 |
 | ORM | Django ORM, custom User model in the first migration |
 | Tables | 27 |
@@ -111,6 +111,7 @@ Three shapes repeat through the model.
 | `token_version` | `INTEGER` | No |  | NO | No | `0` | Raised whenever every access token already issued to this account must stop being accepted: a password change, a password reset, an email change, a forced sign-out, a suspension or a deactivation. The access token carries the version it was issued with, and a mismatch is a 401. |
 | `date_joined` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | When the account was created. |
 | `last_login` | `TIMESTAMPTZ` | No |  | YES | No |  | When the account last signed in successfully. |
+| `password_changed_at` | `TIMESTAMPTZ` | No |  | YES | No |  | When the account holder last set a password of their own. NULL means the account still carries the password it was provisioned with, so the first-sign-in change is still owed (`A-16`). Populated by `API-013` and by a completed `API-009` reset, and by registration, where the customer chooses the password; left NULL when `API-077` creates an administrator with a temporary password. |
 | `created_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Row creation timestamp (UTC). |
 | `updated_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Last modification timestamp (UTC). |
 
@@ -138,6 +139,7 @@ Three shapes repeat through the model.
 - Django's built-in Groups and Permissions tables are still not part of this design. Authorisation is role-based, and the only per-account grants are the `admin_permission` rows added in v1.2, which the application's own permission classes read. Django's `auth` machinery is not used to evaluate them.
 - `status` is the single source of truth for whether an account may authenticate. There is no `is_active` column on `account`; a query that asks "may this account act" reads `status = 'ACTIVE'`.
 - `token_version` is what makes a password change, a password reset, an email change, a forced sign-out, a suspension or a deactivation reach access tokens that were already issued. The access token carries the version as a claim, and the permission layer compares it with the account row on every request. Without it, a token issued a moment before a password change would stay valid for its full fifteen minutes.
+- `password_changed_at` is the only storage `A-16` needs. It is NULL until the account holder sets a password of their own, so an account created by `API-077` starts NULL and registration sets it in the transaction that creates the account. The sign-in service reads it on every authenticated request and refuses every operation except the four documented exemptions with `403 PASSWORD_CHANGE_REQUIRED` until it is set. No constraint enforces the gate: a check constraint can see a timestamp but not which password is in force, so the gate belongs to the service layer.
 - The three status values mean different things operationally, even though all three deny access: `SUSPENDED` is a reversible administrative hold, `DEACTIVATED` is the closure a customer chooses for their own account; an administrative closure is `SUSPENDED`, not `DEACTIVATED`, and both are recorded with a reason in `audit_log`. The allowed transitions and who may perform them: `ACTIVE` to `SUSPENDED`, and `SUSPENDED` back to `ACTIVE`, only by a Super Admin; `ACTIVE` to `DEACTIVATED` by the customer for their own account, by a Super Admin for an Admin account, or by the system; and `DEACTIVATED` back to `ACTIVE` only by the account's own owner through the explicit self-service reactivation flow described in the accounts use case specification, after identity verification and confirmation, never by an Admin, and by a Super Admin only for an account a Super Admin had suspended. Every transition is recorded in `audit_log` as one row with `action`, `target_type = 'ACCOUNT'`, `target_id`, `previous_values` holding the previous status, `reason`, `actor_account_id` (NULL for a system transition) and the `actor_role` snapshot, so the status history is append-only and an earlier status is never overwritten. The transitions are enforced in the service layer, not by a constraint, because a constraint can see a row's state but not the path it took.
 
 ### 3.2 `customer_profile`
@@ -1373,7 +1375,7 @@ Three shapes repeat through the model.
 
 **Module:** accounts
 
-**Purpose:** One single-use, purpose-bound verification token: a password reset link or an email change confirmation.
+**Purpose:** One single-use, purpose-bound verification token: a password reset link, an email change confirmation or a self-reactivation confirmation.
 
 **Why it exists:** v1.1 had no way to prove that the person following a link controls the mailbox. Forgot password is now in scope for every actor, and changing an email address needs the same proof. Both need a token that expires, works once, and cannot be used for the other purpose.
 
@@ -1381,7 +1383,7 @@ Three shapes repeat through the model.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `id` | `BIGINT` | Yes |  | NO | No |  | Internal surrogate key. |
 | `account_id` | `BIGINT` | No | `account.id` ON DELETE CASCADE | NO | No |  | Account the token was issued for. |
-| `purpose` | `VARCHAR(20)` | No |  | NO | No |  | `PASSWORD_RESET` or `EMAIL_CHANGE`. The confirmation endpoint refuses a token whose purpose does not match it. |
+| `purpose` | `VARCHAR(20)` | No |  | NO | No |  | `PASSWORD_RESET`, `EMAIL_CHANGE` or `REACTIVATION`. The endpoint that consumes the token refuses one whose purpose does not match it. |
 | `token_hash` | `CHAR(64)` | No |  | NO | Yes |  | Lower-case hexadecimal SHA-256 of the raw token. The raw value exists only in the email. |
 | `payload` | `VARCHAR(254)` | No |  | YES | No |  | For `EMAIL_CHANGE`, the address the account would move to. It is not a secret, and holding it here means the confirmation does not depend on a value the client sends back. |
 | `expires_at` | `TIMESTAMPTZ` | No |  | NO | No |  | When the link stops working. One hour for a reset, twenty-four hours for an email change. |
@@ -1396,7 +1398,7 @@ Three shapes repeat through the model.
 | Constraint | Expression | Purpose |
 | --- | --- | --- |
 | `ck_account_token_hash` | `token_hash ~ '^[0-9a-f]{64}$'` | The stored value is a SHA-256 hash, not a token and not a truncated one. |
-| `ck_account_token_purpose` | `purpose IN ('PASSWORD_RESET','EMAIL_CHANGE')` | Two purposes only, so a link cannot be reused across flows. |
+| `ck_account_token_purpose` | `purpose IN ('PASSWORD_RESET','EMAIL_CHANGE','REACTIVATION')` | Three purposes only, so a link cannot be reused across flows. |
 | `ck_account_token_expiry` | `expires_at > created_at` | A token cannot expire before it was issued. |
 | `ck_account_token_short_lived` | `expires_at <= created_at + INTERVAL '24 hours'` | No token lives longer than a day, whatever the caller asks for. |
 | `ck_account_token_payload` | `purpose <> 'EMAIL_CHANGE' OR payload IS NOT NULL` | An email change token always carries the address it is confirming. |
@@ -1916,8 +1918,10 @@ Each of these was open in an earlier revision of this document and has been answ
 | R16 | Can two administrators differ in what they may do? | Yes, through `ALLOW` and `DENY` rows over the Admin baseline, from a code-defined catalogue that excludes Super Admin capabilities. | `admin_permission` with `uq_admin_permission_account_code` and `ck_admin_permission_not_self_grant`. |
 | R17 | How is a business account approved? | A review queue with an approve or reject decision, a reviewer, a time and a reason; a rejection may be corrected and resubmitted; a rejected upgrade returns the profile to individual. | `customer_profile.approval_status`, `reviewed_by_id`, `reviewed_at`, `rejection_reason`, four check constraints, `ix_customer_profile_approval`. |
 | R18 | Is there a grace window on a rotated refresh token? | No. Ambiguous failures are treated as session expiry, and the frontend serialises refreshes and never reuses a rotated token. | No grace column; reuse detection stays strict in section 4.8. |
+| R19 | Must an administrator change their password at first sign-in? | Yes. The answer is `A-16`, and the project owner approved it on 9 December 2026 as the database change request `AQ-05` recorded in `docs/api/api-contract-specification.md` section 14.3. | `account.password_changed_at`, nullable, with the gate in the sign-in service; no other object |
+| R20 | Which purposes may an account token carry? | Three: `PASSWORD_RESET`, `EMAIL_CHANGE` and `REACTIVATION`. The third was approved by the project owner on 9 December 2026 as the change request `AQ-17` recorded in `docs/api/api-contract-specification.md` section 14.5. | `ck_account_token_purpose` widened to three values; no column, key or index changes |
 
-Three earlier answers were resolved in revision 2 of this document. They are not part of the R1 to R18 question set above, so each is recorded below with its own identifier, which is what a decision cites:
+Three earlier answers were resolved in revision 2 of this document. They are not part of the R1 to R20 question set above, so each is recorded below with its own identifier, which is what a decision cites:
 
 | # | Decision | Answer | Schema consequence |
 | --- | --- | --- | --- |
@@ -1933,7 +1937,7 @@ The design questions this document raised are answered and recorded in section 1
 | --- | --- | --- | --- |
 | 1 | Does a business account need exactly one contact person, or may it have several? | One contact person today. Several would need a `customer_contact` table and the three `contact_person_*` columns would move to it. | `docs/use-cases/decision-and-conflict-register.md`, Q-11, answered as A-14 |
 | 2 | May a customer close their account while an order is pending or an invoice is unpaid? | A closure rule in the service layer. If closure must be blocked, `account.status` keeps `DEACTIVATED` and the refusal is a service check, not a constraint. | Q-12, answered as A-15 |
-| 3 | Must an administrator change their password at first sign-in? | One nullable `account.password_changed_at`, plus a check in the sign-in service. Nothing else moves. **The column is proposed, not part of the approved schema in section 3.1**: it belongs to the change request recorded in `docs/api/api-contract-specification.md` section 14.3, which is not approved. Until it is approved no column exists and the API does not claim one. | Q-13, answered as A-16 |
+| 3 | Must an administrator change their password at first sign-in? | One nullable `account.password_changed_at`, plus a check in the sign-in service. Nothing else moves. **Approved on 9 December 2026**: the column is in section 3.1 above, the change request `AQ-05` in `docs/api/api-contract-specification.md` section 14.3 is approved, and the decision is R19 in section 10. | Q-13, answered as A-16 |
 | 4 | Is reading the audit trail itself a grantable permission, or never grantable to an ordinary administrator? | Whether `audit.read` appears in the `admin_permission` catalogue. The table is unchanged either way. | Q-14, Q-14b, answered as A-17 and A-18 |
 | 5 | Should a reset or a sign-in be checked against an external list of compromised passwords? | An outbound dependency at reset time and possibly a settings row. No column change. | Q-15, answered as A-19 |
 
