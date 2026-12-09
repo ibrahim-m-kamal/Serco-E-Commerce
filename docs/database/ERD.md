@@ -662,3 +662,4 @@ npx --yes @mermaid-js/mermaid-cli@12.2.0 -i ERD.mmd -o ERD.png -b white -s 2
 The width flag used in earlier revisions (`-w`) no longer exists in 12.x and makes the command fail; the scale flag alone is enough.
 
 Any change to the diagram must be made in the Mermaid block first, then the PNG regenerated, so the two cannot drift apart.
+
