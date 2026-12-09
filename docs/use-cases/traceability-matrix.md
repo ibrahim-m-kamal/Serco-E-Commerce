@@ -181,7 +181,7 @@ Each of these is a constraint rather than a goal, and each is specified somewher
 | Strong password policy | A step inside three use cases | UC-AA-01 step 2, UC-AA-12 step 3, UC-AA-20 step 5, NFR-AA-03 |
 | Audit logging of every administrative action | A step inside every audited use case. Writing a record is not a goal any actor pursues; reading the trail is, and that is UC-AA-21 | Specification section 5.3, D-37 |
 | Concurrent administrator operations on orders and quotations | A backend invariant, not a goal | Specification section 5.4, with the guards cited from `database-schema.md` sections 4.2 to 4.6 |
-| Authorization enforced on every protected API | A constraint on all twenty four use cases | Specification section 9, NFR-AA-07, `permission-matrix.md` |
+| Authorization enforced on every protected API | A constraint on all twenty five use cases | Specification section 9, NFR-AA-07, `permission-matrix.md` |
 | Guest appears as an actor in the diagrams | A modelling requirement, satisfied in the diagrams | `use-case-diagrams.md` sections 1 and 7 |
 
 ### 6.2 Use cases with no baseline rule behind them
