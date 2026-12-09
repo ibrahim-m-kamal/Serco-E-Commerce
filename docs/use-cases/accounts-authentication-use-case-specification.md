@@ -131,7 +131,7 @@ Identifiers used inside a use case are defined in `README.md` and, for the new o
 | UC-AA-24 | Merge the Guest Cart at Sign-In | 7 Guest access | Customer | D-49, D-50, O3 |
 | UC-AA-25 | Customer Self-Reactivation | 5 Profile management | Customer | A-11 |
 
-Twenty four use cases. Group 4, role based authorization, has no use cases of its own and section 9 explains why: authorization is a constraint on every use case, not a user goal, and modelling it as a use case would produce a use case that no actor ever initiates.
+Twenty five use cases. Group 4, role based authorization, has no use cases of its own and section 9 explains why: authorization is a constraint on every use case, not a user goal, and modelling it as a use case would produce a use case that no actor ever initiates.
 
 **Status of the dependencies in the last column.** `D-nn` items are design decisions this package took, listed in `decision-and-conflict-register.md`. `C-nn` items are conflicts with the earlier baseline documents: C-01 to C-09 were all resolved by the project owner's answers of 9 December 2026 and the package now carries each one. C-10 and C-11 are also resolved: the sensitive-operation list was approved, and the baseline now carries 28 rules. `Q-nn` items are questions for the owner: Q-01 to Q-15 are all answered. Every use case that referenced a resolved conflict now states the table and column that carries it, so a reader can follow the reference into `database-schema.md` without guessing.
 
@@ -334,7 +334,7 @@ Limits are counted in the database, not in process memory, because the deploymen
 | Related decisions | D-05, D-06, D-37, D-51, D-52 |
 | Related requirements | R21; AD-08; `api-architecture.md` section 9.9 (`GET /customers/`, `PATCH /customers/{id}/`) |
 | Related non functional requirements | NFR-AA-07, NFR-AA-08, NFR-AA-09 |
-| API operations | The v1.2 endpoint map has customer list, customer detail and `PATCH /customers/{id}/` limited to `account.status`. A business approval operation is **not defined in v1.1** and is a proposed addition (`PATCH /customers/{id}/business-approval/`, to be fixed in the API contract phase). |
+| API operations | The v1.2 endpoint map has customer list, customer detail and `PATCH /customers/{id}/` limited to `account.status`. A business approval is a named action on a review-queue item, not a field write on a customer: `POST /api/v1/admin/business-applications/{id}/approve/` and `POST /api/v1/admin/business-applications/{id}/reject/` (the map's shape, fixed by the contract). |
 | Security constraints | Server-side permission check on every call. Approval and rejection are recorded in the audit log (D-37), which `audit_log` stores (C-02 resolved). A rejected customer keeps ordinary customer rights, so rejection must not deactivate the account. |
 
 **Main success scenario**
@@ -710,7 +710,7 @@ Limits are counted in the database, not in process memory, because the deploymen
 
 Group 4 has no use cases of its own, and the reason is a modelling decision rather than an omission.
 
-A use case is a goal an actor pursues. Authorization is not a goal; it is a constraint that holds while every other goal is pursued. Writing "Authorize a Request" as a use case would produce a use case that no actor ever initiates, that has no observable postcondition of its own, and that would have to be included by all twenty four use cases, which is the classic sign of a cross-cutting concern rather than a user goal.
+A use case is a goal an actor pursues. Authorization is not a goal; it is a constraint that holds while every other goal is pursued. Writing "Authorize a Request" as a use case would produce a use case that no actor ever initiates, that has no observable postcondition of its own, and that would have to be included by all twenty five use cases, which is the classic sign of a cross-cutting concern rather than a user goal.
 
 Group 4 is therefore specified as follows:
 
@@ -1012,7 +1012,7 @@ The rules that Group 4 fixes, stated once:
 | Related decisions | D-34, D-33, D-06 |
 | Related requirements | R21, AD-04 (one login, one profile) |
 | Related non functional requirements | NFR-AA-07, NFR-AA-08 |
-| API operations | Specified in `api-architecture.md` section 9: `POST /api/v1/me/business-upgrade/`, to be fixed in the API contract phase. |
+| API operations | Specified in `api-architecture.md` section 9: `POST /api/v1/me/business-application/` (the map's path, fixed by the contract: one endpoint serves a registration, a resubmission and an upgrade). |
 | Security constraints | The request is scoped to the acting account. It creates no second account. **C-01 is resolved: `customer_profile.approval_status` holds it.** |
 
 **Main success scenario**
@@ -1080,7 +1080,7 @@ The rules that Group 4 fixes, stated once:
 **Alternative flows**
 
 - **A1, the customer has a Pending Order or an Unpaid Invoice.** The system refuses the closure with 409, states the reason, and lists what must be resolved first. When the blocker is a Pending Order the system offers to cancel that order, and cancels it only after the customer confirms explicitly. Automatic cancellation is forbidden (A-15, Q-12).
-- **A2, the customer wants to come back.** Sign in is refused while the account is inactive. Reinstatement is an administrative action on the customer record, not a self-service one.
+- **A2, the customer wants to come back.** Sign in is refused while the account is inactive. An account the customer closed is reactivated by the customer through self-reactivation (`UC-AA-25`), after identity verification and explicit confirmation. Reinstatement of an account an administrator suspended is an administrative action on the customer record, performed by a Super Admin (`A-17`).
 
 **Exception flows**
 
@@ -1279,7 +1279,7 @@ The rules that Group 4 fixes, stated once:
 | Related decisions | D-41, D-42, D-30, D-37 |
 | Related requirements | `authentication-authorization.md` sections 8.1 and 14 decision 6 |
 | Related non functional requirements | NFR-AA-02, NFR-AA-09, NFR-AA-13 |
-| API operations | Specified in `api-architecture.md` section 9: `POST /api/v1/auth/password/forgot/` and `POST /api/v1/auth/password/reset/`, plus an assisted reset under `POST /api/v1/admin/accounts/{id}/password-reset/`. To be fixed in the API contract phase. |
+| API operations | Specified in `api-architecture.md` section 9: `POST /api/v1/auth/password/reset/` for the customer flow, and the assisted reset under `POST /api/v1/auth/admin/{id}/password-reset/` (the map's paths, fixed by the contract). |
 | Security constraints | A reset token is single use, short lived and stored only as a hash. Rate limited. **C-08 is resolved: self-service reset is in scope for every actor, and the email path is a deployment dependency rather than a gap.** |
 
 **Main success scenario, self service (A1 in the brief, in scope as of v1.21)**
@@ -1341,7 +1341,7 @@ The rules that Group 4 fixes, stated once:
 | Related decisions | D-37, D-24 |
 | Related requirements | AD-28, `authentication-authorization.md` section 8.7 |
 | Related non functional requirements | NFR-AA-08, NFR-AA-09, NFR-AA-14 |
-| API operations | Specified in `api-architecture.md` section 9: `GET /api/v1/admin/audit/`, to be fixed in the API contract phase. |
+| API operations | Specified in `api-architecture.md` section 9: `GET /api/v1/admin/audit-log/` (the map's path, fixed by the contract). |
 | Security constraints | `IsSuperAdmin`. The trail is read only from the API: no endpoint updates or deletes an audit record. Records contain identifiers and values, never a password, a token or a card value. **C-02 is resolved: `audit_log` stores it, append only.** |
 
 **Main success scenario**
@@ -1373,7 +1373,7 @@ The rules that Group 4 fixes, stated once:
 2. A record captures the administrator, the action, the target entity and identifier, the time, the previous and new values, the outcome, and a reason or note where one was given (D-37).
 3. No password, raw token or other secret is ever written to a record.
 4. Records are append only. The API exposes no update and no delete.
-5. Only a Super Admin reads the trail.
+5. The trail is read by a Super Admin, and by an administrator to whom a Super Admin has delegated `audit.read`. Delegation never reaches a Super Admin capability, the current session and the current permission are checked on every read, and every read is itself audited (`A-18`).
 
 ## 12. Group 7: Guest public access
 
@@ -1391,7 +1391,7 @@ The rules that Group 4 fixes, stated once:
 | Related decisions | D-46, D-47, D-52 |
 | Related requirements | R11 (guests see no prices or stock), A32; `authentication-authorization.md` section 12 |
 | Related non functional requirements | NFR-AA-12, NFR-AA-15 |
-| API operations | `GET /api/v1/categories/`, `GET /api/v1/categories/{id}/`, `GET /api/v1/products/`, `GET /api/v1/products/{id}/`, `GET /api/v1/languages/` (`api-architecture.md` section 9.3), all with `AllowAny` |
+| API operations | `GET /api/v1/categories/`, `GET /api/v1/categories/{id}/`, `GET /api/v1/products/`, `GET /api/v1/products/{sku}/`, `GET /api/v1/languages/` (`api-architecture.md` section 9.3), all with `AllowAny` |
 | Security constraints | The public product serializer omits `price` and the stock quantity. The values are absent from the payload, not hidden in the interface, so a guest cannot read them from the network response. |
 
 **Main success scenario**
@@ -1609,7 +1609,7 @@ The requirements baseline is now committed as `docs/project-management/toolhub-r
 
 | Candidate | Why it is not a separate use case | Where it lives instead |
 | --- | --- | --- |
-| Authorize a request | Not a goal any actor pursues. Including it in all twenty four use cases would be a cross-cutting concern modelled as a use case | Section 9, `permission-matrix.md` |
+| Authorize a request | Not a goal any actor pursues. Including it in all twenty five use cases would be a cross-cutting concern modelled as a use case | Section 9, `permission-matrix.md` |
 | Validate a password | A step inside registration, change and reset | UC-AA-01, UC-AA-12, UC-AA-20 |
 | Detect refresh token reuse | An exception flow of the refresh goal, not a goal of its own | UC-AA-07 E2 |
 | Revoke a session | A step inside sign out, suspension, password change and reuse detection | UC-AA-05, UC-AA-06, UC-AA-09, UC-AA-12, UC-AA-19 |
