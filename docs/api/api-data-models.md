@@ -206,7 +206,8 @@ The raw `user_agent` is **not** returned (NFR-AA-12: minimised metadata). The `r
 | --- | --- | --- | --- | --- |
 | `email` | `string` | No | `account.email` | |
 | `password` | `string` | No | — | Verified without opening a session |
-| `confirm` | `boolean` | No | — | `false` asks for the preview and changes nothing; `true` performs the transition (`AQ-04`). The identity check is the account password, throttled per account; whether the password alone is sufficient proof is `AQ-14` |
+| `confirm` | `boolean` | No | — | `false` asks for the preview and changes nothing; `true` performs the transition (`AQ-04`) |
+| `token` | `string` | Conditional | `account_token.token_hash`, purpose `REACTIVATION` | Required when `confirm = true` and ignored otherwise. The single-use token the preview call emails to the registered address, validated for purpose, expiry and use before any status change (`AQ-14`) |
 
 ### DM-14 `ReactivationPreview`
 
@@ -1110,7 +1111,7 @@ Three questions the first draft carried are now decided and are not repeated her
 | --- | --- | --- |
 | `must_change_password` in DM-11 | `A-16` requires the gate and the approved schema has no column to carry it, so the field is specified and withheld until the database revision is approved | `AQ-05`, section 14.3 of the contract |
 | The legal company information change request model | The flow is deferred by the owner's decision, so no model exists and no field of it can be written | `AQ-06`, section 14.4 of the contract |
-| How a closed account proves its identity in DM-13 | The approved documents name no mechanism, and this document will not invent one | `AQ-14`, section 14.2 of the contract |
+| The reactivation token's lifetime in DM-13 | The decision fixes the mechanism, not the number of minutes; the value belongs with the other token lifetimes and is `AQ-16` | `AQ-16`, section 14.2 of the contract |
 
 ## 17. The operations that exchange no JSON model
 
