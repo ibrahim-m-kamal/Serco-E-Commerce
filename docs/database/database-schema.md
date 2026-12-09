@@ -5,8 +5,8 @@
 | Project | ToolHub (Serco E-Commerce) |
 | Document | database-schema.md (authoritative schema specification) |
 | Design version | 1.2 |
-| Revision | 6, version 1.2, 9 December 2026: the two approved database change requests, `account.password_changed_at` for the first-sign-in password change (`AQ-05`, decision R19 in section 10) and the `REACTIVATION` value in `ck_account_token_purpose` (`AQ-17`, decision R20 in section 10). Revision 5, version 1.2: the session entity, the audit trail, per-administrator permissions, account status and token version, the account verification token, and business approval on the customer profile. Revision 4, version 1.1: hybrid JWT authentication with refresh-token rotation and reuse detection, full and partial refunds as their own records, the four-value order payment status and five-value payment status, and the corrections to A9 and A26. Revision 3 covered quotation conversion, privilege escalation, cart ownership, e-invoicing out of scope, contact person and VAT at 14 percent; revision 2 covered stock reservation, seller details and the order lifecycle |
-| Status | **Pending Review.** Two revisions inside it are approved by the project owner on 9 December 2026: `account.password_changed_at` (`AQ-05`) and the third `account_token` purpose (`AQ-17`), decisions R19 and R20 in section 10 |
+| Revision | 8, version 1.2, 10 December 2026: `admin_permission.granted_by_id` becomes required, its foreign key becomes ON DELETE RESTRICT, and the self-grant check simplifies to `granted_by_id <> account_id` (decision R21 in section 10). Revision 7, version 1.2, 10 December 2026: the correction to assumption A9 that revision 4 recorded but did not carry (finding F5 in the architecture package), and the purpose line of section 3.25 aligned with the audited event set of the approved API contract. Revision 6, version 1.2, 9 December 2026: the two approved database change requests, `account.password_changed_at` for the first-sign-in password change (`AQ-05`, decision R19 in section 10) and the `REACTIVATION` value in `ck_account_token_purpose` (`AQ-17`, decision R20 in section 10). Revision 5, version 1.2: the session entity, the audit trail, per-administrator permissions, account status and token version, the account verification token, and business approval on the customer profile. Revision 4, version 1.1: hybrid JWT authentication with refresh-token rotation and reuse detection, full and partial refunds as their own records, the four-value order payment status and five-value payment status, and the corrections to A9 and A26. Revision 3 covered quotation conversion, privilege escalation, cart ownership, e-invoicing out of scope, contact person and VAT at 14 percent; revision 2 covered stock reservation, seller details and the order lifecycle |
+| Status | **Approved** by the project owner on 10 December 2026, including the three changes named in the revision line above: `account.password_changed_at` (`AQ-05`, R19), the third `account_token` purpose (`AQ-17`, R20) and the required `granted_by_id` (R21) |
 | Target database | PostgreSQL 16 |
 | ORM | Django ORM, custom User model in the first migration |
 | Tables | 27 |
@@ -1270,7 +1270,7 @@ Three shapes repeat through the model.
 
 **Module:** accounts
 
-**Purpose:** One administrative action, recorded with its actor, its target, its outcome and the values before and after it.
+**Purpose:** One audited action, recorded with its actor, its target, its outcome and the values before and after it. The set of actions is the approved contract's: every administrative action, plus the security and document events it names (sign in, failed sign in, sign out, refresh reuse, self-reactivation, self-closure, account status changes, order placement, confirmation, rejection, cancellation and delivery, payment recording, refunds, stock adjustments, settings changes, permission changes, and every read of this table).
 
 **Why it exists:** v1.1 recorded stock movements and nothing else. No table answered "who suspended this customer, when, and what did the record say before". Business approval, administrator permission changes, account status changes, resets and content edits all need that answer, and a log written by the application into a file does not survive a redeploy or a container.
 
@@ -1322,7 +1322,7 @@ Three shapes repeat through the model.
 - A successful action is written in the same transaction as the change it records, so a committed change always has its row and a rolled-back change leaves none.
 - A refused action is written after its transaction rolls back, on its own connection, with `outcome = 'FAILURE'`. That is why `new_values` is constrained to NULL on a failure.
 - The value maps hold the changed fields only, not the whole row. A status change stores `{"status": "ACTIVE"}` and `{"status": "SUSPENDED"}`, not fourteen columns.
-- `action` is checked for shape but not against a closed list, unlike every other enum in this schema. The set of administrative actions grows with each phase, and a database enum would turn a missing catalogue entry into a failed administrative action at run time, which is worse than the small gain in query safety. The catalogue lives in one Python module, is listed in `docs/architecture/authentication-authorization.md`, and a test asserts that every code the services emit exists in the catalogue.
+- `action` is checked for shape but not against a closed list, unlike every other enum in this schema. The set of administrative actions grows with each phase, and a database enum would turn a missing catalogue entry into a failed administrative action at run time, which is worse than the small gain in query safety. The catalogue lives in one Python module, is listed in `docs/api/api-authentication-authorization.md` section 8, and a test asserts that every code the services emit exists in the catalogue. That section is the one written list; `docs/architecture/authentication-authorization.md` section 8.7 points to it.
 - `previous_values` and `new_values` are the one approved exception to the no-`JSONB` convention recorded in section 2. The shape of the map differs by action, so a fixed column set cannot hold it, and a serialised string could not be queried or compared.
 - No password, hash, token or secret ever enters the maps. The check constraint enforces the obvious keys; the service layer never passes a credential field at all, and the test suite asserts it.
 
@@ -1340,7 +1340,7 @@ Three shapes repeat through the model.
 | `account_id` | `BIGINT` | No | `account.id` ON DELETE CASCADE | NO | No |  | The administrator this row applies to. Always an `ADMIN` account. |
 | `permission_code` | `VARCHAR(60)` | No |  | NO | No |  | Code of the capability, from the catalogue defined in code, for example `refund.approve`. Lower case with dots and underscores. |
 | `effect` | `VARCHAR(5)` | No |  | NO | No |  | `ALLOW` adds the capability beyond the role baseline. `DENY` removes a capability the baseline would otherwise give. |
-| `granted_by_id` | `BIGINT` | No | `account.id` ON DELETE SET NULL | YES | No |  | Super Admin who wrote the row. |
+| `granted_by_id` | `BIGINT` | No | `account.id` ON DELETE RESTRICT | NO | No |  | Super Admin who wrote the row. Required: every grant or denial names the account that wrote it, so no row can exist without an accountable actor. |
 | `reason` | `VARCHAR(500)` | No |  | YES | No |  | Why the grant or denial exists. |
 | `created_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Row creation timestamp (UTC). |
 | `updated_at` | `TIMESTAMPTZ` | No |  | NO | No | `now()` | Last modification timestamp (UTC). |
@@ -1351,7 +1351,7 @@ Three shapes repeat through the model.
 | --- | --- | --- |
 | `ck_admin_permission_code_format` | `permission_code ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){0,2}$'` | Codes follow one shape: a resource, optionally followed by an action. |
 | `ck_admin_permission_effect` | `effect IN ('ALLOW','DENY')` | Two effects, so one row cannot mean both. |
-| `ck_admin_permission_not_self_grant` | `granted_by_id IS NULL OR granted_by_id <> account_id` | An administrator cannot write their own grant, which is the one-row version of privilege escalation. |
+| `ck_admin_permission_not_self_grant` | `granted_by_id <> account_id` | An administrator cannot write their own grant, which is the one-row version of privilege escalation. The column is required, so the check has no NULL escape and no row can be written anonymously. |
 
 **Indexes and unique constraints**
 
@@ -1363,7 +1363,7 @@ Three shapes repeat through the model.
 **Referential actions**
 
 - `account_id` → `account.id`, ON DELETE CASCADE. A removed administrator's grants go with them.
-- `granted_by_id` → `account.id`, ON DELETE SET NULL. The grant survives the departure of the Super Admin who wrote it.
+- `granted_by_id` → `account.id`, ON DELETE RESTRICT. The row keeps its actor, and because an account is deactivated rather than deleted, the restriction never fires in practice.
 
 **Implementation notes**
 
@@ -1855,7 +1855,7 @@ The interface is bilingual, Arabic and English, and the data model serves both w
 - **A6.** Cancelling a delivered order is a return. Returns are out of scope for v1.0, so the service layer refuses the transition and no return table exists. Effect on the schema: The schema needs no change for this: a future returns table would reference the order and its lines, and `stock_committed_at` already records the deduction it would reverse.
 - **A7.** Cancelling a confirmed order refunds the remaining balance of each completed payment by creating one `refund` row per payment, in the same transaction. Refunds are simulated. A cancelled order that was never paid stays `UNPAID`. Effect on the schema: the `refund` table, `payment.refunded_amount`, the five-value `payment.status` and the four-value `sales_order.payment_status`. Superseded in v1.1, where refunds became a first-class record instead of a flag.
 - **A8.** Rejecting an order from `PENDING_REVIEW` releases its reservation, because a rejected order will never be confirmed. Effect on the schema: `rejected_at`, the release movement, and the same release partial unique index used by cancellation and expiry.
-- **A9.** Accepting a quotation does not create an order. The customer places a normal order at the standard catalog prices. Effect on the schema: `quotation_item.quoted_unit_price` keeps the quoted price on the RFQ itself; there is no link from `quotation` to `sales_order`.
+- **A9.** A quoted RFQ converts into an order at the quoted prices when the customer converts it, once. Conversion is the acceptance, and the order it creates still waits for administrator confirmation, so stock moves only then. Effect on the schema: `sales_order.quotation_id`, nullable and unique; `quotation.status` value `CONVERTED` with `converted_at`; the conversion transaction is in section 4.6. Corrected in revision 7: the earlier text contradicted this document's own A15 and section 4.6, and revision 4 recorded the correction without carrying it (finding F5 in the architecture package).
 - **A10.** Super Admin is Django's `is_superuser` flag on an `ADMIN` account. Effect on the schema: `account.is_superuser` plus the two check constraints.
 - **A11.** The cart belongs to the customer, not to a session. It survives logout, and a second sign-in on another device reads the same cart. Guest carts are not stored at all. Effect on the schema: `cart.customer_id` is unique, and `cart` carries no session reference. The `session` table added in v1.2 records authentication state only and nothing about carts, so the two never interact.
 - **A12.** Invoices are numbered sequentially per year from a PostgreSQL sequence and are immutable after issue. Corrections happen by voiding and issuing a new document; credit notes are out of scope for v1.0. Effect on the schema: `invoice.invoice_number` unique, `invoice.status` with `ISSUED` and `VOID`.
@@ -1922,8 +1922,9 @@ Each of these was open in an earlier revision of this document and has been answ
 | R18 | Is there a grace window on a rotated refresh token? | No. Ambiguous failures are treated as session expiry, and the frontend serialises refreshes and never reuses a rotated token. | No grace column; reuse detection stays strict in section 4.8. |
 | R19 | Must an administrator change their password at first sign-in? | Yes. The answer is `A-16`, and the project owner approved it on 9 December 2026 as the database change request `AQ-05` recorded in `docs/api/api-contract-specification.md` section 14.3. | `account.password_changed_at`, nullable, with the gate in the sign-in service; no other object |
 | R20 | Which purposes may an account token carry? | Three: `PASSWORD_RESET`, `EMAIL_CHANGE` and `REACTIVATION`. The third was approved by the project owner on 9 December 2026 as the change request `AQ-17` recorded in `docs/api/api-contract-specification.md` section 14.5. | `ck_account_token_purpose` widened to three values; no column, key or index changes |
+| R21 | Must every permission row name the Super Admin who wrote it? | Yes. The project owner answered on 10 December 2026: a grant or denial always has an accountable actor, and a row with no actor is refused rather than stored anonymously. | `admin_permission.granted_by_id` becomes NOT NULL; `ck_admin_permission_not_self_grant` simplifies to `granted_by_id <> account_id`; the foreign key action changes from SET NULL to RESTRICT; created in the first migration, so no backfill is needed |
 
-Three earlier answers were resolved in revision 2 of this document. They are not part of the R1 to R20 question set above, so each is recorded below with its own identifier, which is what a decision cites:
+Three earlier answers were resolved in revision 2 of this document. They are not part of the R1 to R21 question set above, so each is recorded below with its own identifier, which is what a decision cites:
 
 | # | Decision | Answer | Schema consequence |
 | --- | --- | --- | --- |
@@ -1931,11 +1932,11 @@ Three earlier answers were resolved in revision 2 of this document. They are not
 | S2 | Are the seller's details snapshotted on the invoice? | The seller's four details are snapshotted onto each invoice, without a tax registration number. | The four seller columns on `invoice` |
 | S3 | Does the order lifecycle need more than placed and confirmed? | The order lifecycle gained a delivered state and cancellation. | `sales_order.status` values and `ck_sales_order_status` |
 
-## 11. Answers, and what is still open
+## 11. Answers to the product questions
 
 The design questions this document raised are answered and recorded in section 10. Five product questions that v1.2 raised were answered by the project owner on 9 December 2026 as A-14 to A-19, and the table below records the answer and where it lives. Both documentation gaps, C-10 and C-11, are closed as of 9 December 2026; neither blocked the tables above.
 
-| # | Open question | What it would change if answered | Where it is tracked |
+| # | Question | What it would have changed | Where the answer is recorded |
 | --- | --- | --- | --- |
 | 1 | Does a business account need exactly one contact person, or may it have several? | One contact person today. Several would need a `customer_contact` table and the three `contact_person_*` columns would move to it. | `docs/use-cases/decision-and-conflict-register.md`, Q-11, answered as A-14 |
 | 2 | May a customer close their account while an order is pending or an invoice is unpaid? | A closure rule in the service layer. If closure must be blocked, `account.status` keeps `DEACTIVATED` and the refusal is a service check, not a constraint. | Q-12, answered as A-15 |
