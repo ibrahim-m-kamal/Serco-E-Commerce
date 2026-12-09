@@ -1,7 +1,9 @@
 # PROJECT ONBOARDING — TOOLHUB
-## Requirements Baseline, Version 2
+## Requirements Baseline, Version 3
 
 **Status:** this document supersedes the original onboarding message. It keeps every requirement from v1 and adds the decisions taken in review. Changes are listed in section 12.
+
+**Version 3:** rules 1 to 25 are unchanged in meaning and number. Version 3 adds BR-26, BR-27 and BR-28, the three rules approved in review after version 2 was committed. The version 2 text is preserved in git history rather than as a second active file, and this document is the single authoritative baseline.
 
 **Current stage:** database design is authorised. Implementation of any kind still waits for an explicitly assigned task.
 
@@ -164,6 +166,10 @@ These are project requirements, not suggestions. Rules 1 to 18 come from v1 and 
 24. **Every order line and invoice line stores the price it was sold at,** as a value, not as a reference to the current product price. Rule 16 depends on this.
 25. **All monetary values use a fixed-precision decimal type,** never a floating-point type, at every layer including the database column, the model field and the API payload.
 
+26. **A refund may be full or partial, and it may never exceed what is still refundable.** The refundable amount is the payment amount minus the refunds already completed against it, and the limit is held by the billing module, which refuses a refund that would cross it.
+27. **Order status, payment status and refund status are three separate fields,** each with its own lifecycle, and one never stands in for another. An order can be delivered while its payment is partly refunded, so a single status column cannot describe it.
+28. **Sessions are revocable and refresh tokens are single-use.** Every refresh token is valid for exactly one rotation: using it issues a new one and retires the old one, reuse of a retired token is treated as theft and ends that session family, and an individual session or all sessions can be revoked, which stops access tokens already issued for that session immediately.
+
 # 9. Data Model Principles
 
 These are agreed principles for the database design. They are not a schema.
@@ -208,6 +214,14 @@ Still to settle before or during the ERD:
 | 6 | Added rules 24 and 25, and section 9 | v1 required historical accuracy (rule 16) but did not say how to achieve it. |
 | 7 | Dropped the earlier suggestion of a set or kit composition table | Not a requirement in v1, and out of scope for the course project. |
 | 8 | Added section 11, open decisions | These are real gaps that will produce a wrong schema if guessed. |
+
+## Change Log from v2 to v3
+
+| # | Change | Reason |
+|---|---|---|
+| 1 | Added BR-26: a refund may be full or partial and never exceeds what is still refundable | Approved in review. The refund limit was documented in the billing design but not stated as a baseline rule. |
+| 2 | Added BR-27: order, payment and refund statuses are three separate fields | Approved in review. A single status column cannot describe a delivered order with a partly refunded payment. |
+| 3 | Added BR-28: revocable sessions and single-use refresh tokens | Approved in review. Rotation, reuse detection and session revocation were approved authentication decisions with no baseline rule behind them. |
 
 # 13. How We Work
 
