@@ -262,7 +262,7 @@ This document uses the identifiers the approved package already defines, and inv
 | 9 | Every table named by an endpoint exists in `database-schema.md` | Passed, all 27 tables accounted for |
 | 10 | Every endpoint names a module that owns the tables it touches | Passed against `backend-modules.md` section 5 |
 | 11 | Every endpoint maps to a service function in `backend-modules.md` section 8, or is a read served directly by a selector | Passed |
-| 12 | The counts in the five documents agree: 84 operations, 81 models, 48 error codes, 16 questions of which 15 are decided and 1 is open | Passed |
+| 12 | The counts in the five documents agree: 84 operations, 81 models, 48 error codes, 16 questions all decided | Passed |
 
 ## 9. What has no endpoint, and why
 
@@ -299,6 +299,6 @@ The matrix is only useful if it becomes assertions. These are the obligations it
 
 The trace is complete for the operations the contract defines, and it is complete for the approved package it serves: 25 of 25 use cases and 28 of 28 baseline rules are covered by at least one operation.
 
-It is **not** a statement that the API is approved. All fifteen questions the review raised are decided and their decisions are applied, but two things still stand between this package and implementation: `AQ-05` needs a database revision that is proposed and not approved, and `AQ-16`, the reactivation token's lifetime, is open (section 14 of the contract).
+It is **not** a statement that the API is approved. All sixteen questions the review raised are decided and their decisions are applied, but one thing still stands between this package and implementation: `AQ-05` needs a database revision that is proposed and approved nowhere (section 14.3 of the contract).
 
 **Document status: Pending Review. Package status: Pending Review.**
