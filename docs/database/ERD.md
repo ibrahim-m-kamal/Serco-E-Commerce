@@ -6,13 +6,13 @@
 | Document | ERD.md |
 | Design version | 1.2 |
 | Revision | 5, version 1.2: the session entity, the audit trail, per-administrator permissions, the account verification token, three account states, the token version, and business approval on the customer profile. Revision 4, version 1.1, revised after the owner's answers of 9 December 2026: hybrid JWT authentication with refresh-token rotation, full and partial refunds as separate records, the four-value order payment status, and the two documentation corrections in A9 and A26. Revision 3 covered quotation conversion, privilege escalation, cart ownership, e-invoicing out of scope, contact person and VAT at 14 percent; revision 2 covered stock reservation, seller details and the order lifecycle |
-| Status | **Pending Review** |
+| Status | **Approved** by the project owner on 10 December 2026 |
 | Database | PostgreSQL 16, accessed through the Django ORM |
 | Entities | 27 tables |
 | Source of truth | This file and `database-schema.md` describe the same model; `database-schema.md` is authoritative for exact types, lengths, constraints and indexes |
 | Companion files | `ERD.png` (rendered from the Mermaid block below), `database-schema.md`, `data-dictionary.md` |
 
-> Status note: this package is **Pending Review**, with two revisions inside it approved by the project owner on 9 December 2026: the nullable `account.password_changed_at` attribute and the third `account_token` purpose (`AQ-05` and `AQ-17`, `database-schema.md` section 10 decisions R19 and R20). Everything else is unapproved until the project owner approves it, and no Django model, migration or SQL DDL has been written. The decisions resolved in review are listed in `database-schema.md` section 10. Five product questions raised by v1.2 are still open with the project owner and are listed in `database-schema.md` section 11; none of them changes a table in this diagram.
+> Status note: this package is **Approved** by the project owner on 10 December 2026, with three changes approved during its review: the nullable `account.password_changed_at` attribute and the third `account_token` purpose on 9 December 2026 (`AQ-05` and `AQ-17`), and the required `admin_permission.granted_by_id` on 10 December 2026 (`database-schema.md` section 10 decisions R19, R20 and R21). No Django model, migration or SQL DDL has been written: approval covers the design, and implementation follows it. The decisions resolved in review are listed in `database-schema.md` section 10. The five product questions v1.2 raised are answered, `A-14` to `A-19`, and recorded in `database-schema.md` section 11; none of them changed a table in this diagram.
 
 ## 1. How to read this diagram
 
@@ -537,7 +537,7 @@ Every relationship below is one foreign key on the child table. The cardinality 
 | 40 | `account` | `customer_profile` | `reviewed_by_id` | zero or one : zero or more | SET NULL | The administrator who approved or rejected the business application. One administrator reviews many applications; a profile that has not been decided has none. |
 | 41 | `account` | `audit_log` | `actor_account_id` | zero or one : zero or more | SET NULL | The account that performed the action. A system action, or a failed sign-in against an address that matches no account, has none. |
 | 42 | `account` | `admin_permission` | `account_id` | exactly one : zero or more | CASCADE | The administrator a grant or denial applies to. Every row belongs to exactly one administrator, and a removed administrator takes their rows with them. |
-| 43 | `account` | `admin_permission` | `granted_by_id` | zero or one : zero or more | SET NULL | The Super Admin who wrote the grant. One Super Admin writes many; the grant survives the departure of the one who wrote it. |
+| 43 | `account` | `admin_permission` | `granted_by_id` | exactly one : zero or more | RESTRICT | The Super Admin who wrote the grant. One Super Admin writes many, and every row names one: a grant without an accountable actor is refused. An account is deactivated rather than deleted, so the restriction never fires in practice. |
 | 44 | `account` | `account_token` | `account_id` | exactly one : zero or more | CASCADE | The account a reset or email-change link was issued for. |
 | 45 | `account` | `account_token` | `requested_by_id` | zero or one : zero or more | SET NULL | The Super Admin who triggered an assisted reset. A request the account holder made themselves has none. |
 
@@ -662,4 +662,3 @@ npx --yes @mermaid-js/mermaid-cli@10.9.1 -i ERD.mmd -o ERD.png -b white -s 4
 The version is pinned deliberately. Mermaid CLI 12.x renders the same source with a different default theme and a different entity layout, so the published image would change shape and colour for a one-word type correction; 10.9.1 reproduces the diagram as it has been reviewed. The `-w` width flag is not used: it was removed in 12.x, and the scale flag alone sets the output size here.
 
 Any change to the diagram must be made in the Mermaid block first, then the PNG regenerated, so the two cannot drift apart.
-
