@@ -4,10 +4,10 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `authentication-authorization.md` |
-| Package | System Architecture Design Package v1.1 |
-| Version | 1.1 |
-| Status | **Pending Review** (the authentication mechanism is approved) |
-| Date | 9 December 2026 |
+| Package | System Architecture Design Package v1.3 |
+| Version | 1.3 |
+| Status | **Approved** by the project owner on 10 December 2026 (the authentication mechanism itself was approved on 9 December 2026) |
+| Date | 9 December 2026, corrected and approved 10 December 2026 |
 | Decision | AD-07, AD-25 in `architecture-decisions.md` |
 | Scope | Approved mechanism, its lifecycle and failure paths, the authorization model, and the security controls it depends on. No authentication is configured in code in this phase. |
 
@@ -95,6 +95,18 @@ The full transaction is written out in `database-schema.md` section 4.8, because
 | Refresh token expired | The session is revoked and the request refused | `EXPIRED` |
 | No refresh for a day | The session is revoked at the next attempt | `IDLE_TIMEOUT` |
 | Seven days since sign-in | The session is revoked at the next attempt, however active it was | `ABSOLUTE_TIMEOUT` |
+
+### 3.5 Closing an account, and coming back
+
+Two customer actions change the account's own state, and both are designed here rather than left to the endpoint map, because each one touches sessions and tokens.
+
+**Closing the account.** `POST /api/v1/me/close/` requires the current password. It is refused with `409 OBLIGATIONS_PENDING` while a `PENDING_REVIEW` order or an unpaid invoice exists, and the message names the document; the endpoint never cancels an order to make the closure succeed (`A-15`). On success the account moves to `DEACTIVATED`, every live session is revoked with `ACCOUNT_DEACTIVATED`, `token_version` is raised so every access token stops working, and the closure is audited as `ACCOUNT_DEACTIVATED`.
+
+**Coming back.** `POST /api/v1/auth/reactivate/` is one endpoint with two calls, and it opens no session at either step (`AQ-04`). The first call carries the email, the password and `confirm = false`: the password is verified, the status is read, and only a `DEACTIVATED` account that the customer closed itself proceeds. A `SUSPENDED` account, or one an administrator closed, answers `403 REACTIVATION_NOT_PERMITTED`; a wrong password answers a generic `401 INVALID_CREDENTIALS` with no status disclosure. When it proceeds, the service writes one `account_token` row with the purpose `REACTIVATION`, valid for fifteen minutes like every other account token (`AQ-16`, `AQ-17`), and the mailer sends it to the address on the account after the transaction commits. No state changes on this call.
+
+The second call carries the same fields plus the token and `confirm = true`. The token is validated for purpose, expiry and single use, then consumed conditionally inside the transaction that performs the change: `status = ACTIVE`, `token_version` raised, and one audit row `ACCOUNT_REACTIVATED_BY_CUSTOMER` with the previous and new status. A missing, expired, consumed or wrong-purpose token is `400 TOKEN_INVALID`, and no status changes on any failure. The customer signs in afterwards like anyone else, which is why the endpoint issues no session and sets no cookie.
+
+The identity check is the password plus the emailed single-use token (`AQ-14`). It is the only flow in the system where an unauthenticated caller can change an account's state, so it is throttled per address and per IP (section 8.2) and it refuses an administrator caller outright, writing a `FAILURE` audit row when one tries.
 
 ## 4. Why rotation and reuse detection, and what they cost
 
@@ -227,10 +239,12 @@ Authentication is one control among several. These are the rest, and each one is
 | Registration | 3 per hour per IP | Bulk account creation |
 | Refresh | 30 per minute per account | A refresh loop is a bug, and a stolen token being retried is an attack |
 | Password change | 5 per hour per account | Same reasoning as sign in |
+| Password reset request | 3 per hour per address, 10 per hour per IP | Each request writes a token and sends a message |
+| Self-reactivation | 5 per hour per address, 10 per hour per IP | It verifies a password without a session, so it is guessed at like sign in |
 | Refund creation | 20 per hour per administrator | A refund is a money operation, and a runaway loop is expensive |
 | Everything else | A generous per-account limit | Enough to stop a scraping loop, not enough to annoy a real user |
 
-Limits are counted in the database, not in process memory, because the deployment may run more than one application process. A refused request is a 429 with `Retry-After`.
+Limits are counted in a shared store, not in process memory, because the deployment may run more than one application process. The store is Django's database cache: the counters are rows in a table inside the same PostgreSQL database, written through the cache backend DRF's throttling classes already use. That gives one count across every application process without a cache server, a broker or a new business table, so it does not disturb the approved decision that the deployment runs one Django process group and one database (AD-23). The cache table is Django infrastructure created by `manage.py createcachetable`; it is not one of the approved 27 tables, no module reads it, and no workflow depends on its contents (AD-40). A refused request is a 429 with `Retry-After`.
 
 ### 8.3 Client behaviour
 
@@ -238,7 +252,7 @@ One in-flight refresh with a queue of waiting requests. A single retry per reque
 
 ### 8.4 Secrets
 
-Every secret comes from the environment: `SECRET_KEY`, `JWT_SIGNING_KEY`, the database URL and the email credentials. `.env` is in `.gitignore`, and a `.env.example` with placeholder values is committed instead. A secret that appears in the repository is treated as leaked and rotated, not deleted from the latest commit.
+Every secret comes from the environment: `SECRET_KEY`, `JWT_SIGNING_KEY`, the database URL, the SMTP host, port, user and password, and the address the account mail is sent from. `.env` is in `.gitignore`, and `.env.example` carries a placeholder for every one of them, together with `DJANGO_ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS` and `CSRF_TRUSTED_ORIGINS`, which the transport section below requires. A secret that appears in the repository is treated as leaked and rotated, not deleted from the latest commit.
 
 ### 8.5 Uploads
 
@@ -265,9 +279,14 @@ Product images are the only uploads in the system.
 
 ### 8.7 Audit logging
 
+**What the trail holds.** Two classes of event, and the approved contract decides both. The first is every administrative action, which is what the audit decision of 9 December 2026 requires: who changed what, before and after, success or failure. The second is the security and document events the approved contract names as audited, which is a wider set than "administrative": sign in, failed sign in, sign out, refresh reuse, self-reactivation, self-closure, account status changes, order placement, confirmation, rejection, cancellation and delivery, payment recording, refunds, stock adjustments, settings changes, permission changes and every read of the trail itself. The action codes, their target types and their outcomes are listed once, in `docs/api/api-authentication-authorization.md` section 8, and that list is the register of record.
+
+**The consequence, stated plainly.** Because customer sign-in rows are in the same table, an administrator holding `audit.read` can read a customer's sign-in time, IP address and user agent. That is a deliberate consequence of the approved contract, not an oversight: the trail is the record of security events as well as of administrative ones. Two rules follow and are part of the design. `audit.read` is absent from the Admin baseline, so the capability is granted deliberately and every grant is itself audited (section 10.2a). And the trail grows with customer traffic, not only with administrative work, so it has a retention rule: rows are kept for twelve months and pruned by a scheduled maintenance task under a separate database role, which is the owner's decision of 10 December 2026 (`architecture-overview.md` section 12, O15, AD-41). The application's role keeps `INSERT` and `SELECT` only, so no endpoint can delete a row.
+
 | Event | Recorded |
 | --- | --- |
 | Sign in, failed sign in, sign out, refresh reuse | Account id when known, IP, user agent, outcome, time |
+| Self-reactivation and self-closure | Account id, IP, user agent, the previous and new status, the outcome |
 | Account deactivated or reactivated | Who did it, when, and why |
 | Order confirmed, rejected, cancelled, delivered | Who did it, when, and the state change |
 | Payment recorded | Who recorded it, the method, the amount, the reference |
@@ -279,7 +298,7 @@ These events are rows in `audit_log`, one row per action, written in the same tr
 
 The table is append-only: the application's database role holds `INSERT` and `SELECT` on it and no `UPDATE` or `DELETE`, so an endpoint cannot rewrite history even if one were written to try. `ck_audit_log_no_secrets` rejects a value map that carries a credential key, so a password, a hash or a token cannot reach the trail by accident. `previous_values` and `new_values` hold only the fields that changed, and `target_label` keeps the row readable after the target is renamed or removed.
 
-The action codes are defined in one module and registered in `docs/api/api-authentication-authorization.md` section 8; the database checks their shape rather than holding a closed list, because the set grows with each phase and a missing enum value would fail a real administrative action at run time.
+The action codes are defined in one module and listed in `docs/api/api-authentication-authorization.md` section 8, which is the one place they are written down; `database-schema.md` section 3.25 points there too, and no third list exists. The database checks the shape of the code rather than holding a closed list, because the set grows with each phase and a missing value would fail a real action at run time.
 
 ### 8.8 Headers and transport
 
@@ -338,7 +357,8 @@ A customer's business privileges are not a role and not a flag. They come from `
 | `AllowAny` | No token needed | Public catalog reads, languages, health check, sign in, registration, refresh |
 | `IsCustomer` | Authenticated and `role = 'CUSTOMER'` with a profile | Cart, checkout, own orders, RFQs, own invoices, own refund status |
 | `IsAdmin` | Authenticated, `role = 'ADMIN'`, `is_staff = true` | Every administrative endpoint, including refunds |
-| `IsSuperAdmin` | `IsAdmin` and `is_superuser = true` | Creating and listing administrator accounts |
+| `IsSuperAdmin` | `IsAdmin` and `is_superuser = true` | Creating and listing administrator accounts, changing an administrator's status, granting and denying capabilities, reactivating a suspended customer |
+| `PasswordChangeRequired` | Authenticated, and `must_change_password` false, unless the view declares an exemption | Every authenticated endpoint except the four the contract exempts (section 10.2b) |
 | Object scope | The queryset starts from `request.user.customer_profile` | Every customer-owned document |
 | `HasAdminPermission` | `IsAdmin`, then the account's `admin_permission` rows are applied to the baseline: every `DENY` removes a capability, every `ALLOW` adds one | Administrative actions that are individually grantable, such as approving refunds, reviewing business applications or reading the audit trail |
 
@@ -354,7 +374,15 @@ The role gives a baseline. `admin_permission` adjusts that baseline per administ
 6. A Super Admin holds every capability implicitly, and the catalogue contains no Super Admin capability, so there is no code an ordinary administrator could be granted that would reach a Super Admin action. A row against a Super Admin's account is refused by the service.
 7. Only a Super Admin writes these rows, an administrator may read their own, and `ck_admin_permission_not_self_grant` stops a grant that names its own holder. Every write writes an `audit_log` row in the same transaction.
 
-The catalogue itself is defined in one module and listed in `docs/use-cases/permission-matrix.md` section 8.2. Codes follow `resource` or `resource.action`, with a plural resource name, for example `customers.read`, `customers.business.review` or `audit.read`.
+The catalogue itself is defined in one module and listed in `docs/api/api-authentication-authorization.md` section 7.1, which holds the approved 18 codes after the owner's `AQ-13` and `AQ-15` answers. `docs/use-cases/permission-matrix.md` section 8.2 lists 13 of them and predates those answers: it is the older list, it is not rewritten here because the matrix is an approved input, and where the two differ the 18-code list wins because it is the one the contract, the tests and the module all use. Codes follow `resource` or `resource.action`, with a plural resource name, for example `customers.read`, `customers.business.review` or `audit.read`.
+
+### 10.2b The password-change gate
+
+`403 PASSWORD_CHANGE_REQUIRED` applies to every authenticated operation while `account.must_change_password` is true, except four that the contract exempts: `API-004` (sign out of this device), `API-009` (set a new password from a reset link), `API-012` (`auth/me/`) and `API-013` (change own password). The exemptions are what make the gate usable: without them a new administrator could not read their own identity or set a password, and would be locked out of the product.
+
+The gate is one DRF permission class, `PasswordChangeRequired`, listed in `DEFAULT_PERMISSION_CLASSES` after `IsAuthenticated`, so it applies to every view that is not explicitly exempt and a new endpoint inherits it the day it is written. The four exemptions are declared on those four views and nowhere else. Three placements were possible and two were rejected. Middleware cannot see the resolved view or the DRF user reliably, and would have to re-parse the token. An authentication class would make a policy rule part of establishing identity, so a request would be "unauthenticated" when it is in fact authenticated but blocked. A permission class is the layer whose job this is: it runs after authentication, it knows the user and the view, and it fails with the same `403` shape as every other refusal (AD-39).
+
+The flag is set when an administrator account is created and when a Super Admin triggers a reset, and cleared by a successful password change. `auth/me/` returns it, so the frontend can route the administrator to the change screen instead of showing a dashboard that answers `403` on every call.
 
 ### 10.3 Access matrix
 
@@ -372,13 +400,13 @@ The catalogue itself is defined in one module and listed in `docs/use-cases/perm
 | Payments | No | Create a simulated card payment on own order | Record cash or transfer payments | Same as Admin |
 | Refunds | No | Read the refunds on their own orders | Create, process, complete, fail or reject a refund | Same as Admin |
 | Inventory and stock ledger | No | No | Read, adjust | Same as Admin |
-| Customer accounts | No | No | Read, suspend, reactivate, deactivate | Same as Admin |
+| Customer accounts | No | No | Read, suspend, deactivate | Read, suspend, deactivate, and reactivate a `SUSPENDED` account. A customer who closed their own account returns only through `auth/reactivate/` |
 | Business applications | No | Submit and resubmit own application, read own status | Read the review queue, approve, reject with a reason | Same as Admin |
 | Own sessions | No | Read own session list, revoke own device, sign out everywhere | Read any account's sessions, revoke them | Same as Admin |
 | Own password | No | Reset through an emailed link | Reset own through an emailed link; trigger a reset for an administrator | Reset own, and trigger one for an administrator |
-| Audit trail | No | No | Read, subject to the open question on whether this is grantable at all (see section 14) | Read |
+| Audit trail | No | No | Read only when granted `audit.read`, and every read is itself audited | Read |
 | Administrator permissions | No | No | Read own rows | Grant, deny, revoke |
-| Administrator accounts | No | No | No | Create, list, suspend, deactivate |
+| Administrator accounts | No | No | No | Create, list, suspend and reinstate, never its own account and never the last active Super Admin |
 | Store settings | No | No | Read, update | Read, update |
 | Dashboard summary | No | No | Read | Read |
 
@@ -460,7 +488,8 @@ The project owner answered the questions this document raised. Each answer is re
 | 3 | A shorter access lifetime for the admin dashboard | Not now | None; still an open point below |
 | 4 | Argon2 as the password hasher | PBKDF2, unchanged | None |
 | 5 | Multi-factor authentication for administrators | Out of scope | None |
-| 6 | Password reset by email | **In scope for every actor**: a customer, an administrator and a Super Admin each recover their own account through an emailed link, and a Super Admin may also trigger a reset for an administrator | `account_token` with the `PASSWORD_RESET` purpose, section 4.10 of `database-schema.md`, and SMTP as a deployment dependency |
+| 6 | Password reset by email | **In scope for every actor**: a customer, an administrator and a Super Admin each recover their own account through an emailed link, and a Super Admin may also trigger a reset for an administrator | `account_token` with the `PASSWORD_RESET` purpose, section 4.10 of `database-schema.md`, and SMTP as a deployment dependency, designed in AD-36 and section 9 of `architecture-overview.md` |
+| 14 | Self-reactivation and self-closure | A customer may close their own account and may restore it with the password plus an emailed single-use token; an administratively suspended account is never restored this way | `account_token` with the `REACTIVATION` purpose, sections 3.5 and 10.2b, `API-015`, `API-018` |
 | 7 | A grace window for a rotated refresh token | No backend grace window. Ambiguous failures are treated as a session expiry, and the client serialises refreshes across tabs and never reuses a rotated token | Section 4, section 8.3, no grace column on `refresh_token` |
 | 8 | What a session is | Its own entity: one session per device, refresh tokens rotate inside it, idle window one day, absolute window seven days, reuse revokes that session only | `session`, `refresh_token.session_id` |
 | 9 | Account states | Three: `ACTIVE`, `SUSPENDED`, `DEACTIVATED`, in a column | `account.status` |
@@ -469,15 +498,15 @@ The project owner answered the questions this document raised. Each answer is re
 | 12 | A central audit trail | Every administrative action, success and failure, with the values before and after, never a credential | `audit_log`, section 8.7 |
 | 13 | Business approval | A review queue with a decision, a reviewer, a time and a reason; a rejection may be corrected and resubmitted; a rejected upgrade returns the profile to individual | `customer_profile.approval_status` and its three companions |
 
-Still open with the project owner. None of these blocks the design, and each is recorded in `docs/use-cases/decision-and-conflict-register.md`:
+These five were open when version 1.2 was written. All five are now answered by the project owner, and none is still waiting on a decision:
 
-| # | Open question | Why it is not settled here |
+| # | Question | Answer |
 | --- | --- | --- |
-| 1 | Does a business account need exactly one contact person, or may it have several? | A policy answer. Several would add a `customer_contact` table |
-| 2 | May a customer close their account while an order is pending or an invoice is unpaid? | A policy answer. If closure must be blocked, it is a service check, not a constraint |
-| 3 | Must an administrator change their password at first sign-in? | **Answered as A-16: required, and approved.** `account.password_changed_at` is in the approved schema (`AQ-05`), and the sign-in check is the `403 PASSWORD_CHANGE_REQUIRED` gate of the API contract |
-| 4 | Is reading the audit trail a grantable permission, or never grantable to an ordinary administrator? | It decides whether `audit.read` enters the permission catalogue. The table is unchanged either way |
-| 5 | Should a reset or a sign-in be checked against an external list of compromised passwords? | An outbound dependency, and a privacy question about sending a password prefix to a third party |
+| 1 | Does a business account need exactly one contact person, or may it have several? | **Answered as A-14: exactly one**, stored on the profile. Several would add a `customer_contact` table and change the application form and the review queue |
+| 2 | May a customer close their account while an order is pending or an invoice is unpaid? | **Answered as A-15: refused**, with `409 OBLIGATIONS_PENDING` naming the document. It is a service check, not a constraint, and the endpoint never cancels an order to succeed |
+| 3 | Must an administrator change their password at first sign-in? | **Answered as A-16: required, and approved.** `account.password_changed_at` is in the approved schema (`AQ-05`), and the check is the `403 PASSWORD_CHANGE_REQUIRED` gate designed in section 10.2b |
+| 4 | Is reading the audit trail a grantable permission, or never grantable to an ordinary administrator? | **Answered as A-18: grantable.** `audit.read` is absent from the Admin baseline, a Super Admin may grant it, and every read is audited |
+| 5 | Should a reset or a sign-in be checked against an external list of compromised passwords? | **Answered as A-19: no external service.** No outbound dependency and no password material leaves the system |
 
 Two documentation gaps that this document used to record are now closed: the requirements baseline is committed at `docs/project-management/toolhub-requirements-v2.md`, now at version 3 with 28 rules in section 8 and no identifiers of its own, so citations use its section and rule numbers as quoted, and C-11 is closed; and "sensitive operation" is now defined in section 16, so the permission catalogue names operations explicitly instead of relying on the phrase (C-10, resolved).
 
@@ -519,4 +548,4 @@ Because check 3 and check 4 read the row on every request, revoking a session st
 
 The previously approved authentication decisions are unchanged: the access JWT lives in JavaScript memory only, the refresh token is a `Secure` `HttpOnly` cookie, refresh tokens rotate with reuse detection, the idle timeout is one day, the absolute session lifetime is seven days, rotation never extends the absolute lifetime, sessions are managed per device, and one session or all sessions can be revoked.
 
-**Document status: Pending Review. Package status: Pending Review.**
+**Document status: Approved. Package status: Approved by the project owner on 10 December 2026.**
