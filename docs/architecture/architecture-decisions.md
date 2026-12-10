@@ -420,18 +420,39 @@ This decision is about infrastructure, not about every use of memory. Django's d
 
 ## AD-24 Invoice PDF rendered on demand, outside the transaction
 
-**Status:** **Approved** with the package on 10 December 2026.
+**Status:** **Approved** by the project owner (Ibrahim) on 10 December 2026 (on-demand rendering approved with the package; PDF rendering library selection `fpdf2` + `uharfbuzz` formally approved on 10 December 2026 following the technical spike).
 
-**Context.** Customers and administrators need a printable invoice and a downloadable PDF. The invoice rows are immutable once issued.
+**Context.** Customers and administrators need a printable invoice and a downloadable bilingual (Arabic/English) PDF (`API-063`). The invoice rows are immutable once issued.
 
 **Options considered.**
 1. Render the PDF inside the confirmation transaction and store the file.
 2. Render on demand from the stored rows, outside any transaction.
 3. Store the PDF and also render on demand.
 
-**Decision.** Option 2.
+**Decision.** Option 2, implemented programmatically using **`fpdf2`** with **`uharfbuzz`** for OpenType Arabic shaping and Unicode BiDi text handling.
 
-**Consequences.** Nothing slow happens while inventory rows are locked, and no file storage is needed for a document that can be regenerated exactly from its own rows. The cost is CPU per download and a rendering step that must be tested, plus the fact that a change to the template changes the appearance of old invoices, which is acceptable because the amounts and the parties are stored, not rendered from current data. Option 1 was rejected because it would hold row locks during a rendering job.
+**Approved Technical Baseline (Spike Reference: `docs/project-management/technical-spikes/pdf-rendering-library-evaluation.md`).**
+- **PDF engine:** `fpdf2` (tested spike version: `2.9.0`).
+- **Arabic shaping / BiDi:** `uharfbuzz` (tested spike version: `0.57.0`).
+- **Initial font candidate:** Amiri Regular and Amiri Bold, licensed under SIL Open Font License 1.1.
+- **Rendering strategy:** On-demand, in-memory PDF byte generation (`pdf.output()`), strictly outside database transactions.
+- **Tested baseline vs. production pins:** `fpdf2==2.9.0` and `uharfbuzz==0.57.0` are recorded strictly as the spike-tested baseline; actual production dependency pins must be established and verified when Phase 2 implementation dependencies are introduced.
+
+**Rationale.**
+- Correct Arabic glyph shaping and connected letters in the tested bilingual dataset.
+- Correct top-to-bottom multi-line RTL table wrapping (unlike `ReportLab` + `arabic-reshaper` + `python-bidi`, which reversed wrapped lines).
+- Correct mixed Arabic/English paragraph rendering without manual segment splitting.
+- Zero external native OS libraries required in the tested Windows environment (unlike `WeasyPrint`, which failed on Windows import due to missing `libgobject-2.0-0` / GTK3 DLLs).
+- Suitable in-memory byte output matching `API-063` and transaction-isolation requirements.
+
+**Implementation Constraints.**
+1. **Directional isolation:** Invoice formatting must handle LTR sequences inside RTL Arabic text (invoice numbers, SKUs, dates, tax registration numbers, and currency values). Unicode directional isolates (`U+2066` and `U+2069`) are a proposed mitigation from the spike; their behavior must be verified against actual generated PDFs and regression tests rather than assumed.
+2. **Font packaging:** Production must not rely on OS-installed fonts. Selected font files must be bundled with the application, preserving the applicable SIL OFL 1.1 license file and attribution requirements.
+3. **Linux verification:** Because the spike was executed on Windows only, a Linux smoke test must be included in implementation/CI acceptance criteria before production readiness.
+4. **Dependency reproducibility:** Preserve `fpdf2==2.9.0` and `uharfbuzz==0.57.0` as the spike baseline and verify final production pins when introducing Phase 2 dependencies.
+5. **Programmatic PDF layout:** Invoice layout is maintained programmatically in Python using `fpdf2`, not through Django HTML/CSS templates.
+
+**Consequences.** Nothing slow happens while inventory rows are locked, and no file storage is needed for a document that can be regenerated exactly from its own rows. The cost is CPU per download, programmatic layout maintenance in Python, and mandatory bilingual RTL/BiDi visual regression and Linux smoke testing, plus the fact that a change to the layout changes the appearance of old invoices, which is acceptable because the amounts and the parties are stored, not rendered from current data. Option 1 was rejected because it would hold row locks during a rendering job.
 
 ---
 

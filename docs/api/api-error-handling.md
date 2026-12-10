@@ -91,7 +91,7 @@ A **successful** response never carries an `error` key, and an error response ne
 | `METHOD_NOT_ALLOWED` | 405 | The method is not defined on this path | Any endpoint called with an undefined method |
 | `INSUFFICIENT_STOCK` | 409 | The requested quantity is above the available quantity, or an adjustment would take on hand below zero | API-040, API-047, API-050, API-058 |
 | `ORDER_STATE_CONFLICT` | 409 | The order is not in the state the action requires, or a stock commit already happened. On `API-065` it also covers a payment attempted on a `PENDING_REVIEW` or `CANCELLED` order (`AQ-01`) | API-050, API-051, API-052, API-053, API-058, API-065 |
-| `PAYMENT_ALREADY_RECORDED` | 409 | The order already carries a completed payment, and a second successful payment would double-count the money. A repeat of the same request with the same idempotency key returns the first response instead of this code (`AQ-01`) | API-065 |
+| `PAYMENT_ALREADY_RECORDED` | 409 | The order already carries a completed payment, and a second successful payment would double-count the money. `API-065` uses no payment `idempotency_key`; concurrent or retried requests serialize on the `sales_order` row lock and receive this code when payment is already completed (`AQ-01`; clients fetch current state via `API-064`) | API-065 |
 | `INVALID_TRANSITION` | 409 | The action does not exist from the current state at all: cancelling a delivered order, delivering a pending one | API-052, API-053 |
 | `RESERVATION_EXPIRED` | 409 | The reservation deadline passed before confirmation | API-050 |
 | `CART_EMPTY` | 409 | Checkout found no lines, usually because the same cart was just checked out | API-047 |
@@ -101,7 +101,7 @@ A **successful** response never carries an `error` key, and an error response ne
 | `REFUND_EXCEEDS_BALANCE` | 409 | The amount is above `amount - refunded_amount`. `details` carries the remaining figure (`RB-26`) | API-067 |
 | `PAYMENT_NOT_REFUNDABLE` | 409 | The payment is not `COMPLETED`, so there is nothing to refund | API-067 |
 | `REFUND_STATE_CONFLICT` | 409 | The refund is not `PENDING` | API-068 |
-| `ACCOUNT_STATE_CONFLICT` | 409 | The account is in a state the action cannot start from: an assisted reset on a suspended administrator, a status change to the state it already holds | API-014, API-072, API-078 |
+| `ACCOUNT_STATE_CONFLICT` | 409 | The account is in a state the action cannot start from: an assisted reset on a suspended administrator, a status change to the state it already holds, or a stale/mismatched `If-Match` strong `ETag` on `API-080` (`UC-AA-18 E6`; missing `If-Match` returns `400 VALIDATION_ERROR`) | API-014, API-072, API-078, API-080 |
 | `APPLICATION_STATE_CONFLICT` | 409 | The business application is already approved, or its account is inactive | API-024, API-074, API-075 |
 | `DUPLICATE_PENDING_REQUEST` | 409 | One pending decision already exists for this profile (`UC-AA-14` E2, `UC-AA-15` E1) | API-024 |
 | `OBLIGATIONS_PENDING` | 409 | Closure is refused while an order awaits confirmation or an invoice is unpaid. `details` lists what must be resolved (`A-15`) | API-018 |
@@ -268,7 +268,7 @@ Every code each endpoint can return, generated from the endpoint register so tha
 | API-077 | `POST admin/accounts/` | `VALIDATION_ERROR`, `EMAIL_ALREADY_REGISTERED`, `PASSWORD_POLICY_VIOLATION`, `FIELD_NOT_WRITABLE`, `PERMISSION_DENIED` |
 | API-078 | `PATCH admin/accounts/{id}/` | `VALIDATION_ERROR`, `PERMISSION_DENIED`, `ACCOUNT_STATE_CONFLICT`, `SELF_TARGET_FORBIDDEN`, `LAST_SUPER_ADMIN`, `NOT_FOUND` |
 | API-079 | `GET admin/accounts/{id}/permissions/` | `NOT_FOUND`, `PERMISSION_DENIED` |
-| API-080 | `PUT admin/accounts/{id}/permissions/` | `VALIDATION_ERROR`, `PERMISSION_CODE_UNKNOWN`, `SELF_GRANT_FORBIDDEN`, `NOT_FOUND`, `PERMISSION_DENIED` |
+| API-080 | `PUT admin/accounts/{id}/permissions/` | `VALIDATION_ERROR`, `PERMISSION_CODE_UNKNOWN`, `SELF_GRANT_FORBIDDEN`, `ACCOUNT_STATE_CONFLICT`, `NOT_FOUND`, `PERMISSION_DENIED` |
 | API-081 | `GET admin/audit-log/` | `VALIDATION_ERROR`, `PERMISSION_DENIED`, `AUDIT_RANGE_TOO_LARGE` |
 | API-082 | `GET admin/settings/` | `PERMISSION_DENIED` |
 | API-083 | `PATCH admin/settings/` | `VALIDATION_ERROR`, `PERMISSION_DENIED` |

@@ -35,6 +35,7 @@ backend/
 │   ├── wsgi.py
 │   └── asgi.py
 ├── common/                      # shared code, no tables, no business rules
+│   ├── audit.py                 # dependency-neutral facade delegating lazily to accounts.services.record_audit
 │   ├── models.py                # TimestampedModel abstract base (created_at, updated_at)
 │   ├── permissions.py           # IsCustomer, IsAdmin, IsSuperAdmin, IsOwner
 │   ├── pagination.py            # DefaultPagination, CatalogCursorPagination
@@ -452,6 +453,10 @@ Every allowed dependency, why it exists, and what crosses the boundary.
 
 Seventeen dependencies, one of which is a model reference rather than a code import. `accounts` has no dependency on `products`: a refresh token needs an account, not a catalog, and the previous version of this table listed a dependency that the approved module set removes. The dependency graph in `system-diagrams.md` (Diagram 4) draws exactly these.
 
+**Approved cross-app wiring rules (without introducing circular top-level imports or Django signals):**
+- **Registration → Cart (`accounts.register_customer`):** `accounts.register_customer` creates the `account`, `customer_profile`, and initial `cart` inside one `transaction.atomic()` block by invoking `cart.services.ensure_cart(profile)` via a **function-local synchronous import**. Any failure rolls back the entire registration. No Django signal is used.
+- **Universal Audit Facade (`common.audit.record_audit`):** `AuditLog` remains owned solely by `accounts`. All nine apps invoke `common.audit.record_audit(...)`, a dependency-neutral facade that delegates lazily to `accounts.services.record_audit(...)`. `SUCCESS` audit rows write inside the caller's transaction; `FAILURE` audit rows that must survive rollback write in an independent transaction after rollback. No new audit app and no Django signals are introduced.
+
 ## 7. Avoiding circular dependencies
 
 Five rules keep the graph acyclic. They are cheap to follow and expensive to undo.
@@ -470,7 +475,7 @@ The functions below are the public surface of each module. A view calls one of t
 
 | Module | Function | Transaction | Calls |
 | --- | --- | --- | --- |
-| `accounts` | `register_customer` | atomic | creates account, profile and cart |
+| `accounts` | `register_customer` | atomic | creates account, profile, and initial cart (via function-local `cart.services.ensure_cart(profile)` inside the same tx) |
 | `accounts` | `sign_in` | atomic | verifies the password, opens a session and its first refresh token, issues the pair |
 | `accounts` | `rotate_refresh_token` | atomic | hashes, looks up, checks the session and its two deadlines, detects reuse, revokes a session, issues the successor |
 | `accounts` | `revoke_session` | atomic | one device: logout or the customer's session list |
@@ -490,7 +495,7 @@ The functions below are the public surface of each module. A view calls one of t
 | `accounts` | `send_account_link` | after commit | renders and sends one account link through the mailer, with one retry and a logged failure |
 | `accounts` | `set_admin_permission` | atomic | Super Admin only; writes the row and its audit entry |
 | `accounts` | `effective_permissions` | read only | baseline minus `DENY` plus `ALLOW` |
-| `accounts` | `record_audit` | caller's transaction | appends one `audit_log` row |
+| `accounts` | `record_audit` | caller's transaction (`SUCCESS`) / post-rollback independent tx (`FAILURE`) | appends one `audit_log` row; invoked across all nine apps via `common.audit.record_audit(...)` |
 | `accounts` | `create_admin_account` | atomic | superuser only |
 | `accounts` | `update_profile` | atomic | validates company fields by customer type |
 | `localization` | `upsert_translations` | caller's transaction | writes translation rows |
