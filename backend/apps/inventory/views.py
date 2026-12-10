@@ -166,7 +166,7 @@ class StockMovementListView(APIView):
 
     def get(self, request) -> Response:
         product_sku = (request.query_params.get("product") or "").strip() or None
-        order_id = _parse_int_query(request.query_params.get("order"), param_name="order", min_value=1)
+        order_ref = (request.query_params.get("order") or "").strip() or None
         movement_type = (request.query_params.get("movement_type") or "").strip() or None
         if movement_type is not None and movement_type not in MovementType.values:
             raise ToolHubDomainError(
@@ -205,7 +205,7 @@ class StockMovementListView(APIView):
 
         qs = list_movements(
             product_sku=product_sku,
-            order_id=order_id,
+            order_ref=order_ref,
             movement_type=movement_type,
             created_after=created_after,
             created_before=created_before,

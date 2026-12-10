@@ -167,32 +167,15 @@ def update_profile(
 
 
 def check_closure_obligations(profile: CustomerProfile) -> list[str]:
-    """
-    Check whether the customer has pending obligations blocking account closure.
+    """Check whether the customer has pending obligations blocking account closure (WP-08)."""
+    from apps.billing.selectors import has_unpaid_invoices
+    from apps.orders.selectors import has_pending_review_orders
 
-    DEFERRED WP-08 INTEGRATION: `apps.orders` and `apps.billing` are introduced
-    in WP-08. Until then, only `ModuleNotFoundError` for those apps is skipped;
-    once WP-08 lands, this queries `PENDING_REVIEW` orders and unpaid invoices.
-    """
     obligations: list[str] = []
-    try:
-        from apps.orders.selectors import has_pending_review_orders  # type: ignore[import-not-found]
-    except ModuleNotFoundError as exc:
-        if exc.name not in ("apps.orders", "apps.orders.selectors"):
-            raise
-        has_pending_review_orders = None
-    if has_pending_review_orders is not None and has_pending_review_orders(profile):
+    if has_pending_review_orders(profile):
         obligations.append("pending_review_orders")
-
-    try:
-        from apps.billing.selectors import has_unpaid_invoices  # type: ignore[import-not-found]
-    except ModuleNotFoundError as exc:
-        if exc.name not in ("apps.billing", "apps.billing.selectors"):
-            raise
-        has_unpaid_invoices = None
-    if has_unpaid_invoices is not None and has_unpaid_invoices(profile):
+    if has_unpaid_invoices(profile):
         obligations.append("unpaid_invoices")
-
     return obligations
 
 

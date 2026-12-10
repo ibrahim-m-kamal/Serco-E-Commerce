@@ -183,9 +183,34 @@ class TestInventoryAPIs:
         from django.db import transaction
         from django.utils import timezone
 
+        from apps.accounts.models import CustomerProfile
         from apps.inventory.services import reserve
+        from apps.orders.models import SalesOrder
 
         super_admin, admin, _, _, product = self._setup_actors_and_product()
+        cust_acc = Account.objects.create_user(
+            email="inv_order_cust@serco.test",
+            password="StrongPassword123!",
+            role=AccountRole.CUSTOMER,
+            password_changed_at=timezone.now(),
+        )
+        cust_prof = CustomerProfile.objects.create(account=cust_acc, preferred_language_id="ar")
+        SalesOrder.objects.create(
+            id=555,
+            order_number="TH-ORD-2026-000555",
+            customer=cust_prof,
+            currency="EGP",
+            subtotal=Decimal("0.00"),
+            vat_rate=Decimal("0.1400"),
+            vat_amount=Decimal("0.00"),
+            shipping_fee=Decimal("0.00"),
+            total=Decimal("0.00"),
+            ship_recipient_name="Test",
+            ship_phone="+201000000000",
+            ship_line1="Line 1",
+            ship_city="Cairo",
+            ship_governorate="Cairo",
+        )
         adjust(actor=super_admin, sku=product.sku, quantity_delta=10, reason="Seed 1")
         with transaction.atomic():
             reserve(sales_order_id=555, lines=[(product.pk, 2)], performed_by=super_admin)
@@ -193,11 +218,17 @@ class TestInventoryAPIs:
         client = APIClient()
         client.force_authenticate(user=super_admin)
 
-        # Filter by order=555
+        # Filter by order=555 AND by real order_number=TH-ORD-2026-000555
         r_order = client.get("/api/v1/inventory/movements/?order=555")
         assert r_order.status_code == 200
         assert r_order.data["count"] == 1
         assert r_order.data["results"][0]["movement_type"] == "ORDER_RESERVATION"
+        assert r_order.data["results"][0]["order_number"] == "TH-ORD-2026-000555"
+
+        r_order_num = client.get("/api/v1/inventory/movements/?order=TH-ORD-2026-000555")
+        assert r_order_num.status_code == 200
+        assert r_order_num.data["count"] == 1
+        assert r_order_num.data["results"][0]["order_number"] == "TH-ORD-2026-000555"
 
         # Date range filter (valid)
         now = timezone.now()

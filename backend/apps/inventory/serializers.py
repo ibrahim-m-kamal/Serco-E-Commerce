@@ -74,7 +74,7 @@ class StockMovementSerializer(serializers.ModelSerializer):
     def get_order_number(self, obj: StockMovement) -> str | None:
         if obj.sales_order_id is None:
             return None
-        return str(obj.sales_order_id)
+        return obj.sales_order.order_number if obj.sales_order is not None else None
 
     def get_performed_by(self, obj: StockMovement) -> dict[str, Any] | None:
         actor = obj.performed_by

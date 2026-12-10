@@ -24,9 +24,18 @@ class FoundationConfigTests(SimpleTestCase):
 
     def test_phase1_apps_registered_and_no_future_apps(self):
         labels = {cfg.label for cfg in apps.get_app_configs()}
-        for required in ("localization", "accounts", "store_settings", "products", "inventory", "cart"):
+        for required in (
+            "localization",
+            "accounts",
+            "store_settings",
+            "products",
+            "inventory",
+            "cart",
+            "orders",
+            "billing",
+        ):
             self.assertIn(required, labels)
-        for out_of_scope in ("orders", "quotations", "billing"):
+        for out_of_scope in ("quotations",):
             self.assertNotIn(out_of_scope, labels)
 
     def test_custom_user_model_configured(self):

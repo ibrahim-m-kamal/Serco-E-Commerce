@@ -1,6 +1,8 @@
 """Inventory and append-only stock ledger models (database-schema.md §3.10–3.11)."""
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
@@ -27,6 +29,9 @@ class Inventory(TimestampedModel):
     quantity_on_hand = models.IntegerField(default=0)
     quantity_reserved = models.IntegerField(default=0)
 
+    if TYPE_CHECKING:
+        product_id: int
+
     class Meta:
         db_table = "inventory"
         constraints = [
@@ -52,7 +57,7 @@ class Inventory(TimestampedModel):
 
     @property
     def available_quantity(self) -> int:
-        return int(self.quantity_on_hand) - int(self.quantity_reserved)
+        return self.quantity_on_hand - self.quantity_reserved
 
     def __str__(self) -> str:
         return f"Inventory(product={self.product_id}, on_hand={self.quantity_on_hand}, reserved={self.quantity_reserved})"
@@ -66,8 +71,15 @@ class StockMovement(TimestampedModel):
         on_delete=models.RESTRICT,
         related_name="stock_movements",
     )
-    # Nullable BIGINT ready to become FK("orders.SalesOrder", on_delete=RESTRICT) in WP08.
-    sales_order_id = models.BigIntegerField(null=True, blank=True)
+    # WP-08: ForeignKey to SalesOrder preserving physical column name `sales_order_id`
+    sales_order = models.ForeignKey(
+        "orders.SalesOrder",
+        null=True,
+        blank=True,
+        on_delete=models.RESTRICT,
+        db_column="sales_order_id",
+        related_name="stock_movements",
+    )
     movement_type = models.CharField(
         max_length=30,
         choices=MovementType.choices,
@@ -84,6 +96,11 @@ class StockMovement(TimestampedModel):
         related_name="stock_movements",
     )
     reason = models.CharField(max_length=200, null=True, blank=True)
+
+    if TYPE_CHECKING:
+        product_id: int
+        sales_order_id: int | None
+        performed_by_id: int | None
 
     class Meta:
         db_table = "stock_movement"

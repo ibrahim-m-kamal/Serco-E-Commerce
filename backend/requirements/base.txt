@@ -5,3 +5,5 @@ django-environ>=0.11,<1.0
 django-cors-headers>=4.4,<5.0
 PyJWT>=2.9,<3.0
 Pillow>=11.0,<12.0
+fpdf2==2.9.0
+uharfbuzz==0.57.0

@@ -81,6 +81,7 @@ class TestInventoryConstraintsAndServices:
 
         # If open_stock_position fails, Product and translations roll back atomically
         cat = Category.objects.first()
+        assert cat is not None
         with patch("apps.inventory.services.open_stock_position", side_effect=RuntimeError("boom")):
             with pytest.raises(RuntimeError):
                 create_product(
@@ -142,8 +143,45 @@ class TestInventoryConstraintsAndServices:
                 quantity_reserved_after=1,
             )
 
+    def _ensure_orders(self, *order_ids: int) -> None:
+        from django.utils import timezone
+        from apps.accounts.models import CustomerProfile
+        from apps.orders.models import SalesOrder
+
+        cust_acc, _ = Account.objects.get_or_create(
+            email="inv_svc_cust@serco.test",
+            defaults={
+                "role": AccountRole.CUSTOMER,
+                "password_changed_at": timezone.now(),
+            },
+        )
+        cust_prof, _ = CustomerProfile.objects.get_or_create(
+            account=cust_acc,
+            defaults={"preferred_language_id": "ar"},
+        )
+        for oid in order_ids:
+            SalesOrder.objects.get_or_create(
+                id=oid,
+                defaults={
+                    "order_number": f"TH-ORD-2026-{oid:06d}",
+                    "customer": cust_prof,
+                    "currency": "EGP",
+                    "subtotal": Decimal("0.00"),
+                    "vat_rate": Decimal("0.1400"),
+                    "vat_amount": Decimal("0.00"),
+                    "shipping_fee": Decimal("0.00"),
+                    "total": Decimal("0.00"),
+                    "ship_recipient_name": "Test",
+                    "ship_phone": "+201000000000",
+                    "ship_line1": "Line 1",
+                    "ship_city": "Cairo",
+                    "ship_governorate": "Cairo",
+                },
+            )
+
     def test_reserve_commit_release_restore_and_partial_unique_idempotency(self):
         _ensure_baseline()
+        self._ensure_orders(101, 102)
         admin = _make_admin()
         product = _make_product_with_stock(admin, "HAZET-FLOW-1", qty=10)
 
@@ -218,7 +256,7 @@ class TestInventoryConstraintsAndServices:
         # Negative adjustment below zero raises INSUFFICIENT_STOCK, never clamps
         with pytest.raises(ToolHubDomainError) as exc_info:
             adjust(actor=admin, sku=product.sku, quantity_delta=-6, reason="Too much")
-        assert exc_info.value.detail.code == "INSUFFICIENT_STOCK"
+        assert exc_info.value.error_code == "INSUFFICIENT_STOCK"
         assert Inventory.objects.get(product=product).quantity_on_hand == 5
         assert AuditLog.objects.filter(action="STOCK_ADJUSTED").count() == before_audit
 
@@ -229,6 +267,7 @@ class TestInventoryConstraintsAndServices:
 
     def test_concurrent_reservations_prevent_overselling(self):
         _ensure_baseline()
+        self._ensure_orders(9001, 9002)
         admin = _make_admin()
         product = _make_product_with_stock(admin, "HAZET-CONC-1", qty=5)
 
@@ -242,7 +281,7 @@ class TestInventoryConstraintsAndServices:
                     reserve(sales_order_id=order_id, lines=[(product.pk, 4)])
                 results.append("OK")
             except ToolHubDomainError as exc:
-                results.append(exc.detail.code)
+                results.append(exc.error_code)
             finally:
                 connections.close_all()
 
@@ -262,6 +301,7 @@ class TestInventoryConstraintsAndServices:
 
     def test_strict_validation_empty_bool_float_and_multi_product_rollback(self):
         _ensure_baseline()
+        self._ensure_orders(7003)
         admin = _make_admin()
         p1 = _make_product_with_stock(admin, "HAZET-VAL-1", qty=10)
         p2 = _make_product_with_stock(admin, "HAZET-VAL-2", qty=2)
@@ -269,22 +309,22 @@ class TestInventoryConstraintsAndServices:
         # Empty lines rejected
         with pytest.raises(ToolHubDomainError) as exc:
             reserve(sales_order_id=7001, lines=[])
-        assert exc.value.detail.code == "VALIDATION_ERROR"
+        assert exc.value.error_code == "VALIDATION_ERROR"
 
         # Boolean and float quantities rejected in reserve & adjust
         for bad_qty in (True, False, 1.5):
             with pytest.raises(ToolHubDomainError) as exc:
                 reserve(sales_order_id=7002, lines=[(p1.pk, bad_qty)])  # type: ignore[arg-type]
-            assert exc.value.detail.code == "VALIDATION_ERROR"
+            assert exc.value.error_code == "VALIDATION_ERROR"
             with pytest.raises(ToolHubDomainError) as exc:
                 adjust(actor=admin, sku=p1.sku, quantity_delta=bad_qty, reason="Bad type")  # type: ignore[arg-type]
-            assert exc.value.detail.code == "VALIDATION_ERROR"
+            assert exc.value.error_code == "VALIDATION_ERROR"
 
         # Multi-product rollback: p1 has 10, p2 has 2; requesting 5 of each rolls back p1 too
         with pytest.raises(ToolHubDomainError) as exc:
             with transaction.atomic():
                 reserve(sales_order_id=7003, lines=[(p2.pk, 5), (p1.pk, 5)])
-        assert exc.value.detail.code == "INSUFFICIENT_STOCK"
+        assert exc.value.error_code == "INSUFFICIENT_STOCK"
         assert Inventory.objects.get(product=p1).quantity_reserved == 0
         assert Inventory.objects.get(product=p2).quantity_reserved == 0
 
@@ -334,9 +374,9 @@ class TestInventoryConstraintsAndServices:
         site = AdminSite()
         inv_admin = InventoryAdmin(Inventory, site)
         mov_admin = StockMovementAdmin(StockMovement, site)
-        assert inv_admin.has_add_permission(req) is False
-        assert inv_admin.has_change_permission(req) is False
-        assert inv_admin.has_delete_permission(req) is False
-        assert mov_admin.has_add_permission(req) is False
-        assert mov_admin.has_change_permission(req) is False
-        assert mov_admin.has_delete_permission(req) is False
+        assert not inv_admin.has_add_permission(req)
+        assert not inv_admin.has_change_permission(req)
+        assert not inv_admin.has_delete_permission(req)
+        assert not mov_admin.has_add_permission(req)
+        assert not mov_admin.has_change_permission(req)
+        assert not mov_admin.has_delete_permission(req)
