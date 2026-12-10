@@ -331,4 +331,22 @@ The review recorded in `decision-and-conflict-register.md` section 7 corrected t
 | Residual statements | RF-16, RF-17, RF-18, RF-19, RF-23, RF-27, RF-28, RF-31 | The status cells, the C-10 and C-02 and C-07 and C-11 and email sentences, the two flags, the version typo and the guest-cart API row | Register D-11 and D-14, specification 2.1, 5.1 and UC-AA-01, `traceability-matrix.md` 3, 4 and 9, `permission-matrix.md` 11, UC-AA-20, UC-AA-23 |
 | Referred upward | RF-32 | Nothing here; the two contradictions are in the approved architecture and contract | `authentication-authorization.md` section 2 against section 17, API-014 |
 
+## 10. The version bump of 10 December 2026
+
+The RF-32 corrections were made inside two approved packages without a version change, and the two packages now carry the versions that record them. `decision-and-conflict-register.md` section 8 says why; the table below lists every file the bump touched, so the change can be checked without a search.
+
+| Document | Element | Change |
+| --- | --- | --- |
+| `docs/architecture/`, eight documents | header table | `Package` v1.3 to v1.3.1 and `Version` 1.3 to 1.3.1 |
+| `docs/architecture/architecture-overview.md` | status note, section 1, changes list | The status note and section 1 state v1.3.1, and a "Changes in version 1.3.1" section records the bump |
+| `docs/api/`, five documents | header table | `Package` v1.0 to v1.1.1 and `Version` 1.0 to 1.1.1 |
+| `docs/api/api-contract-specification.md` | section 1, sections 4, 11 and 13 | A version note records the bump, and the three statements about the architecture package cite v1.3.1 |
+| `docs/use-cases/README.md` | header table | The baseline row cites Architecture Design Package v1.3.1 |
+| `docs/use-cases/accounts-authentication-use-case-specification.md` | header table, section 14 | The dependency row cites v1.3.1 and v1.1.1, and two validation rows cite the same |
+| `docs/use-cases/decision-and-conflict-register.md` | header table, section 7, section 8 | The scope row and the section 7 lead cite the new versions, and section 8 records the bump |
+| `docs/use-cases/decision-change-map.md` | this section | The bump itself |
+| `tools/check_docs.py` | the version check | The check accepts a patch version, and it now covers the API contract package |
+
+No document's content changed in this bump. The text of both packages is the text the owner approved.
+
 **No business rule changed in this pass either.** Every correction either applies an approved decision, an owner answer or a contract decision, or removes a sentence that contradicted one.
