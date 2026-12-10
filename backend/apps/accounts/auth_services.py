@@ -308,19 +308,11 @@ def register_customer(
             preferred_language=lang,
         )
 
-        # Approved Decision 2: function-local synchronous import of cart.services.ensure_cart.
-        # DEFERRED WP-07 OBLIGATION: `apps.cart` is introduced in WP-07. Only the
-        # temporary absence of `apps.cart` / `apps.cart.services` activates this
-        # fallback; any internal ImportError inside `apps.cart.services` propagates.
-        # When WP-07 introduces `apps.cart.services.ensure_cart`, remove this try/except.
-        try:
-            from apps.cart.services import ensure_cart  # type: ignore[import-not-found]
-        except ModuleNotFoundError as exc:
-            if exc.name not in ("apps.cart", "apps.cart.services"):
-                raise
-            ensure_cart = None
-        if ensure_cart is not None:
-            ensure_cart(profile)
+        # Approved Decision 2 (WP-07): function-local synchronous import of cart.services.ensure_cart
+        # inside the same registration transaction.atomic() workflow (no Django Signals).
+        from apps.cart.services import ensure_cart
+
+        ensure_cart(profile)
 
         result = _create_session_and_refresh(
             account=account,

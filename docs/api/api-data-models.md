@@ -552,7 +552,7 @@ The result of an adjustment that would make on hand negative is a `409 INSUFFICI
 | Field | Type | Null | Source | Notes |
 | --- | --- | --- | --- | --- |
 | `cart` | `Cart` | No | — | The merged cart at current prices |
-| `dropped` | `array<object>` | No | — | `{sku, reason}` per line that could not be merged. `reason` is `PRODUCT_INACTIVE` or `OUT_OF_STOCK` |
+| `dropped` | `array<object>` | No | — | `{product_id, sku, reason}` per line that could not be merged. `sku` is `null` when the product does not exist. `reason` is `PRODUCT_NOT_FOUND`, `PRODUCT_INACTIVE`, or `OUT_OF_STOCK` (owner-approved Option A) |
 | `capped` | `array<object>` | No | — | `{sku, requested_quantity, merged_quantity}` per line reduced to the available quantity |
 
 Empty arrays, not `null`, when every line merged. The response reports what happened rather than failing the merge (`UC-AA-24` A4, E1, E3).
