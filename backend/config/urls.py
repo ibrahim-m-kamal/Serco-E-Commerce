@@ -34,6 +34,7 @@ urlpatterns = [
         name="product-image-upload",
     ),
     path("api/v1/products/<path:sku>/", ProductDetailUpdateView.as_view(), name="products-detail-update"),
+    path("api/v1/inventory/", include("apps.inventory.urls")),
     path("api/v1/customers/", CustomerAdminListView.as_view(), name="admin-customers"),
     path("api/v1/customers/<int:profile_id>/", CustomerAdminDetailView.as_view(), name="admin-customer-detail"),
     path("api/v1/admin/", include("apps.accounts.admin_urls")),

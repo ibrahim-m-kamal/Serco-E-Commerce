@@ -39,7 +39,7 @@ def _product_base_queryset() -> QuerySet[Product]:
         "images",
         queryset=ProductImage.objects.order_by("-is_primary", "display_order", "id"),
     )
-    return Product.objects.select_related("category").prefetch_related(
+    return Product.objects.select_related("category", "inventory").prefetch_related(
         "translations",
         "category__translations",
         images_prefetch,

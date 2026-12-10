@@ -144,17 +144,9 @@ def _product_snapshot(product: Product) -> dict[str, Any]:
 
 
 def _open_inventory_position(product: Product) -> None:
-    """Invoke WP-06 inventory.open_stock_position(product) synchronously in caller's tx.
+    """Invoke WP-06 inventory.open_stock_position(product) synchronously in caller's tx."""
+    from apps.inventory.services import open_stock_position
 
-    Deferred cross-WP integration hook: once apps.inventory is introduced in WP-06,
-    this activates automatically with zero code changes.
-    """
-    try:
-        from apps.inventory.services import open_stock_position  # type: ignore[import-not-found]
-    except ModuleNotFoundError as exc:
-        if exc.name in ("apps.inventory", "apps.inventory.services"):
-            return
-        raise
     open_stock_position(product)
 
 
