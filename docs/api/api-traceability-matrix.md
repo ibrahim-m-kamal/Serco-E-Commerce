@@ -4,8 +4,8 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `docs/api/api-traceability-matrix.md` |
-| Package | API Contract Design Package v1.0 |
-| Version | 1.0 |
+| Package | API Contract Design Package v1.1.1 |
+| Version | 1.1.1 |
 | Status | **Approved by the project owner on 9 December 2026, as part of the complete API Contract** |
 | Date | 9 December 2026 |
 | Depends on | `api-contract-specification.md`, `api-data-models.md`, `api-authentication-authorization.md`, `api-error-handling.md`, `docs/use-cases/traceability-matrix.md`, `docs/project-management/toolhub-requirements-v2.md` section 8 |

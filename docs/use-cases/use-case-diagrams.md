@@ -4,10 +4,10 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `use-case-diagrams.md` |
-| Package | Use Case Design Package (Accounts and Authentication) v1.0 |
-| Version | 1.0 |
-| Status | **Pending Review** |
-| Date | 9 December 2026 |
+| Package | Use Case Design Package (Accounts and Authentication) v1.4 |
+| Version | 1.4 |
+| Status | **Approved** by the project owner on 10 December 2026, at version 1.4 after the independent review recorded in `decision-and-conflict-register.md` section 7 |
+| Date | 10 December 2026 |
 | Diagrams | 6 UML use case diagrams |
 | Notation | UML 2.5 use case diagrams, written in PlantUML |
 | Rendering | PlantUML 1.2024 or later, from the source blocks in this file |
@@ -186,6 +186,7 @@ rectangle "ToolHub Accounts and Authentication: profile" {
   usecase "UC-AA-14\nManage Business\nAccount Information" as UC14
   usecase "UC-AA-15\nSubmit a Business\nUpgrade Request" as UC15
   usecase "UC-AA-16\nClose Account" as UC16
+  usecase "UC-AA-25\nCustomer\nSelf-Reactivation" as UC25
   usecase "UC-AA-06\nSign Out of All\nDevices" as UC06
   usecase "UC-AA-03\nReview a Business\nCustomer Registration" as UC03
 }
@@ -196,6 +197,7 @@ Customer --> UC12
 Customer --> UC13
 Customer --> UC16
 Customer --> UC15
+Customer --> UC25
 Business --> UC14
 Admin --> UC03
 
@@ -204,7 +206,7 @@ UC16 ..> UC06 : <<include>>
 @enduml
 ```
 
-**What it shows.** Business Customer is drawn as a specialization of Customer, so the business actor inherits profile, address book, password, email and closure without redrawing every association. It adds UC-AA-14, the business specific profile goal.
+**What it shows.** Business Customer is drawn as a specialization of Customer, so the business actor inherits profile, address book, password, email and closure without redrawing every association. It adds UC-AA-14, the business specific profile goal, and UC-AA-25, the goal of restoring an account the customer closed itself.
 
 **What it leaves out.** The legal company information approval, which is an alternative flow inside UC-AA-14 with an Admin decision, shown here as the Admin association to UC-AA-03 only so the reviewer can see that approval is a governance goal and not a profile goal. The distinction between contact information, which changes directly, and legal information, which needs approval, is a business rule inside UC-AA-14.
 
@@ -310,6 +312,7 @@ Every use case in the specification appears in exactly one detailed diagram, and
 | UC-AA-14 Manage Business Account Information | 3 | Business Customer |
 | UC-AA-15 Submit a Business Upgrade Request | 3 | Customer |
 | UC-AA-16 Close Account | 3 (includes 06) | Customer |
+| UC-AA-25 Customer Self-Reactivation | 3 | Customer |
 | UC-AA-17 Create an Administrator Account | 4 | Super Admin |
 | UC-AA-18 Manage Administrator Permissions | 4 | Super Admin |
 | UC-AA-19 Suspend or Reactivate an Administrator Account | 4 | Super Admin |
@@ -329,4 +332,4 @@ Twenty five use cases, twenty five rows, no orphan in either direction.
 - **Cross domain use cases.** Order confirmation and quotation response are named in section 5.4 of the specification as invariants and are not drawn here.
 - **Sequences and timing.** A use case diagram does not show order of events. The refresh flow and the rotation transaction are written out in `key-workflows.md` section 8 and in UC-AA-07.
 
-**Document status: Pending Review. Package status: Pending Review.**
+**Document status: Approved. Package status: Approved by the project owner on 10 December 2026.**

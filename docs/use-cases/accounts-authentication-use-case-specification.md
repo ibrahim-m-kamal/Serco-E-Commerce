@@ -4,12 +4,12 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `accounts-authentication-use-case-specification.md` |
-| Package | Use Case Design Package (Accounts and Authentication) v1.1 |
-| Version | 1.1 |
-| Status | **Pending Review** |
-| Date | 9 December 2026 |
-| Depends on | `docs/database/database-schema.md` (v1.2, revision 5), `docs/database/data-dictionary.md` (v1.2), `docs/database/ERD.md` (v1.2), `docs/architecture/authentication-authorization.md` (v1.2), `docs/architecture/architecture-decisions.md` (AD-01 to AD-35), `docs/architecture/backend-modules.md` (v1.2), `docs/architecture/api-architecture.md` (v1.2), `docs/architecture/key-workflows.md` (v1.2) |
-| Use cases | 24, across 7 groups |
+| Package | Use Case Design Package (Accounts and Authentication) v1.4 |
+| Version | 1.4 |
+| Status | **Approved** by the project owner on 10 December 2026, at version 1.4 after the independent review recorded in `decision-and-conflict-register.md` section 7 |
+| Date | 10 December 2026 |
+| Depends on | `docs/database/database-schema.md` (v1.2, revision 8), `docs/database/data-dictionary.md` (v1.2), `docs/database/ERD.md` (v1.2), `docs/architecture/architecture-overview.md` (v1.3.1), `docs/architecture/authentication-authorization.md` (v1.3.1), `docs/architecture/architecture-decisions.md` (v1.3.1, AD-01 to AD-43), `docs/architecture/backend-modules.md` (v1.3.1), `docs/architecture/api-architecture.md` (v1.3.1), `docs/architecture/key-workflows.md` (v1.3.1), `docs/api/api-authentication-authorization.md` (v1.1.1), `docs/api/api-contract-specification.md` (v1.1.1) |
+| Use cases | 25, across 7 groups |
 | Scope | Accounts and Authentication only. Documentation and analysis, no implementation. |
 
 ## 1. Purpose and scope
@@ -38,7 +38,7 @@ It is written to be the direct input to the API contract phase and to the implem
 | `accounts` module | Secondary, system | The backend module | Owns the account, the profile, the address book and the token rows. Named as a supporting actor where the flow depends on its internal transaction. |
 | `localization` module | Secondary, system | The backend module | Validates the preferred language code against the `language` table. The only module `accounts` depends on (AD-06). |
 
-The four human actors map onto exactly two database role values plus one boolean flag. There is no third role value, and there is no actor that is not one of these four (AD-05, `authentication-authorization.md` section 10.1).
+The four human actors map onto exactly two database role values plus two boolean flags, `is_staff` and `is_superuser`. There is no third role value, and there is no actor that is not one of these four (AD-05, `authentication-authorization.md` section 10.1).
 
 ### 2.2 Guest is an anonymous context, not a role
 
@@ -129,7 +129,7 @@ Identifiers used inside a use case are defined in `README.md` and, for the new o
 | UC-AA-22 | Browse the Public Catalog as a Guest | 7 Guest access | Guest | D-46, D-47, R11 |
 | UC-AA-23 | Manage the Guest Cart | 7 Guest access | Guest | D-48, A32, O3 |
 | UC-AA-24 | Merge the Guest Cart at Sign-In | 7 Guest access | Customer | D-49, D-50, O3 |
-| UC-AA-25 | Customer Self-Reactivation | 5 Profile management | Customer | A-11 |
+| UC-AA-25 | Customer Self-Reactivation | 5 Profile management | Customer | A-11, A-15, AQ-04, AQ-14 |
 
 Twenty five use cases. Group 4, role based authorization, has no use cases of its own and section 9 explains why: authorization is a constraint on every use case, not a user goal, and modelling it as a use case would produce a use case that no actor ever initiates.
 
@@ -145,16 +145,16 @@ Two credentials, and they never mix (AD-07, `authentication-authorization.md` se
 
 | Credential | Where it lives | Sent how | Lifetime | Revocable |
 | --- | --- | --- | --- | --- |
-| Access token | React state, in memory only | `Authorization: Bearer <token>` | 15 minutes | Not individually. Expires, and the account's token version invalidates every access token at once |
+| Access token | React state, in memory only | `Authorization: Bearer <token>` | 15 minutes | Immediately, by session: the token carries the session identifier in `sid`, and every authenticated request validates that session row (`authentication-authorization.md` section 17). `account.token_version` invalidates every access token of the account at once |
 | Refresh token | `Secure`, `HttpOnly`, `SameSite=Lax` cookie, `Path=/api/v1/auth/` | Automatically, to the auth endpoints only | 1 day idle, 7 days absolute (D-14) | Yes, individually and by session |
 
 Three prohibitions follow from that table and are asserted by tests rather than left to review:
 
 1. No authentication token is written to `localStorage` or `sessionStorage` (`api-architecture.md` section 12.6 item 7).
 2. The refresh token never appears in a JSON response body, in a log line, or in the database in raw form. Only its SHA-256 hash is stored (A37, D-16).
-3. The access token carries no role and no permission. Permission is read from the account row on every request, so a demoted or deactivated account loses access without waiting for a token to expire (`authentication-authorization.md` section 2).
+3. The access token carries `sub`, `sid`, the token version and the issue and expiry times, and no role and no permission. Permission is read from the account row on every request, so a demoted or deactivated account loses access without waiting for a token to expire (`authentication-authorization.md` sections 2 and 17).
 
-**One gap to note here.** The brief requires that *sensitive* operations validate session status, and the approved design has no definition of a sensitive operation and no session identifier in the access token. The consequences and the options are conflict C-10. Until it is settled, this package treats every administrative governance operation and every credential change as sensitive, and relies on the current password or on Super Admin status for those.
+**Session status, on every request and not only on sensitive ones.** Conflict C-10 is resolved. The access token carries a `sid` claim, and every authenticated request checks that the session it names exists, belongs to the account and is live, so revoking a session stops its access tokens at once, inside their fifteen minutes (`authentication-authorization.md` section 17). On top of that check the owner approved a closed list of sensitive operations: a credential change, a permission or authorization change, an account status change, a Super Admin-assisted password reset, a read of the audit log, and session management. Each of them re-validates the actor's current session state and current authorization from the database, and the high-risk credential and privilege changes additionally ask for the current password (`authentication-authorization.md` section 16).
 
 ### 5.2 Authorization enforcement (Group 4)
 
@@ -163,6 +163,8 @@ Authorization is enforced in the API, on every request, from the database (AD-08
 1. A frontend role check is a usability feature and never the security boundary. Hiding a control changes nothing about what the API permits.
 2. An object that belongs to another customer is a 404, not a 403, so the response does not confirm that it exists.
 3. A guest request to a customer endpoint is 401, which the frontend uses as its signal to offer sign in.
+
+Every authenticated request runs the same five checks before the handler does: the signature verifies and the token has not expired; `account.status = 'ACTIVE'`; the `session` row named by `sid` exists; that session belongs to the account and is live; and the first-sign-in password gate has been passed (`authentication-authorization.md` sections 10.2b and 17, `api-contract-specification.md` section 3). A failure is `401` for the credential or the session, `403 ACCOUNT_INACTIVE` for the account, and `403 PASSWORD_CHANGE_REQUIRED` for the gate.
 
 The full matrix, separated into authentication, authorization, business eligibility and account status, is in `permission-matrix.md`.
 
@@ -200,9 +202,19 @@ Limits are counted in the database, not in process memory, because the deploymen
 ### 5.6 Response conventions these use cases assume
 
 - One error envelope with a stable `code`, a `message` and `details` (AD-18).
-- `NOT_AUTHENTICATED`, `TOKEN_EXPIRED` and `REFRESH_INVALID` are distinct codes, so the client never has to infer which case it is in (`api-architecture.md` section 4).
+- `AUTHENTICATION_REQUIRED` (no credential was presented), `NOT_AUTHENTICATED` (a credential is present and unusable), `TOKEN_EXPIRED`, `SESSION_INVALID` (the session behind the token is gone) and `REFRESH_INVALID` are distinct codes, so the client never has to infer which case it is in (`api-error-handling.md` section 4).
+- `ACCOUNT_INACTIVE`, `PASSWORD_CHANGE_REQUIRED` and `TOKEN_INVALID` cover the account, the first-sign-in gate and an out-of-band account token, and none of them is a validation error (`api-error-handling.md` section 4).
 - 400 for validation, 401 for a missing or invalid credential, 403 for a permission refusal, 404 for a document the actor may not see, 409 for a state or stock conflict, 429 for a rate limit.
 - Error messages are bilingual, because the interface is (NFR-AA-04).
+
+### 5.7 The first-sign-in password gate
+
+A newly created administrator is given a temporary password by the Super Admin who creates the account (`UC-AA-17` A3). The account must replace it before it does anything else (A-16, `AQ-05`).
+
+- `account.password_changed_at` is NULL until the account holder sets a password of their own. Registration sets it in the transaction that creates the account, so a customer never meets the gate (`database-schema.md` section 3.1).
+- The identity probe `GET /api/v1/auth/me/` (API-012) reports `must_change_password`, which is derived from that column, so the client knows to route to the change screen.
+- Every authenticated operation refuses with `403 PASSWORD_CHANGE_REQUIRED` except the four that the gate exempts: `API-009` (the reset confirmation that completes a change), `API-012` (the probe), `API-013` (the change itself) and `API-004` (sign out).
+- The gate is neither a role check nor a session check. It holds for an administrator with a live session, and it is cleared by the change or the reset, not by signing in again.
 
 ## 6. Group 1: Registration and account management
 
@@ -252,7 +264,7 @@ Limits are counted in the database, not in process memory, because the deploymen
 
 **Postconditions**
 
-- On success: one Active `account` with `role = 'CUSTOMER'`, one `customer_profile` with `customer_type = 'INDIVIDUAL'`, one `cart`, one live session with its first refresh token, and an access token held in the client's memory. An audit record exists for the registration if C-02 is resolved in favour of an audit entity; until then the event is logged at the application level only.
+- On success: one Active `account` with `role = 'CUSTOMER'`, one `customer_profile` with `customer_type = 'INDIVIDUAL'`, one `cart`, one live session with its first refresh token, and an access token held in the client's memory. No `audit_log` row is written: registration is neither an administrative action nor one of the security events section 5.3 lists, and the creation time is carried by `account.created_at` (C-02 resolved: `audit_log` exists, and this event does not belong in it).
 - On failure: nothing is written. No orphan account, no orphan profile, no orphan cart, and no partial session.
 
 **Business rules**
@@ -278,7 +290,7 @@ Limits are counted in the database, not in process memory, because the deploymen
 | Related decisions | D-01, D-02, D-03, D-04, D-05, D-06, D-29, D-36, D-53 |
 | Related requirements | R7, R8, R21 (a business account carries company data); AD-04, AD-05, A27 |
 | Related non functional requirements | NFR-AA-01, NFR-AA-02, NFR-AA-03, NFR-AA-05, NFR-AA-08 |
-| API operations | `POST /api/v1/auth/register/` with `customer_type = BUSINESS` (`api-architecture.md` section 9.1) |
+| API operations | `POST /api/v1/auth/register/` with `customer_type = BUSINESS` (API-001). A resubmission after a rejection is `POST /api/v1/me/business-application/` (API-024), and the resulting state is read through `GET /api/v1/me/business-application/` (API-025) |
 | Security constraints | The same escalation prohibitions as UC-AA-01. Business approval status is not a role and cannot be set by the client. **C-01 is resolved: `customer_profile.approval_status` stores it, and only an administrator may write it.** |
 
 **Main success scenario**
@@ -296,6 +308,7 @@ Limits are counted in the database, not in process memory, because the deploymen
 
 - **A1, the visitor is an individual.** At step 1 `customer_type` is `INDIVIDUAL` and the flow is UC-AA-01.
 - **A2, an existing individual customer wants a business account.** The registration path does not apply, because the email is already registered. The customer uses UC-AA-15.
+- **A3, a rejected business customer corrects the application and resubmits.** The customer changes the company data and submits the application again through `POST /api/v1/me/business-application/` (API-024), the same endpoint the upgrade uses. The profile returns to `PENDING_REVIEW`, and `reviewed_by_id`, `reviewed_at` and `rejection_reason` are cleared so the new decision starts from a clean row; the earlier decision survives in `audit_log`. The constraints allow the reviewer fields to stay, and clearing is chosen so the row cannot be read as a decision in force (A-01, A-09). No second account is created and the email uniqueness check is not involved, because the account already exists.
 
 **Exception flows**
 
@@ -334,7 +347,7 @@ Limits are counted in the database, not in process memory, because the deploymen
 | Related decisions | D-05, D-06, D-37, D-51, D-52 |
 | Related requirements | R21; AD-08; `api-architecture.md` section 9.9 (`GET /customers/`, `PATCH /customers/{id}/`) |
 | Related non functional requirements | NFR-AA-07, NFR-AA-08, NFR-AA-09 |
-| API operations | The v1.2 endpoint map has customer list, customer detail and `PATCH /customers/{id}/` limited to `account.status`. A business approval is a named action on a review-queue item, not a field write on a customer: `POST /api/v1/admin/business-applications/{id}/approve/` and `POST /api/v1/admin/business-applications/{id}/reject/` (the map's shape, fixed by the contract). |
+| API operations | The review queue is `GET /api/v1/admin/business-applications/` (API-073). The decision is a named action on a queue item: `POST /api/v1/admin/business-applications/{id}/approve/` (API-074) or `.../reject/` (API-075). The surrounding reads are `GET /api/v1/customers/` (API-070) and `GET /api/v1/customers/{id}/` (API-071). `PATCH /api/v1/customers/{id}/` (API-072) changes `account.status` only and is not an approval. A decision is a named action rather than a field write on a customer, which is the contract's decision (`api-contract-specification.md` section 13 item 3) |
 | Security constraints | Server-side permission check on every call. Approval and rejection are recorded in the audit log (D-37), which `audit_log` stores (C-02 resolved). A rejected customer keeps ordinary customer rights, so rejection must not deactivate the account. |
 
 **Main success scenario**
@@ -349,8 +362,8 @@ Limits are counted in the database, not in process memory, because the deploymen
 **Alternative flows**
 
 - **A1, the administrator rejects the application.** At step 4 the administrator records a rejection reason. The system sets the approval status to `REJECTED` and writes the audit record. The account stays Active, `customer_type` stays `BUSINESS`, and the customer keeps every ordinary customer right (D-06).
-- **A2, the administrator asks the customer for more information.** No approval status change is made. The request is recorded as a note, and the application stays `PENDING_REVIEW`. **Whether this is a supported business policy is open: Q-09a, still open.**
-- **A3, the administrator corrects a company field first.** A change to legal company information is itself an approval decision (D-33), so it is recorded as a separate audited action in UC-AA-14 rather than folded into the approval.
+- **A2, the administrator needs more information before deciding.** There is no paused state to put the application in: `customer_profile.approval_status` holds `NOT_REQUIRED`, `PENDING_REVIEW`, `APPROVED` and `REJECTED` and nothing else (`ck_customer_profile_approval_status`). The administrator rejects with a reason that says what must be corrected, and the customer resubmits through UC-AA-02 A3, which returns the profile to `PENDING_REVIEW` and keeps the earlier decision in `audit_log` (A-01, A-09). A rejection is not a closure: the account stays Active and the customer keeps every ordinary customer right (D-06).
+- **A3, the administrator wants a company field corrected first.** Legal company information is read only on every endpoint in this release: a write is refused with `400 FIELD_NOT_WRITABLE`, and the change-request flow is deferred (`AQ-06`, UC-AA-14 A1). The approval therefore records a decision on the data as submitted, and a correction the customer makes afterwards is a resubmission (A2) rather than an administrator edit.
 
 **Exception flows**
 
@@ -358,7 +371,7 @@ Limits are counted in the database, not in process memory, because the deploymen
 - **E2, the acting administrator lacks the permission.** The request is refused with 403 before the application is loaded. The refusal does not confirm whether the application exists.
 - **E3, the acting administrator's account was suspended mid session.** The permission check reads the account row and refuses immediately (D-11, D-38).
 - **E4, the audit write fails.** The whole decision rolls back. An approval that cannot be recorded must not happen, because the audit record is the evidence for the decision (D-37).
-- **E5, the customer is deactivated while pending.** The application stays pending and cannot be approved into a working account. The administrator reactivates the account first (UC-AA-19 applies the same rule to administrators; the customer path is `PATCH /customers/{id}/`).
+- **E5, the customer is deactivated while pending.** The application stays pending and cannot be approved into a working account. Reactivating the account is not the reviewing administrator's action: a customer who closed their own account returns only through UC-AA-25, and a suspended customer is reinstated by a Super Admin through `PATCH /api/v1/customers/{id}/` (API-072), which is Super Admin only and only from `SUSPENDED` (`permission-matrix.md` section 5.2, A-17). An ordinary administrator is refused with 403, and the refusal does not confirm that the account exists.
 
 **Postconditions**
 
@@ -413,6 +426,7 @@ Limits are counted in the database, not in process memory, because the deploymen
 - **A3, the account is a rejected business customer.** Steps 1 to 9 run unchanged. The customer keeps ordinary customer rights and no business privilege (D-06).
 - **A4, the actor already holds a session on this device.** A second sign in creates a second session. It does not replace the first, so the same account may hold several live sessions at once (D-43).
 - **A5, the client holds a guest cart.** After step 9 the client proceeds to UC-AA-24.
+- **A6, the account still holds a temporary password.** Steps 1 to 9 run unchanged and the session is created. The response reports `must_change_password = true`, derived from `account.password_changed_at` being NULL, and every authenticated operation other than the four the gate exempts is refused with `403 PASSWORD_CHANGE_REQUIRED` until the actor sets a password of their own (A-16, `AQ-05`, section 5.7). This is the first sign in of an administrator account created by UC-AA-17.
 
 **Exception flows**
 
@@ -438,6 +452,7 @@ Limits are counted in the database, not in process memory, because the deploymen
 5. The refresh token never reaches the response body, the browser's storage, or a log line (D-09, D-16).
 6. The access token grants nothing by itself. Permission is read from the account row on every request, so a role change takes effect immediately (`authentication-authorization.md` section 11 item 4).
 7. The endpoint is rate limited, and the limit is counted in the database so it survives more than one application process.
+8. A first sign in with a temporary password succeeds and is gated, not refused. The gate is section 5.7, it is reported by `must_change_password`, and it is cleared by a password change or a password reset rather than by signing in again.
 
 ### UC-AA-05 Sign Out of the Current Device
 
@@ -477,17 +492,18 @@ Limits are counted in the database, not in process memory, because the deploymen
 - **E2, the token is unknown.** The request is refused with 401 and the cookie is cleared. An unknown token is not an error the actor can act on.
 - **E3, the Origin check fails.** The request is refused with 403 and nothing is revoked, so another site cannot sign the actor out.
 - **E4, the database write fails.** The transaction rolls back, the cookie is not cleared by the server, and the client reports the failure rather than pretending the session ended.
+- **E5, the access token of the signed-out session is presented afterwards.** The request is refused with 401 `SESSION_INVALID`, because the session behind the token is revoked, and the client discards the token and routes to sign in. The fifteen minutes an access token would otherwise still have do not apply to a revoked session.
 
 **Postconditions**
 
-- On success: the session is revoked with `LOGOUT`, the refresh cookie is cleared, the client holds no access token, and an audit record exists.
+- On success: the session is revoked with `LOGOUT`, its access tokens are refused from the next request, the refresh cookie is cleared, the client holds no access token, and an audit record exists.
 - On failure: the session is still live and the client state is unchanged.
 
 **Business rules**
 
 1. Sign out revokes the session on the server. Clearing the cookie alone is not sign out, because a copied cookie would survive it.
 2. The revocation reason is `LOGOUT`, from the closed set in `ck_refresh_token_revoked_reason`.
-3. The access token that was already issued is not revoked by this operation. It expires within 15 minutes, and every sensitive operation re-validates session and account status (D-11).
+3. The access token issued for this session stops working at the next request, because every authenticated request validates the session row named by `sid` (`authentication-authorization.md` section 17). Access tokens issued for the account's other sessions are untouched: this operation revokes one session, not the account (D-10, D-11).
 4. Sign out affects one session only. Other devices keep their sessions (D-10).
 
 ### UC-AA-06 Sign Out of All Devices
@@ -504,7 +520,7 @@ Limits are counted in the database, not in process memory, because the deploymen
 | Related decisions | D-10, D-11, D-43, D-45 |
 | Related requirements | AD-25; `authentication-authorization.md` section 3.4 |
 | Related non functional requirements | NFR-AA-05, NFR-AA-09 |
-| API operations | Specified in `api-architecture.md` section 9: `POST /api/v1/auth/logout-all/`, to be fixed in the API contract phase. |
+| API operations | `POST /api/v1/auth/logout-all/` (API-005), which revokes every live session of the account with `LOGOUT_ALL` and raises `account.token_version` |
 | Security constraints | Bearer authenticated, because the actor must prove which account to end. Rate limited. The operation is recorded in the audit log. |
 
 **Main success scenario**
@@ -581,7 +597,7 @@ Limits are counted in the database, not in process memory, because the deploymen
 **Exception flows**
 
 - **E1, the token hash is unknown.** The request is refused with 401 and `REFRESH_INVALID`, with no detail. An unknown token is treated exactly like a revoked one from the client's point of view.
-- **E2, the row is already revoked.** This is the reuse case. The system distinguishes a genuine replay from a race with an administrative revocation by reading `revoked_reason`: if the session was revoked for `LOGOUT`, `PASSWORD_CHANGED`, `ACCOUNT_DEACTIVATED` or `ADMIN_REVOKED`, the request is refused without a new `REUSE_DETECTED` write. If the row is `ROTATED`, every row of the session is revoked with `REUSE_DETECTED` in one transaction, a security audit event is recorded, and the request is refused with 401. Other devices' sessions are untouched (D-17).
+- **E2, the row is already revoked.** This is the reuse case, and the stored reason decides it. `ROTATED` means the token was already exchanged: every row of that session is revoked with `REUSE_DETECTED` in one transaction, a security audit event is recorded, and the request is refused with 401, with other devices untouched (D-17). Any other reason in the closed set of `ck_refresh_token_revoked_reason` means the session ended for a reason the system already recorded (`LOGOUT`, `LOGOUT_ALL`, `SESSION_REVOKED`, `PASSWORD_CHANGED`, `PASSWORD_RESET`, `EMAIL_CHANGED`, `ACCOUNT_SUSPENDED`, `ACCOUNT_DEACTIVATED`, `ADMIN_REVOKED`, `IDLE_TIMEOUT`, `ABSOLUTE_TIMEOUT` or `EXPIRED`), so the request is refused with 401 and nothing new is written: a race with an administrative revocation is not a theft signal.
 - **E3, the row has expired.** The row is marked `EXPIRED` and the request is refused. This covers both the one day idle limit and the seven day absolute limit.
 - **E4, the account is inactive.** Every session of the account is revoked with `ACCOUNT_DEACTIVATED` and the request is refused.
 - **E5, the Origin check fails.** The request is refused with 403 and nothing is rotated, so another site cannot end the person's session by forcing a rotation.
@@ -622,7 +638,7 @@ Limits are counted in the database, not in process memory, because the deploymen
 | Related decisions | D-43, D-54 |
 | Related requirements | `authentication-authorization.md` section 13; A38 |
 | Related non functional requirements | NFR-AA-09, NFR-AA-12 |
-| API operations | Specified in `api-architecture.md` section 9: `GET /api/v1/auth/sessions/`, to be fixed in the API contract phase. |
+| API operations | `GET /api/v1/auth/sessions/` (API-006): live sessions only, newest first, the calling session marked `is_current` |
 | Security constraints | Bearer authenticated and scoped to the acting account only. The response never includes a token, a hash or a full IP address beyond what the person needs to recognise the device. **C-04 is resolved: `session.last_used_at` and `session.device_label` store both, so the list is complete.** |
 
 **Main success scenario**
@@ -670,14 +686,14 @@ Limits are counted in the database, not in process memory, because the deploymen
 | Related decisions | D-44, D-45, D-11, D-43 |
 | Related requirements | A38, `ck_refresh_token_revoked_reason` |
 | Related non functional requirements | NFR-AA-07, NFR-AA-09 |
-| API operations | Specified in `api-architecture.md` section 9: `DELETE /api/v1/auth/sessions/{session_id}/`, to be fixed in the API contract phase. |
+| API operations | `DELETE /api/v1/auth/sessions/{id}/` (API-007), where `id` is `session.id` |
 | Security constraints | The session identifier is resolved inside a queryset scoped to the acting account, so another account's identifier produces 404 and not 403. The action is audited. |
 
 **Main success scenario**
 
 1. The actor selects a session and confirms revocation.
 2. The system resolves the session inside the acting account's own sessions.
-3. In one transaction the system revokes every row of that session with reason `LOGOUT`.
+3. In one transaction the system revokes every row of that session with reason `SESSION_REVOKED`.
 4. The system returns 204 and the client refreshes the list.
 5. If the revoked session was the current one, the client also clears its own authentication state and routes to sign in.
 
@@ -689,21 +705,21 @@ Limits are counted in the database, not in process memory, because the deploymen
 **Exception flows**
 
 - **E1, the session identifier belongs to another account.** The lookup inside the scoped queryset finds nothing and the request is refused with 404. The response does not confirm that the session exists.
-- **E2, the session is already revoked.** The request is refused with 409, because revoking a revoked session is a conflict with the current state rather than a second revocation.
-- **E3, the session is revoked concurrently by a password change.** The transaction finds the rows already revoked and returns 409. The outcome the actor wanted is already true.
+- **E2, the session is already revoked.** The lookup is scoped to live sessions, so the target is not found and the request is refused with 404, the same answer as a session that never existed. The outcome the actor wanted is already true, and the response does not confirm that the session existed.
+- **E3, the session is revoked concurrently by a password change.** The transaction finds the rows already revoked and returns 404 for the same reason as E2, because the outcome the actor wanted is already true.
 - **E4, the actor's own session is revoked by an administrator at the same moment.** The actor's next request is refused, and the client routes to sign in.
 
 **Postconditions**
 
-- On success: the target session is revoked with `LOGOUT`, an audit record exists, and every other session is untouched.
+- On success: the target session is revoked with `SESSION_REVOKED`, its access tokens are refused from the next request, an audit record exists, and every other session is untouched.
 - On failure: no session changes state.
 
 **Business rules**
 
 1. Revocation is by session, because a session is one device (A38).
 2. A person revokes only their own sessions. The scoping is in the queryset, not in a check after loading.
-3. The revocation reason is from the closed set in `ck_refresh_token_revoked_reason`. A person initiated revocation uses `LOGOUT`; `ADMIN_REVOKED` is reserved for an administrator acting on someone else's account.
-4. Revoking a session does not revoke the access tokens already issued to it. They expire within 15 minutes, and sensitive operations re-validate session status (D-11).
+3. The revocation reason is from the closed set in `ck_session_revoked_reason` and `ck_refresh_token_revoked_reason`. Revoking a device from the session list uses `SESSION_REVOKED`, which keeps it distinct from `LOGOUT` (signing out of the device in hand) and `LOGOUT_ALL` (every device). `ADMIN_REVOKED` is reserved for an administrator forcing a sign-out on someone else's account, and this release has no operation for it (`traceability-matrix.md` section 6.4).
+4. Revoking a session ends it at once, including any access token already issued for it, because every authenticated request validates the session row named by `sid` (`authentication-authorization.md` section 17). The account's other sessions and their tokens are untouched (D-11).
 5. The action is audited, because it is a security action taken about a possibly hostile device.
 
 ## 9. Group 4: Role based authorization
@@ -750,7 +766,7 @@ The rules that Group 4 fixes, stated once:
 | Related decisions | D-25, D-26 |
 | Related requirements | AD-04, R14 (a customer reaches only their own records); `api-architecture.md` section 9.2 |
 | Related non functional requirements | NFR-AA-04, NFR-AA-07, NFR-AA-12 |
-| API operations | `GET`, `PATCH /api/v1/me/` (`api-architecture.md` section 9.2) |
+| API operations | `GET /api/v1/me/` (API-016) and `PATCH /api/v1/me/` (API-017) |
 | Security constraints | The endpoint operates on `request.user` only. There is no account identifier in the path, so a customer cannot address another account (AD-08, `authentication-authorization.md` section 11 item 5). |
 
 **Main success scenario**
@@ -772,7 +788,7 @@ The rules that Group 4 fixes, stated once:
 - **E1, the phone number is already used by another account.** The request is refused with 409, because `uq_account_phone` is a partial unique index and one account per phone is the rule.
 - **E2, the preferred language does not exist.** The request is refused with 400.
 - **E3, the actor submits a role, staff or superuser field.** The field is not writable and the stored value is unchanged. A test posts each of the three fields to this endpoint.
-- **E4, the actor submits a legal company field.** The request is refused with 409 and a code that points to the approval path, so the client can explain why.
+- **E4, the actor submits a legal company field.** The request is refused with `400 FIELD_NOT_WRITABLE`, because legal company information is read only on this endpoint in this release. The change-request flow that would carry it is deferred (`AQ-06`, UC-AA-14 A1), so the client explains that the field cannot be edited yet rather than routing the customer to a screen that does not exist.
 - **E5, the account was deactivated mid session.** The permission check refuses with 401 and the client routes to sign in.
 
 **Postconditions**
@@ -785,7 +801,7 @@ The rules that Group 4 fixes, stated once:
 1. A customer edits their own profile and nothing else. The endpoint has no target account identifier.
 2. Password changes are not part of this use case. They belong to UC-AA-12 (D-26).
 3. Email changes are not part of this use case. They need ownership verification and belong to UC-AA-13 (D-31).
-4. Legal company information is not editable here. It needs approval and belongs to UC-AA-14 (D-33).
+4. Legal company information is not editable here. A write is refused with `FIELD_NOT_WRITABLE`; the approval path that will carry it is deferred (`AQ-06`) and belongs to UC-AA-14 (D-33).
 5. A profile change never reaches a historical order, an invoice or a quotation, because each of those carries its own snapshot (D-28, R16).
 
 ### UC-AA-11 Manage the Address Book
@@ -802,7 +818,7 @@ The rules that Group 4 fixes, stated once:
 | Related decisions | D-27, D-28 |
 | Related requirements | R16 (historical data does not change); A11; `database-schema.md` section 3.3 |
 | Related non functional requirements | NFR-AA-07, NFR-AA-12 |
-| API operations | `GET`, `POST /api/v1/me/addresses/` and `GET`, `PATCH`, `DELETE /api/v1/me/addresses/{id}/` (`api-architecture.md` section 9.2) |
+| API operations | `GET` and `POST /api/v1/me/addresses/` (API-019, API-020), and `GET`, `PATCH` and `DELETE /api/v1/me/addresses/{id}/` (API-021 to API-023) |
 | Security constraints | Every address query starts from `request.user.customer_profile`. Another customer's address identifier produces 404. |
 
 **Main success scenario**
@@ -853,7 +869,7 @@ The rules that Group 4 fixes, stated once:
 | Related decisions | D-26, D-29, D-30, D-11 |
 | Related requirements | `authentication-authorization.md` section 8.1; `api-architecture.md` section 9.1 |
 | Related non functional requirements | NFR-AA-02, NFR-AA-03, NFR-AA-09, NFR-AA-10 |
-| API operations | `POST /api/v1/auth/password/change/` (`api-architecture.md` section 9.1) |
+| API operations | `POST /api/v1/auth/password/change/` (API-013) |
 | Security constraints | Requires the current password. Rate limited to 5 per hour per account. Every session is revoked and the token version is raised (C-06 resolved). |
 
 **Main success scenario**
@@ -899,13 +915,13 @@ The rules that Group 4 fixes, stated once:
 | Group | 5, Customer profile management |
 | Goal | A customer or administrator moves their account to a new email address, having proved that they control it. |
 | Primary actor | Customer, Admin |
-| Supporting actors | `accounts` module, email delivery (not available in v1.1) |
+| Supporting actors | `accounts` module, the mailer (SMTP is an approved deployment dependency since v1.2, C-08 resolved) |
 | Preconditions | The actor is signed in and the account is Active. |
 | Trigger | The actor submits a new email address in Security Settings. |
 | Related decisions | D-31, D-11 |
 | Related requirements | `uq_account_email`; `authentication-authorization.md` section 8.1 |
 | Related non functional requirements | NFR-AA-02, NFR-AA-09, NFR-AA-13 |
-| API operations | Specified in `api-architecture.md` section 9: `POST /api/v1/auth/email/change/` and a confirmation operation, to be fixed in the API contract phase. |
+| API operations | `POST /api/v1/auth/email/change/` (API-010) to request the change, and `POST /api/v1/auth/email/change/confirm/` (API-011) to apply it |
 | Security constraints | The change is not applied until the new address is verified. The account's email is the login identifier, so an unverified change would be an account takeover vector. **C-08 is resolved: `account_token` is the verification token entity, with a `purpose` of `EMAIL_CHANGE`.** |
 
 **Main success scenario**
@@ -960,7 +976,7 @@ The rules that Group 4 fixes, stated once:
 | Related decisions | D-32, D-33, D-06, D-37 |
 | Related requirements | R21, A27, `ck_customer_profile_company_fields`, `ck_customer_profile_contact_reachable` |
 | Related non functional requirements | NFR-AA-07, NFR-AA-08, NFR-AA-09 |
-| API operations | `PATCH /api/v1/me/` for contact fields. Legal field changes need a proposed approval operation, to be fixed in the API contract phase. |
+| API operations | `PATCH /api/v1/me/` (API-017) for contact fields. No operation exists for a legal field change: the approved contract records the flow as deferred, with no storage and no endpoint (`AQ-06`, `api-authentication-authorization.md` section 7.1) |
 | Security constraints | Legal field changes are refused on the profile endpoint and routed through an approval path. Approval is audited in `audit_log` (C-02 resolved). |
 
 **Main success scenario**
@@ -973,27 +989,27 @@ The rules that Group 4 fixes, stated once:
 
 **Alternative flows**
 
-- **A1, the actor requests a change to legal company information.** The company name, the tax registration number or the commercial register number is submitted as a change request. The request is recorded and an administrator approves or refuses it. Until it is approved, the stored legal values are unchanged (D-33).
+- **A1, the actor requests a change to legal company information.** Deferred in this release. The approved contract records that the flow has no storage and no endpoint (`AQ-06`), so the legal fields are read only and a write is refused with `400 FIELD_NOT_WRITABLE`. The business rule stands unchanged (D-33): a legal change is an approval decision, it is recorded with its previous and new values in `audit_log`, and `customers.legal.review` is the catalogue code that will gate it (`permission-matrix.md` section 8.2). What is missing is the storage and the two operations, not the rule.
 - **A2, the actor wants a second contact person.** Not offered. The project owner's answer of 9 December 2026 keeps exactly one Contact Person per Business Customer for now (A-14, Q-11). A second contact would need a `customer_contact` table and belongs to a later release, not this one.
 - **A3, the customer is pending or rejected.** Contact fields remain editable. Legal field changes remain available as requests. Business privileges remain withheld until approval (D-05, D-06).
 
 **Exception flows**
 
 - **E1, a contact change leaves the business with neither a phone nor an email for the contact person.** The request is refused with 400, because `ck_customer_profile_contact_reachable` requires one of them.
-- **E2, a legal change request is submitted while one is already pending.** The request is refused with 409, so one decision is outstanding at a time.
-- **E3, an administrator refuses the legal change.** The stored values stay as they were, the reason is recorded, and the customer is notified in the interface. The business approval status is not affected by a refused field change.
+- **E2, a legal change is submitted on the profile endpoint.** The request is refused with `400 FIELD_NOT_WRITABLE`. There is no pending request to conflict with, because the deferred flow (`AQ-06`) holds no state in this release.
+- **E3, an administrator refuses a legal change once the flow exists.** The stored values stay as they were, the reason is recorded, and the customer is notified in the interface. The business approval status is not affected by a refused field change (D-33). In this release the case cannot arise, because the flow is deferred (`AQ-06`).
 - **E4, the change request is approved but the resulting row would violate a constraint.** The transaction is refused and the approval fails rather than storing an invalid business profile.
 
 **Postconditions**
 
 - On a contact change: the profile is updated and nothing else changes.
-- On a legal change request: a pending request exists, the profile is unchanged, and the request is auditable.
+- On a legal change request: nothing happens in this release, because the flow is deferred (`AQ-06`) and the write is refused with `FIELD_NOT_WRITABLE`.
 - On failure: nothing changes.
 
 **Business rules**
 
 1. Contact information is operational data and changes directly (D-32).
-2. Legal company information is identity data and changes only with approval (D-33), because it appears on invoices and is the basis of the business relationship.
+2. Legal company information is identity data and changes only with approval (D-33), because it appears on invoices and is the basis of the business relationship. The approval mechanism is deferred (`AQ-06`): the rule is approved, the storage and the operations are not in this release.
 3. A refused legal change does not change the business approval status, and an approval of a legal change does not change it either. The two decisions are separate.
 4. Every legal change decision is audited with the previous and new values (D-37).
 5. A business customer in any approval state may correct its contact details. Being unable to reach a business customer is worse than a stale approval.
@@ -1012,7 +1028,7 @@ The rules that Group 4 fixes, stated once:
 | Related decisions | D-34, D-33, D-06 |
 | Related requirements | R21, AD-04 (one login, one profile) |
 | Related non functional requirements | NFR-AA-07, NFR-AA-08 |
-| API operations | Specified in `api-architecture.md` section 9: `POST /api/v1/me/business-application/` (the map's path, fixed by the contract: one endpoint serves a registration, a resubmission and an upgrade). |
+| API operations | `POST /api/v1/me/business-application/` (API-024), one endpoint that serves a registration, a resubmission and an upgrade, and `GET /api/v1/me/business-application/` (API-025) for the resulting state |
 | Security constraints | The request is scoped to the acting account. It creates no second account. **C-01 is resolved: `customer_profile.approval_status` holds it.** |
 
 **Main success scenario**
@@ -1065,7 +1081,7 @@ The rules that Group 4 fixes, stated once:
 | Related decisions | D-35, D-36, D-10 |
 | Related requirements | R16, A24 (accounts are deactivated, never deleted) |
 | Related non functional requirements | NFR-AA-09, NFR-AA-14 |
-| API operations | Specified in `api-architecture.md` section 9: `POST /api/v1/me/close/`, to be fixed in the API contract phase. |
+| API operations | `POST /api/v1/me/close/` (API-018). The administrative counterpart, a Super Admin reinstating a suspended customer, is `PATCH /api/v1/customers/{id}/` (API-072) |
 | Security constraints | Requires the current password, because closing an account is destructive. The account is deactivated, never deleted. |
 
 **Main success scenario**
@@ -1080,7 +1096,7 @@ The rules that Group 4 fixes, stated once:
 **Alternative flows**
 
 - **A1, the customer has a Pending Order or an Unpaid Invoice.** The system refuses the closure with 409, states the reason, and lists what must be resolved first. When the blocker is a Pending Order the system offers to cancel that order, and cancels it only after the customer confirms explicitly. Automatic cancellation is forbidden (A-15, Q-12).
-- **A2, the customer wants to come back.** Sign in is refused while the account is inactive. An account the customer closed is reactivated by the customer through self-reactivation (`UC-AA-25`), after identity verification and explicit confirmation. Reinstatement of an account an administrator suspended is an administrative action on the customer record, performed by a Super Admin (`A-17`).
+- **A2, the customer wants to come back.** Sign in is refused while the account is inactive. An account the customer closed is restored by the customer through self-reactivation (`UC-AA-25`), with the password and a single-use emailed token as the identity check (`AQ-04`, `AQ-14`). Reinstatement of an account an administrator suspended is an administrative action on the customer record performed by a Super Admin, and only from `SUSPENDED` (`permission-matrix.md` section 5.2, A-17).
 
 **Exception flows**
 
@@ -1101,6 +1117,65 @@ The rules that Group 4 fixes, stated once:
 4. Closure does not anonymise the customer. Anonymisation would break the invoice's record of the party, and it is not in scope. The closure rule itself is the approved rule A-15 (Q-12): refused while a Pending Order or an Unpaid Invoice exists, and a pending order is cancelled only on the customer's explicit confirmation.
 5. The closure is audited.
 
+### UC-AA-25 Customer Self-Reactivation
+
+| Field | Value |
+| --- | --- |
+| Use case ID | UC-AA-25 |
+| Group | 5, Customer profile management |
+| Goal | A customer who closed their own account restores it after proving they own it, without an administrator acting for them. |
+| Primary actor | Customer |
+| Supporting actors | `accounts` module, the mailer, audit log |
+| Preconditions | The account exists, its `status` is `DEACTIVATED`, and the transition into that state was the customer's own voluntary closure, not an administrative one. |
+| Trigger | The former customer opens the reactivation page and asks to come back. |
+| Related decisions | A-11, A-15, AQ-04, AQ-14, AQ-16 |
+| Related requirements | `authentication-authorization.md` sections 3.5 and 16; `key-workflows.md` section 8.7; `database-schema.md` section 3.27 (`account_token`) |
+| Related non functional requirements | NFR-AA-07, NFR-AA-09, NFR-AA-11, NFR-AA-13 |
+| API operations | `POST /api/v1/auth/reactivate/` (API-015): one unauthenticated endpoint with two calls, `confirm = false` for the preview and `confirm = true` for the transition, and no session at either step |
+| Security constraints | The identity check is the password plus a single-use emailed token bound to the purpose `REACTIVATION` (`AQ-14`), so the flow is not reachable on a password alone. The status is read from the row, never from a token. An administrator can never perform the transition, and an administrator account cannot use the endpoint at all. A `SUSPENDED` account cannot use this route. Throttled per address and per IP. |
+
+**Main success scenario**
+
+1. The former customer submits the account email, the password and `confirm = false`.
+2. The system verifies the password without issuing a session, and reads `account.status`. A wrong password gets the same generic `401 INVALID_CREDENTIALS` as a normal sign-in failure, so the flow never discloses whether an account exists or what state it is in.
+3. The system confirms that the status is `DEACTIVATED` and that the last recorded transition into it was made by the customer, which the `ACCOUNT_DEACTIVATED` audit row records through its actor.
+4. The system writes one `account_token` row with the purpose `REACTIVATION`, a 15-minute lifetime from issuance (`AQ-16`) and only its hash stored, consumes any earlier live reactivation token of the account, and sends the link to the address on the account after the commit. No state changes on this call.
+5. The response shows the closure date and the recorded reason and asks for explicit confirmation. No session is issued and no cookie is set.
+6. The customer opens the link and submits the token with `confirm = true`.
+7. In one transaction the system consumes the token conditionally, sets `account.status = 'ACTIVE'` and raises `account.token_version`, so every token issued before the closure is unusable. A missing, expired, consumed or wrong-purpose token is `400 TOKEN_INVALID` and nothing changes.
+8. The system writes one `audit_log` row: action `ACCOUNT_REACTIVATED_BY_CUSTOMER`, `target_type = 'ACCOUNT'`, `target_id` the account, `previous_values` carrying the previous status, `new_values` the new status, `actor_account_id` the account itself, `actor_role` `CUSTOMER`, and the time.
+9. The customer signs in normally afterwards. The reactivation itself creates no session, which is what makes it a restoration rather than a bypass.
+
+**Alternative flows**
+
+- **A1, an administrator attempts the transition.** Refused with 403 and an `audit_log` row with `outcome = 'FAILURE'`, because an Admin must never reactivate a customer account the customer closed. A call made from an administrator account is refused the same way.
+- **A2, the account is `SUSPENDED`, or an administrator closed it.** Refused with `403 REACTIVATION_NOT_PERMITTED`. A suspended customer is reinstated by a Super Admin through `PATCH /api/v1/customers/{id}/` (API-072), and only from `SUSPENDED` (`permission-matrix.md` section 5.2, A-17).
+- **A3, the customer does not confirm.** Nothing changes, the token expires unused, and no audit row is written beyond the token issuance.
+- **A4, the credentials are wrong.** Generic `401 INVALID_CREDENTIALS`, no status disclosure, and the failed attempt is recorded as a failed sign-in and counted against the throttle.
+- **A5, the customer asks for a second link before using the first.** The earlier token is consumed, so one live reactivation token exists per account (`AQ-16`).
+
+**Exception flows**
+
+- **E1, the token is expired, consumed or of the wrong purpose.** `400 TOKEN_INVALID`, no status change, and the customer may request a new link.
+- **E2, the transaction fails.** The status and the token version are unchanged and the token stays unconsumed, so the customer may retry.
+- **E3, another attempt consumed the token in the meantime.** The second consumption finds the token already used and answers `400 TOKEN_INVALID`. The account is already Active, and the customer signs in.
+- **E4, the audit write fails.** The whole transition rolls back. A status change that cannot be recorded must not happen (D-37).
+
+**Postconditions**
+
+- On the preview: no state changes, and one `account_token` row exists.
+- On confirmation: the account is Active, the token is consumed, the token version is raised, one audit record exists, and no session exists.
+- On failure: the status, the token version and the token row are unchanged.
+
+**Business rules**
+
+1. Only the customer restores a voluntarily closed account. No administrator and no management command performs this transition (A-11, A-15).
+2. The identity check is the password plus a single-use emailed token bound to `REACTIVATION`. Neither alone is enough (`AQ-14`, NFR-AA-13).
+3. The flow issues no session and sets no cookie. The customer signs in afterwards through UC-AA-04.
+4. A `SUSPENDED` account, or one an administrator closed, is refused with `REACTIVATION_NOT_PERMITTED`; the route that applies is a Super Admin reinstatement (A-17).
+5. The transition raises `account.token_version`, so every access token issued before the closure is refused, and it is audited with the previous and new status.
+6. The endpoint is throttled per address and per IP, because it is the only unauthenticated flow in the system that can change an account's state.
+
 ## 11. Group 6: Administrator account management and governance
 
 ### UC-AA-17 Create an Administrator Account
@@ -1117,7 +1192,7 @@ The rules that Group 4 fixes, stated once:
 | Related decisions | D-20, D-21, D-22, D-37, D-51 |
 | Related requirements | R9 (administrator accounts are created by authorised administrators), AD-05, `authentication-authorization.md` section 11 |
 | Related non functional requirements | NFR-AA-07, NFR-AA-08, NFR-AA-09 |
-| API operations | `GET`, `POST /api/v1/admin/accounts/` (`api-architecture.md` section 9.9) |
+| API operations | `GET /api/v1/admin/accounts/` (API-076) and `POST /api/v1/admin/accounts/` (API-077) |
 | Security constraints | `IsSuperAdmin` on the endpoint. No serializer accepts `role`, `is_staff` or `is_superuser` as input; the service writes them. A normal Admin calling this endpoint receives 403, and a test asserts it. |
 
 **Main success scenario**
@@ -1133,7 +1208,7 @@ The rules that Group 4 fixes, stated once:
 
 - **A1, the new account is an Admin and not a Super Admin.** `is_superuser = false`, and every Super Admin capability is unreachable for it, including this use case and UC-AA-18.
 - **A2, the new administrator receives restricted permissions.** The Super Admin creates the account here and then applies custom permissions in UC-AA-18.
-- **A3, the Super Admin issues a temporary password.** The account is created and the password is delivered out of band. The first sign in forces a change of that temporary password before any other action: approved as A-16 (Q-13).
+- **A3, the Super Admin issues a temporary password.** The account is created with a temporary password delivered out of band, and `account.password_changed_at` is left NULL (API-077). The first sign in succeeds and reports `must_change_password`, and every authenticated operation except the four the gate exempts is refused with `403 PASSWORD_CHANGE_REQUIRED` until the administrator sets a password of their own (A-16, `AQ-05`, section 5.7).
 
 **Exception flows**
 
@@ -1171,7 +1246,7 @@ The rules that Group 4 fixes, stated once:
 | Related decisions | D-22, D-23, D-24, D-37, D-51 |
 | Related requirements | AD-05, AD-08, `authentication-authorization.md` section 10.2 |
 | Related non functional requirements | NFR-AA-07, NFR-AA-08, NFR-AA-09 |
-| API operations | Specified in `api-architecture.md` section 9: `GET`, `PUT /api/v1/admin/accounts/{id}/permissions/`, to be fixed in the API contract phase. |
+| API operations | `GET /api/v1/admin/accounts/{id}/permissions/` (API-079) and `PUT /api/v1/admin/accounts/{id}/permissions/` (API-080), which replaces the whole custom set in one transaction |
 | Security constraints | `IsSuperAdmin` only. The permission catalogue is a closed set defined in code; a Super Admin capability is not in it and therefore cannot be granted. **C-03 is resolved: `admin_permission` stores the grants and denials.** |
 
 **Main success scenario**
@@ -1226,14 +1301,14 @@ The rules that Group 4 fixes, stated once:
 | Related decisions | D-38, D-39, D-40, D-11, D-37 |
 | Related requirements | `authentication-authorization.md` section 3.4; `api-architecture.md` section 9.9 |
 | Related non functional requirements | NFR-AA-07, NFR-AA-09, NFR-AA-11 |
-| API operations | No endpoint for administrator status exists yet. `PATCH /api/v1/customers/{id}/` handles customers only. Specified in `api-architecture.md` section 9: `PATCH /api/v1/admin/accounts/{id}/` with `status`, to be fixed in the API contract phase. |
+| API operations | `PATCH /api/v1/admin/accounts/{id}/` (API-078) with `status`, and `GET /api/v1/admin/accounts/` (API-076) to find the target |
 | Security constraints | `IsSuperAdmin`. A Super Admin cannot suspend their own account, so the system always retains at least one usable Super Admin. The action is audited with a reason. |
 
 **Main success scenario**
 
 1. The Super Admin selects an administrator and chooses Suspend, and records a reason.
 2. The system confirms the target is not the acting account.
-3. In one transaction the system sets the target's `account.status` and revokes every live session of the target with reason `ACCOUNT_SUSPENDED` or `ADMIN_REVOKED`.
+3. In one transaction the system sets the target's `account.status` and revokes every live session of the target with reason `ACCOUNT_SUSPENDED`, which is the reason the approved architecture assigns to a suspension (`authentication-authorization.md` section 3.4).
 4. The system raises the target account's token version, so its already issued access tokens stop being accepted (C-06 resolved).
 5. The system writes an audit record with the actor, the target, the reason and the time.
 6. From the target's next request, every protected endpoint refuses it. The refusal is immediate, because the permission class reads `account.status` from the account row.
@@ -1253,7 +1328,7 @@ The rules that Group 4 fixes, stated once:
 
 **Postconditions**
 
-- On suspension: the account is inactive, every session is revoked with `ADMIN_REVOKED`, the token version is raised, the reason is audited, and the account's historical actions and audit records are untouched.
+- On suspension: the account is inactive, every session is revoked with `ACCOUNT_SUSPENDED`, the token version is raised, the reason is audited, and the account's historical actions and audit records are untouched.
 - On reinstatement: the account is active, its permissions are intact, it holds no session, and the change is audited.
 - On failure: nothing changes.
 
@@ -1264,6 +1339,7 @@ The rules that Group 4 fixes, stated once:
 3. A Super Admin cannot suspend their own account, and the last active Super Admin cannot be suspended.
 4. Reinstatement restores the account and its permissions, not its sessions (D-40).
 5. The suspension reason is required and audited, because the reason is the only record of why an administrator lost access.
+6. `ADMIN_REVOKED` is not used here. The approved contract has no operation that ends another administrator's sessions without changing the account status (API-078 changes `status`), so that reason has no producer in this release; it stays in the closed set for the operation that will need it (`traceability-matrix.md` section 6.4).
 
 ### UC-AA-20 Recover Administrator Access
 
@@ -1273,33 +1349,33 @@ The rules that Group 4 fixes, stated once:
 | Group | 6, Administrator account management and governance |
 | Goal | An administrator who cannot sign in regains access, either by proving control of their email address or with a Super Admin's help. |
 | Primary actor | Admin (self service), Super Admin (assisted) |
-| Supporting actors | `accounts` module, email delivery (not available in v1.1), audit log |
+| Supporting actors | `accounts` module, the mailer, audit log |
 | Preconditions | The account exists and is Active. |
 | Trigger | The administrator selects Forgot password, or asks a Super Admin for help. |
 | Related decisions | D-41, D-42, D-30, D-37 |
 | Related requirements | `authentication-authorization.md` sections 8.1 and 14 decision 6 |
 | Related non functional requirements | NFR-AA-02, NFR-AA-09, NFR-AA-13 |
-| API operations | Specified in `api-architecture.md` section 9: `POST /api/v1/auth/password/reset/` for the customer flow, and the assisted reset under `POST /api/v1/auth/admin/{id}/password-reset/` (the map's paths, fixed by the contract). |
-| Security constraints | A reset token is single use, short lived and stored only as a hash. Rate limited. **C-08 is resolved: self-service reset is in scope for every actor, and the email path is a deployment dependency rather than a gap.** |
+| API operations | `POST /api/v1/auth/password/reset/` (API-008) and `POST /api/v1/auth/password/reset/confirm/` (API-009) for the self-service path, and `POST /api/v1/auth/admin/{id}/password-reset/` (API-014) for the assisted one |
+| Security constraints | A reset token is single use, short lived, purpose bound and stored only as a hash. Rate limited. An assisted reset sets no password: the Super Admin only triggers a token, and the administrator chooses the password (`AQ-07`). **C-08 is resolved: self-service reset is in scope for every actor, and the email path is a deployment dependency rather than a gap.** |
 
-**Main success scenario, self service (A1 in the brief, in scope as of v1.21)**
+**Main success scenario, self service (A1 in the brief, in scope for every actor since v1.2)**
 
 1. The administrator submits their email address.
 2. The system responds with the same message whether or not the address exists, so the endpoint is not an account directory.
 3. If the account exists, the system creates a single use `PASSWORD_RESET` token with a 15-minute expiry (`AQ-16`), storing only its hash, and sends it by email.
 4. The administrator submits the token and a new password.
-5. The system validates the token, validates the password against the policy, stores the new hash, marks the token used, revokes every refresh session with `PASSWORD_CHANGED` and raises the token version.
+5. The system validates the token, validates the password against the policy, stores the new hash, marks the token used, revokes every session of the account with `PASSWORD_RESET` and raises the token version.
 6. The administrator signs in with the new password.
 
-**Main success scenario, Super Admin assisted (available since v1.1)**
+**Main success scenario, Super Admin assisted (`POST /api/v1/auth/admin/{id}/password-reset/`, API-014)**
 
 1. The administrator contacts a Super Admin out of band, because they cannot sign in.
-2. The Super Admin opens the administrator's account and selects Reset password.
-3. The system confirms the acting account is a Super Admin and that the target is an administrator.
-4. The Super Admin sets a new password, or the system generates one and shows it once to the Super Admin.
-5. In one transaction the system stores the new hash, revokes every refresh session of the target with `PASSWORD_CHANGED`, and raises the target's token version.
-6. The system writes an audit record naming the acting Super Admin, the target and the time, and never the password.
-7. The Super Admin passes the new password to the administrator out of band, and the administrator signs in and changes it through UC-AA-12.
+2. The Super Admin opens the administrator's account and triggers a reset.
+3. The system confirms the acting account is a Super Admin and that the target is an administrator. A suspended target is refused with `409 ACCOUNT_STATE_CONFLICT`, because restoring access to a suspended administrator is a reinstatement decision (UC-AA-19).
+4. The system writes one `account_token` row with the purpose `PASSWORD_RESET`, `requested_by_id` set to the acting Super Admin and a 15-minute lifetime (`AQ-16`), and sends the link to the address on the account. No password is set and no session is revoked at this point.
+5. The system writes an audit record naming the acting Super Admin, the target and the time, with the action `PASSWORD_RESET_BY_ADMIN`, and returns 202. The password never enters the record, because no password exists yet.
+6. The administrator opens the link and chooses their own password, which runs the self-service steps 4 and 5: the token is consumed, the new hash is stored, every session of the account is revoked with `PASSWORD_RESET`, the token version is raised, and the completion is audited as `PASSWORD_RESET_COMPLETED` (`AQ-07`).
+7. The administrator signs in with the password they chose. The Super Admin never sees the token and never sees or chooses the password.
 
 **Alternative flows**
 
@@ -1311,7 +1387,7 @@ The rules that Group 4 fixes, stated once:
 - **E2, the new password fails the policy.** The request is refused with 400. The token is not consumed, so the administrator may retry with a compliant password.
 - **E3, the acting account is not a Super Admin.** The assisted reset is refused with 403.
 - **E4, the target account is suspended.** The assisted reset is refused with 409, because restoring access to a suspended administrator is a reinstatement decision, not a password decision (UC-AA-19).
-- **E5, email delivery is unavailable.** The self service path cannot run. The assisted path still works, because it needs no email.
+- **E5, email delivery is unavailable.** Neither path can complete, because the assisted reset also delivers its token by email (`AQ-07`). The fallback is a new administrator account with a temporary password (UC-AA-17), not one person setting another person's password, and the outage is reported as a deployment fault.
 - **E6, the transaction or the audit write fails.** The password is unchanged and no session is revoked.
 
 **Postconditions**
@@ -1321,11 +1397,12 @@ The rules that Group 4 fixes, stated once:
 
 **Business rules**
 
-1. A password reset revokes every session of the account, exactly as a password change does (D-30).
+1. A password reset revokes every session of the account and raises the token version, exactly as a password change does, and it records the reason `PASSWORD_RESET` so the two events stay distinguishable in the trail (D-30, `authentication-authorization.md` section 3.4).
 2. An assisted reset is a Super Admin action and is audited with the actor, the target and the time. The password itself never enters the audit record.
 3. A reset never reveals whether an address is registered.
-4. Both paths exist as of v1.2. The assisted path needs no email infrastructure. The self-service path needs the SMTP dependency the approved architecture now carries, and the owner decided it is in scope for every actor (C-08 resolved).
+4. Both paths exist since v1.2, and both deliver a token by email, which the approved architecture carries as a deployment dependency (C-08 resolved, A-06). The owner decided that self-service reset is in scope for every actor, not administrators only.
 5. A reset does not change the account's role, permissions or approval status.
+6. Nobody sets another person's password. A Super Admin initiates a reset for an administrator, and the administrator chooses the password through the emailed link; the Super Admin never sees the token or the password (`AQ-07`).
 
 ### UC-AA-21 Review the Administrative Audit Trail
 
@@ -1341,7 +1418,7 @@ The rules that Group 4 fixes, stated once:
 | Related decisions | D-37, D-24 |
 | Related requirements | AD-28, `authentication-authorization.md` section 8.7 |
 | Related non functional requirements | NFR-AA-08, NFR-AA-09, NFR-AA-14 |
-| API operations | Specified in `api-architecture.md` section 9: `GET /api/v1/admin/audit-log/` (the map's path, fixed by the contract). |
+| API operations | `GET /api/v1/admin/audit-log/` (API-081), gated by `IsAdmin` plus `audit.read` |
 | Security constraints | `IsSuperAdmin`. The trail is read only from the API: no endpoint updates or deletes an audit record. Records contain identifiers and values, never a password, a token or a card value. **C-02 is resolved: `audit_log` stores it, append only.** |
 
 **Main success scenario**
@@ -1391,7 +1468,7 @@ The rules that Group 4 fixes, stated once:
 | Related decisions | D-46, D-47, D-52 |
 | Related requirements | R11 (guests see no prices or stock), A32; `authentication-authorization.md` section 12 |
 | Related non functional requirements | NFR-AA-12, NFR-AA-15 |
-| API operations | `GET /api/v1/categories/`, `GET /api/v1/categories/{id}/`, `GET /api/v1/products/`, `GET /api/v1/products/{sku}/`, `GET /api/v1/languages/` (`api-architecture.md` section 9.3), all with `AllowAny` |
+| API operations | `GET /api/v1/languages/` (API-026), `GET /api/v1/categories/` (API-027), `GET /api/v1/categories/{id}/` (API-028), `GET /api/v1/products/` (API-031) and `GET /api/v1/products/{sku}/` (API-032), all with `AllowAny` |
 | Security constraints | The public product serializer omits `price` and the stock quantity. The values are absent from the payload, not hidden in the interface, so a guest cannot read them from the network response. |
 
 **Main success scenario**
@@ -1414,7 +1491,7 @@ The rules that Group 4 fixes, stated once:
 - **E1, the product is inactive.** It does not appear in a listing and its detail endpoint returns 404. A deactivated product is not a hidden product; it is absent.
 - **E2, the requested language does not exist.** The system falls back to the default language and reports it in `Content-Language`.
 - **E3, a translation is missing for the requested language.** The fallback chain applies: requested language, then the default from `store_setting.default_language_code`, then any available row.
-- **E4, a guest calls a customer endpoint.** The request is refused with 401 and `NOT_AUTHENTICATED`, which the client uses as its signal to offer sign in. It is not 404, because the endpoint exists and the caller is the problem.
+- **E4, a guest calls a customer endpoint.** The request is refused with 401 and `AUTHENTICATION_REQUIRED`, because no credential was presented, and the client uses that code as its signal to offer sign in. It is not 404, because the endpoint exists and the caller is the problem (`api-error-handling.md` section 4).
 
 **Postconditions**
 
@@ -1443,7 +1520,7 @@ The rules that Group 4 fixes, stated once:
 | Related decisions | D-48, D-47, D-50 |
 | Related requirements | A32, O3 (answered 9 December 2026); `key-workflows.md` section 3.3 |
 | Related non functional requirements | NFR-AA-12, NFR-AA-15 |
-| API operations | None. The guest cart is browser side and has no endpoint (`api-architecture.md` section 4). |
+| API operations | None. The guest cart is browser side and has no endpoint (`api-architecture.md` section 4). The four cart operations, `GET /api/v1/cart/` (API-042) and `POST`, `PATCH` and `DELETE` on `/api/v1/cart/items/` (API-043 to API-045), act on the stored cart of a signed-in customer, which the guest cart reaches only after sign in, through UC-AA-24. |
 | Security constraints | The cart holds product identifiers and quantities only. It carries no price, no stock figure and no customer reference, and the server never trusts it. |
 
 **Main success scenario**
@@ -1491,7 +1568,7 @@ The rules that Group 4 fixes, stated once:
 | Related decisions | D-49, D-50, D-27 |
 | Related requirements | O3 (answered 9 December 2026); `key-workflows.md` section 3.3; `backend-modules.md` section 8 (`cart.merge_guest_cart`) |
 | Related non functional requirements | NFR-AA-11, NFR-AA-12 |
-| API operations | `POST /api/v1/cart/merge/` (`key-workflows.md` section 3.3) |
+| API operations | `POST /api/v1/cart/merge/` (API-046), which returns the merged cart and every line that could not be merged (`key-workflows.md` section 3.3) |
 | Security constraints | Bearer authenticated. The merge operates on the acting customer's own cart. The submitted list is data, never a price and never a stock claim. |
 
 **Main success scenario**
@@ -1534,40 +1611,6 @@ The rules that Group 4 fixes, stated once:
 5. The browser cart is cleared only after a successful merge.
 
 
-### UC-AA-25 Customer Self-Reactivation
-
-| Field | Value |
-| --- | --- |
-| Use case ID | UC-AA-25 |
-| Group | 5, Profile management |
-| Goal | A customer who closed their own account restores it after proving they own it, without an administrator acting for them. |
-| Primary actor | Customer |
-| Supporting actors | `accounts` module, audit log |
-| Preconditions | The account exists, its `status` is `DEACTIVATED`, and the transition into that state was the customer's own voluntary closure, not an administrative one. |
-| Trigger | The former customer asks to reactivate the account and confirms it. |
-| Related decisions | A-11 |
-| Related requirements | `authentication-authorization.md` sections 3.4 and 16; `database-schema.md` section 3.1 |
-| Related non functional requirements | NFR-AA-07, NFR-AA-09, NFR-AA-11 |
-| API operations | No reactivation endpoint exists yet. It is specified in `api-architecture.md` as a public, unauthenticated request that issues no session. |
-| Security constraints | No session is issued by the flow itself. The account status is read from the row, never from the token. An Admin can never perform the transition. A `SUSPENDED` account cannot use this route at all. |
-
-**Main success scenario**
-
-1. The former customer opens the reactivation page and enters the account email and password.
-2. The system verifies the credentials without issuing a session, and reads `account.status`. A wrong password gets the same generic refusal as a normal sign-in failure, so the flow never discloses whether an account exists or what state it is in.
-3. The system confirms the status is `DEACTIVATED` and that the last recorded transition into it was made by the customer.
-4. The system shows the closure date and the recorded reason, and asks for explicit confirmation.
-5. On confirmation, in one transaction, the system sets `account.status = 'ACTIVE'` and raises `account.token_version`, so every token issued before the closure is unusable.
-6. The system writes one `audit_log` row: action `ACCOUNT_REACTIVATED_BY_CUSTOMER`, `target_type = 'ACCOUNT'`, `target_id` the account, `previous_values` carrying the previous status, the new status, `actor_account_id` the account itself, `actor_role` `CUSTOMER`, the reason and the time.
-7. The customer signs in normally afterwards. The reactivation itself creates no session.
-
-**Alternative flows**
-
-- **A1, an administrator attempts the transition.** Refused with 403 and an `audit_log` row with `outcome = 'FAILURE'`, because an Admin must never reactivate a customer account the customer closed.
-- **A2, the account is `SUSPENDED`.** Refused with 403, and the message names the route that applies: only a Super Admin may reactivate a suspended account.
-- **A3, the customer does not confirm.** Nothing changes and no audit row is written.
-- **A4, the credentials are wrong.** Generic refusal, no status disclosure, and the failed attempt is recorded as a failed sign-in.
-
 ## 13. Non functional requirements referenced by this specification
 
 The requirements baseline is now committed as `docs/project-management/toolhub-requirements-v2.md` (conflict C-09, closed by A-20), but it carries no requirement identifiers: it numbers its business rules and its sections, nothing more. The identifiers below are therefore **proposed by this package** so that the use cases can reference something stable, and they stay marked proposed because the baseline supplies no identifier to adopt and this package does not invent one. Each one is grounded in a control that already exists in the approved architecture, and the source column says where.
@@ -1600,10 +1643,10 @@ The requirements baseline is now committed as `docs/project-management/toolhub-r
 | 2 Login and logout | UC-AA-04, UC-AA-05, UC-AA-06 | 3 | Sign out of one device and sign out of every device are separate goals with different blast radius |
 | 3 Token lifecycle and session management | UC-AA-07, UC-AA-08, UC-AA-09 | 3 | Refresh is one use case because the proactive and reactive triggers reach the same goal. Viewing and revoking sessions are separate goals |
 | 4 Role based authorization | none | 0 | Cross-cutting constraint, specified in section 9 and in `permission-matrix.md`. A use case no actor initiates would be an artificial use case |
-| 5 Customer profile management | UC-AA-10 to UC-AA-16 | 7 | Profile, addresses, password, email, business information, upgrade and closure are seven distinct goals with distinct rules |
+| 5 Customer profile management | UC-AA-10 to UC-AA-16, UC-AA-25 | 8 | Profile, addresses, password, email, business information, upgrade, closure and self-reactivation are eight distinct goals with distinct rules |
 | 6 Administrator governance | UC-AA-17 to UC-AA-21 | 5 | Creation, permissions, suspension, recovery and audit review. The concurrent operation invariant is a constraint (section 5.4), not a goal |
 | 7 Guest public access | UC-AA-22, UC-AA-23, UC-AA-24 | 3 | Browsing, the guest cart, and the merge at sign in, which is the only part of guest behaviour with a server side transaction |
-| **Total** | | **24** | |
+| **Total** | | **25** | |
 
 ### 14.2 Use cases deliberately not created
 
@@ -1623,17 +1666,18 @@ The requirements baseline is now committed as `docs/project-management/toolhub-r
 | # | Check | Result |
 | --- | --- | --- |
 | 1 | Every use case carries all thirteen required fields: identifier, name, goal, primary actor, supporting actors, preconditions, trigger, main success scenario, alternative flows, exception flows, postconditions, business rules, and the related requirement, non functional requirement and API fields | Passed. Every use case has the same fact table, a numbered main flow, at least one alternative flow and at least one exception flow |
-| 2 | Every use case identifier is unique and appears in the catalogue, the diagrams and the traceability matrix | Passed. 24 identifiers, `UC-AA-01` to `UC-AA-24`, used identically in all four documents |
-| 3 | Every decision referenced by a use case exists in the decision register | Passed. `D-01` to `D-55`, each with a source and a status |
+| 2 | Every use case identifier is unique and appears in the catalogue, the diagrams and the traceability matrix | Passed. 25 identifiers, `UC-AA-01` to `UC-AA-25`, used identically in the catalogue, the diagrams, the traceability matrix and the permission matrix |
+| 3 | Every decision referenced by a use case exists in the decision register | Passed. `D-01` to `D-60`, each with a source and a status |
 | 4 | Every conflict referenced by a use case exists in the register, and every resolved one says so | Passed. `C-01` to `C-11`; C-01 to C-11 are resolved by the owner's answers of 9 December 2026 |
 | 5 | Every question referenced by a use case exists in the register | Passed. `Q-07`, `Q-09`, `Q-10`, `Q-11`, `Q-12`, `Q-13`, `Q-14`; all fifteen questions are answered |
 | 6 | Every non functional requirement referenced by a use case is defined in section 13 | Passed. `NFR-AA-01` to `NFR-AA-15` |
 | 7 | Every database claim names a real table, column or constraint of v1.2 | Passed. Each was checked against `database-schema.md`: `account`, `customer_profile`, `address`, `cart`, `refresh_token`, `language`, `quotation`, `sales_order`, and the named constraints `ck_account_role`, `ck_account_role_staff`, `ck_account_superuser_staff`, `ck_customer_profile_company_fields`, `ck_customer_profile_contact_reachable`, `ck_refresh_token_revoked_reason`, `uq_account_email`, `uq_account_phone`, `uq_address_default_per_customer`, `uq_refresh_token_hash`, `ix_refresh_token_session` |
-| 8 | Every API operation named as existing appears in `api-architecture.md` section 9 | Passed. `auth/register/`, `auth/login/`, `auth/refresh/`, `auth/logout/`, `auth/me/`, `auth/password/change/`, `me/`, `me/addresses/`, `customers/`, `customers/{id}/`, `admin/accounts/`, and the public catalog reads. Every operation that does not exist is labelled proposed |
+| 8 | Every API operation named by a use case exists in the approved contract, with its `API-nn` identifier | Passed. Every operation is named by identifier and path from `api-contract-specification.md` v1.1.1: API-001 to API-032, API-042 to API-046, API-070 to API-081. The one flow with no operation, a legal company information change, is labelled deferred with its reason (`AQ-06`) |
 | 9 | No use case specifies application code, a migration, a SQL statement or an interface design | Passed. Section 8 of the phase brief is respected throughout |
 | 10 | Business approval status is never described as a role | Passed. Stated once in section 2.3 and applied in UC-AA-02, UC-AA-03, UC-AA-14 and UC-AA-15 |
 | 11 | Guest appears as an actor and never as a stored role | Passed. Section 2.2, UC-AA-22, UC-AA-23, and the diagrams |
 | 12 | Every use case that changes state states what must not have changed on failure | Passed. Every failure postcondition is written as a negative |
-| 13 | No business policy has been invented to fill a gap | Passed. Every unresolved policy is a numbered question in the register, and the affected step names it |
+| 13 | No business policy has been invented to fill a gap | Passed. Every policy in this document traces to an approved decision, an owner answer or a contract decision, and every deferred mechanism names the decision that defers it |
+| 14 | The document agrees with the approved API contract and architecture v1.3.1 on session behaviour, revocation reasons, error codes and endpoints | Passed. The independent review of 10 December 2026 found and corrected the places where it did not; the register's section 7 lists each one |
 
-**Document status: Pending Review. Package status: Pending Review.**
+**Document status: Approved. Package status: Approved by the project owner on 10 December 2026.**

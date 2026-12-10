@@ -4,10 +4,10 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `traceability-matrix.md` |
-| Package | Use Case Design Package (Accounts and Authentication) v1.1 |
-| Version | 1.1 |
-| Status | **Pending Review** |
-| Date | 9 December 2026 |
+| Package | Use Case Design Package (Accounts and Authentication) v1.4 |
+| Version | 1.4 |
+| Status | **Approved** by the project owner on 10 December 2026, at version 1.4 after the independent review recorded in `decision-and-conflict-register.md` section 7 |
+| Date | 10 December 2026 |
 | Depends on | `accounts-authentication-use-case-specification.md`, `permission-matrix.md`, `docs/database/database-schema.md` section 13, `docs/architecture/architecture-decisions.md` |
 | Scope | Requirement, use case, actor, business rule, database entity and architecture component traceability for this domain |
 
@@ -32,7 +32,7 @@ The gap is closed: the project owner approved committing the baseline, and it is
 
 ## 2. The requirement sources that actually exist
 
-### 2.1 The 28 baseline rules, as quoted in the repository
+### 2.1 The baseline rules this domain carries, as quoted in the repository
 
 | ID | Rule, as titled in `database-schema.md` section 13 | In this domain | Traced to |
 | --- | --- | --- | --- |
@@ -79,7 +79,7 @@ A rule that belongs to another domain is not an uncovered requirement. It is ano
 | R28, D-15, D-16, D-17 | UC-AA-07 | React client | Rotation on every use, hash only storage, session revocation on reuse |
 | D-13, D-14 | UC-AA-07 | React client | 15 minute access token; 1 day idle and 7 day absolute refresh limits |
 | D-18, D-19 | UC-AA-07 | React client | Proactive and reactive refresh, single flight, cross tab coordination, session expired handling |
-| D-20 | UC-AA-07 E7 | React client | The lost response case is analysed and marked unresolved rather than promised |
+| D-20 | UC-AA-07 E7 | React client | The lost response is resolved: the client serialises refreshes, treats an ambiguous failure as a session expiry and never reuses a rotated token, and there is no server-side grace window (C-07 resolved by A-07) |
 | D-43, D-54 | UC-AA-08 | Customer, Admin | The session list, with device information and last active time |
 | D-44, D-45 | UC-AA-09, UC-AA-05 | Customer, Admin | Revoking a specific session and the current session |
 | R14, D-25, D-26 | UC-AA-10, UC-AA-12 | Customer | Own profile only; the password is changed through a separate security flow |
@@ -93,7 +93,7 @@ A rule that belongs to another domain is not an uncovered requirement. It is ano
 | R9, D-21 | UC-AA-17 | Super Admin | One superuser only endpoint writes `role = 'ADMIN'` |
 | D-22, D-23, D-24 | UC-AA-18, matrix section 8 | Super Admin | A baseline plus per account allow and deny, from a closed catalogue with no Super Admin code |
 | D-38, D-39, D-40 | UC-AA-19 | Super Admin | Immediate rejection, retained history, reinstatement without sessions |
-| D-41, D-42 | UC-AA-20 | Admin, Super Admin | Two recovery paths, one of which v1.1 can support without email |
+| D-41, D-42 | UC-AA-20 | Admin, Super Admin | Two recovery paths, both delivering a single-use token by email: self service, and a Super Admin triggering a reset that the administrator completes with a password of their own (`AQ-07`) |
 | D-37 | UC-AA-21 | Super Admin | The audit trail is readable and append only |
 | R11, D-46, D-47 | UC-AA-22 | Guest | Public reads, general availability only, no price and no quantity in the payload |
 | D-48 | UC-AA-23 | Guest | A browser side cart, and no guest checkout or guest RFQ |
@@ -113,20 +113,20 @@ Every use case, the database entities it touches, and the architecture component
 | UC-AA-06 | Customer, Admin | BR1 to BR4 | `session` by `account_id`, `refresh_token` by `session_id`, `account.token_version` | `accounts.revoke_family`, `ix_refresh_token_session` |
 | UC-AA-07 | React client | BR1 to BR9 | `refresh_token` (`token_hash`, `expires_at`, `revoked_at`, `replaced_by_id`), `session` (`idle_expires_at`, `absolute_expires_at`, `revoked_at`), `account.status` | `accounts.rotate_refresh_token`, the transaction in `database-schema.md` section 4.8, `uq_refresh_token_replaced`, refresh throttle, the client refresh queue |
 | UC-AA-08 | Customer, Admin | BR1 to BR5 | `session` (`started_at`, `last_used_at`, `device_label`, `ip_address`), `refresh_token` by `session_id` | Session list selector, `ix_refresh_token_session` |
-| UC-AA-09 | Customer, Admin | BR1 to BR5 | `session` by `account_id`, `refresh_token` by `session_id` | `accounts.revoke_session`, scoped queryset, audit record |
+| UC-AA-09 | Customer, Admin | BR1 to BR5 | `session` by `account_id`, `refresh_token` by `session_id` | `accounts.revoke_session` with reason `SESSION_REVOKED`, scoped queryset, audit record |
 | UC-AA-10 | Customer | BR1 to BR5 | `account` names, phone, `customer_profile.preferred_language_code`; `uq_account_phone` | Profile selector and `accounts.update_profile`, `IsCustomer` |
 | UC-AA-11 | Customer | BR1 to BR4 | `address`; `uq_address_default_per_customer` | Address service, scoped queryset |
 | UC-AA-12 | Customer, Admin | BR1 to BR4 | `account.password`, every `session` and `refresh_token` of the account, `account.token_version` | Password change service, validators, password change throttle |
-| UC-AA-13 | Customer, Admin | BR1 to BR5 | `account.email`, `account_token` with `purpose = 'EMAIL_CHANGE'` | Email change service, single use hashed token, email delivery (not available in v1.1) |
+| UC-AA-13 | Customer, Admin | BR1 to BR5 | `account.email`, `account_token` with `purpose = 'EMAIL_CHANGE'` | Email change service, single use hashed token, the mailer (SMTP, an approved deployment dependency) |
 | UC-AA-14 | Business Customer | BR1 to BR5 | `customer_profile` contact and company fields; legal change approval through `approval_status`; `audit_log` | Profile service, legal change approval service, audit record |
 | UC-AA-15 | Individual Customer | BR1 to BR5 | `customer_profile.customer_type` and `approval_status` | Upgrade service, audit record |
 | UC-AA-16 | Customer | BR1 to BR5 | `account.status`, every `session` of the account; retained `sales_order`, `invoice` | Closure service, `accounts.revoke_family`, A24 retention |
 | UC-AA-17 | Super Admin | BR1 to BR5 | `account` (`role`, `is_staff`, `is_superuser`), `audit_log` | `accounts.create_admin_account`, `IsSuperAdmin`, `ck_account_role_staff`, `ck_account_superuser_staff` |
 | UC-AA-18 | Super Admin | BR1 to BR7 | `admin_permission`, `audit_log` | `IsSuperAdmin`, the closed permission catalogue, per request evaluation |
 | UC-AA-19 | Super Admin | BR1 to BR5 | `account.status`, `account.token_version`, every `session` and `refresh_token` of the target, `audit_log` | `IsSuperAdmin`, `accounts.revoke_family`, the self suspension and last Super Admin guards |
-| UC-AA-20 | Admin, Super Admin | BR1 to BR5 | `account.password`, every `refresh_token` of the target, `account_token` with `purpose = 'PASSWORD_RESET'`, `audit_log` | Password reset service, `IsSuperAdmin` for the assisted path, reset throttle |
+| UC-AA-20 | Admin, Super Admin | BR1 to BR6 | `account.password`, every `session` and `refresh_token` of the target, `account_token` with `purpose = 'PASSWORD_RESET'` and `requested_by_id`, `audit_log` | Password reset service, `IsSuperAdmin` for the assisted path, reset throttle, `PASSWORD_RESET_BY_ADMIN` and `PASSWORD_RESET_COMPLETED` |
 | UC-AA-21 | Super Admin | BR1 to BR5 | `audit_log` | `IsSuperAdmin`, an append only read model, no update and no delete endpoint |
-| UC-AA-25 | Customer | BR1 to BR5 | `account.status`, `account.token_version`, `audit_log` | Reactivation service, `ck_account_status`, identity verification, append-only transition record |
+| UC-AA-25 | Customer | BR1 to BR6 | `account.status`, `account.token_version`, `account_token` with `purpose = 'REACTIVATION'`, `audit_log` | `POST auth/reactivate/` in two calls, password plus emailed token (`AQ-14`), per address and per IP throttle, append-only transition record |
 | UC-AA-22 | Guest | BR1 to BR5 | `category`, `category_translation`, `product`, `product_translation`, `product_image`, `inventory` (read only), `language` | `AllowAny`, the public product serializer that omits price and quantity, the translation fallback mixin |
 | UC-AA-23 | Guest | BR1 to BR4 | None. Browser storage only (A32) | The React cart store, no endpoint |
 | UC-AA-24 | Customer | BR1 to BR5 | `cart`, `cart_item`, `product`, `inventory` | `cart.merge_guest_cart` in one transaction with row locks |
@@ -154,7 +154,9 @@ The specification numbers its rules inside each use case. The stable reference i
 | UC-AA-07 BR5 | Reuse ends its own session and only its own session | D-17 |
 | UC-AA-07 BR7 | One refresh in flight, coordinated across tabs, nothing persisted | D-18 |
 | UC-AA-08 BR2 | A session is one device | A38, D-43 |
-| UC-AA-09 BR3 | Revocation reasons come from a closed set | `ck_refresh_token_revoked_reason` |
+| UC-AA-09 BR3 | A device revoked from the session list uses `SESSION_REVOKED`, from a closed set | `ck_session_revoked_reason`, `ck_refresh_token_revoked_reason` |
+| UC-AA-25 BR1 | Only the customer restores a voluntarily closed account | A-11, A-15 |
+| UC-AA-25 BR2 | The identity check is the password plus a single-use emailed token | AQ-14, NFR-AA-13 |
 | UC-AA-10 BR5 | A profile change never reaches a historical document | R16, D-28 |
 | UC-AA-11 BR2 | An address is convenience data, never a document source | D-28 |
 | UC-AA-12 BR3 | A password change ends every session including the current one | D-30 |
@@ -194,6 +196,7 @@ Four use cases trace to the phase brief's decisions and to no rule of the 28, be
 | UC-AA-09 Revoke a Session | D-44, D-45 | As above |
 | UC-AA-18 Manage Administrator Permissions | D-22, D-23, D-24 | The baseline fixes two roles and one Super Admin rule (R9) and says nothing about per administrator permissions |
 | UC-AA-21 Review the Administrative Audit Trail | D-37 | The baseline has no auditing rule; `database-schema.md` section 2 records that explicitly |
+| UC-AA-25 Customer Self-Reactivation | A-11, A-15, AQ-04, AQ-14 | The baseline fixes no rule for restoring a closed account; the state model and the owner's closure answer do, and the contract decides the shape and the identity check |
 
 ### 6.3 Requirements that cannot be implemented on v1.1
 
@@ -208,6 +211,17 @@ These are the conflicts. Each has a full record in `decision-and-conflict-regist
 | Session list with last used time and device information | C-04, resolved | `session.last_used_at` and `session.device_label`. UC-AA-08 traces to both |
 | 1 day idle and 7 day absolute session limits | C-05, resolved | `session.idle_expires_at` and `session.absolute_expires_at`, held by their check constraints. UC-AA-07 traces to both |
 | Email change verification and self service password reset | C-08, resolved | `account_token` with its purposes, plus the SMTP dependency. UC-AA-13 and UC-AA-20 trace to it |
+
+### 6.4 Two approved mechanisms with no use case or no operation behind them
+
+Two items in the approved architecture and contract have no use case of their own in this package. Both are recorded rather than invented.
+
+| Item | State | Why | Where it is recorded |
+| --- | --- | --- | --- |
+| `ADMIN_REVOKED`, an administrator forcing a sign-out on another account without changing its status | No producer | The approved contract has no such operation: `PATCH /api/v1/admin/accounts/{id}/` (API-078) changes `status`, and a suspension revokes with `ACCOUNT_SUSPENDED`. The reason stays in the closed set for the operation that will need it | `authentication-authorization.md` section 3.4, `ck_session_revoked_reason`, UC-AA-19 BR6 |
+| A legal company information change request and its approval | Deferred | The contract records that the flow has no storage and no endpoint (`AQ-06`). The rule (D-33) is approved; the mechanism is not in this release | UC-AA-14 A1, `permission-matrix.md` sections 5.1 and 5.2, `api-authentication-authorization.md` section 7.1 |
+
+Neither is a gap in the use cases. One is an approved mechanism waiting for an operation, and the other is an approved rule whose storage the contract has deferred.
 
 ## 7. Proposed identifier scheme
 
@@ -234,8 +248,8 @@ The 28 rules in `database-schema.md` section 13 are `RB-01` to `RB-28` with the 
 
 ### 7.4 What this package already provides
 
-- 24 use case identifiers, `UC-AA-01` to `UC-AA-24`, stable and unique.
-- 55 decision records, `D-01` to `D-55`, each with its source and status.
+- 25 use case identifiers, `UC-AA-01` to `UC-AA-25`, stable and unique.
+- 60 decision records, `D-01` to `D-60`, each with its source and status.
 - 15 non functional requirements, `NFR-AA-01` to `NFR-AA-15`, each with a proposed measure, explicitly labelled proposed.
 - A business rule index in section 5, referenced as `UC-AA-nn BRn`.
 
@@ -246,10 +260,10 @@ The 28 rules in `database-schema.md` section 13 are `RB-01` to `RB-28` with the 
 | NFR-AA-01 HTTPS only | UC-AA-04, UC-AA-07, UC-AA-13, UC-AA-20 | `SECURE_SSL_REDIRECT`, `Secure` cookie, HSTS |
 | NFR-AA-02 Secret confidentiality | UC-AA-01, UC-AA-04, UC-AA-12, UC-AA-20 | Password hasher, log rules, audit record rules |
 | NFR-AA-03 Password policy | UC-AA-01, UC-AA-12, UC-AA-20 | Django validators |
-| NFR-AA-04 Bilingual, coded errors | all 24 | The error envelope, `Accept-Language` |
+| NFR-AA-04 Bilingual, coded errors | all 25 | The error envelope, `Accept-Language` |
 | NFR-AA-05 CSRF defence | UC-AA-04, UC-AA-05, UC-AA-07 | Origin check, custom header, `SameSite`, CORS allowlist |
 | NFR-AA-06 XSS defence | UC-AA-22, UC-AA-24, and every screen that renders customer input | Escaping, CSP, no `dangerouslySetInnerHTML` |
-| NFR-AA-07 Server side authorization | all 24 | Permission classes, scoped querysets |
+| NFR-AA-07 Server side authorization | all 25 | Permission classes, scoped querysets, the per-request session check |
 | NFR-AA-08 Audit completeness | UC-AA-03, UC-AA-14, UC-AA-17 to UC-AA-21 | `audit_log`, written in the same transaction as the change (C-02 resolved) |
 | NFR-AA-09 Rate limiting | UC-AA-01, UC-AA-02, UC-AA-04, UC-AA-07, UC-AA-12 | Throttles counted in the database |
 | NFR-AA-10 Authentication performance | UC-AA-04, UC-AA-07 | `uq_refresh_token_hash`, one primary key read per request |
@@ -263,13 +277,14 @@ The 28 rules in `database-schema.md` section 13 are `RB-01` to `RB-28` with the 
 
 | # | Check | Result |
 | --- | --- | --- |
-| 1 | Every use case in the specification appears in section 4 | Passed. 24 rows |
+| 1 | Every use case in the specification appears in section 4 | Passed. 25 rows |
 | 2 | Every `R-n` cited exists in `database-schema.md` section 13 | Passed. R1, R2, R7, R8, R9, R10, R11, R14, R16, R21, R28 |
 | 3 | No requirement identifier is presented as the project's own when it is not | Passed. Section 1 states the gap; `NFR-AA-nn` is labelled proposed; `D-nn` is labelled as this package's |
-| 4 | Every database entity named exists in v1.2, or is marked with the conflict that says it does not | Passed. `account`, `customer_profile`, `address`, `cart`, `cart_item`, `session`, `refresh_token`, `account_token`, `admin_permission`, `audit_log`, `language`, `category`, `category_translation`, `product`, `product_translation`, `product_image`, `inventory`, `sales_order`, `invoice`, `quotation`. C-01 to C-09 are resolved and the entities they needed now exist; C-10 and C-11 remain open and are marked as such |
+| 4 | Every database entity named exists in v1.2, or is marked with the conflict that says it does not | Passed. `account`, `customer_profile`, `address`, `cart`, `cart_item`, `session`, `refresh_token`, `account_token`, `admin_permission`, `audit_log`, `language`, `category`, `category_translation`, `product`, `product_translation`, `product_image`, `inventory`, `sales_order`, `invoice`, `quotation`. C-01 to C-11 are all resolved, and the entities and definitions they needed now exist |
 | 5 | Every architecture component named exists in the architecture package | Passed. The service functions are from `backend-modules.md` section 8; the controls are from `authentication-authorization.md` sections 5 to 8 |
 | 6 | Uncovered requirements are identified rather than omitted | Passed. Section 6.1 for constraints, 6.2 for use cases with no baseline rule, 6.3 for requirements that cannot be implemented yet |
 | 7 | Requirements from other domains are named as out of scope rather than as gaps | Passed. Section 2.2 |
 | 8 | The recommendation does not fabricate identifiers | Passed. Section 7 proposes a scheme and a mapping, and adopts neither unilaterally |
+| 9 | The matrix agrees with the approved contract on every deferred item | Passed. Section 6.4 records the two approved mechanisms that have no use case or no operation, and names the decision that defers each |
 
-**Document status: Pending Review. Package status: Pending Review.**
+**Document status: Approved. Package status: Approved by the project owner on 10 December 2026.**

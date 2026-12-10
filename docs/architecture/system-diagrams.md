@@ -4,10 +4,10 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `system-diagrams.md` |
-| Package | System Architecture Design Package v1.1 |
-| Version | 1.1 |
-| Status | **Pending Review** |
-| Date | 9 December 2026 |
+| Package | System Architecture Design Package v1.3.1 |
+| Version | 1.3.1 |
+| Status | **Approved** by the project owner on 10 December 2026 |
+| Date | 9 December 2026, corrected and approved 10 December 2026 |
 | Diagrams | 5 Mermaid diagrams plus 1 rendered image |
 | Rendering | Mermaid CLI 12.2.0 (`mmdc`) on headless Chrome |
 
@@ -30,6 +30,7 @@ flowchart LR
     Admin(["Administrator"])
     SuperAdmin(["Super Admin"])
     Scheduler(["Scheduler<br/>cron or task runner"])
+    Mail(["Mail provider<br/>SMTP"])
 
     subgraph boundary["ToolHub system boundary"]
         direction TB
@@ -47,13 +48,16 @@ flowchart LR
     Guest -->|"browses catalog, no prices or stock"| Store
     Customer -->|"signs in, orders, requests quotations, views invoices"| Store
     Admin -->|"manages catalog, inventory, orders, quotations, billing"| Dash
-    SuperAdmin -->|"creates administrator accounts"| Dash
-    Scheduler -->|"runs the reservation expiry job"| Core
+    SuperAdmin -->|"administrator accounts, permissions, audit trail"| Dash
+    Scheduler -->|"runs the scheduled jobs"| Core
+    Core -->|"sends the account links after commit"| Mail
 ```
 
-**What this shows.** Four human actors and one operational actor, all outside the boundary. Guests are an actor, not a database row: nothing is stored about a visitor, which is why the diagram places them outside the system box. The storefront and the dashboard are two interfaces onto one backend, not two systems.
+**What this shows.** Four human actors, one operational actor and one external service, all outside the boundary. Guests are an actor, not a database row: nothing is stored about a visitor, which is why the diagram places them outside the system box. The storefront and the dashboard are two interfaces onto one backend, not two systems.
 
-**What is outside the boundary and absent from the diagram.** No payment gateway, no courier integration, no tax authority submission, no email or SMS provider, and no third-party identity provider. Version 1.1 integrates with nothing, which is why the context diagram is small. Adding a payment gateway later would add one node here and one adapter module in the backend; it would not change the rest of the picture.
+**The one integration.** Email is the only outside service ToolHub calls, and it is used for one thing: delivering the password-reset, email-change and self-reactivation links. The send happens after the transaction commits, so a provider failure cannot roll back a token that was already written, and a failure is logged rather than reported to the caller, because the contract answers `202` whether or not delivery succeeds. AD-36 records the decision.
+
+**What is outside the boundary and absent from the diagram.** No payment gateway, no courier integration, no tax authority submission, no SMS provider, and no third-party identity provider. Adding a payment gateway later would add one node here and one adapter module in the backend; it would not change the rest of the picture.
 
 ---
 
@@ -74,7 +78,7 @@ flowchart LR
 
     subgraph server["Application tier (one Django deployment)"]
         direction TB
-        JOB["Reservation expiry job<br/>management command"]
+        JOB["Scheduled jobs<br/>reservation expiry,<br/>quotation expiry"]
         DRF["DRF API layer<br/>routers, views, serializers<br/>authentication, permissions, validation"]
         SVC["Service layer<br/>business rules, transactions,<br/>cross-module calls"]
         ORM["Django ORM<br/>models, migrations, querysets"]
@@ -95,7 +99,7 @@ flowchart LR
 
 **The trust boundary.** It sits between the Axios client and the DRF layer, marked by the tier labels. Everything to the left is untrusted: request bodies, query strings, headers and cookies all arrive as claims until the API has authenticated them, checked the permission, validated the payload and re-read the authoritative values from the database.
 
-**Two things the diagram keeps separate on purpose.** The expiry job enters through the service layer, not through the API, because it is an internal scheduled task with no HTTP request behind it. Product images are not drawn as a tier here: the application writes the files and the web server serves them, which is a deployment concern and appears in Diagram 5.
+**Two things the diagram keeps separate on purpose.** The scheduled jobs enter through the service layer, not through the API, because they are internal tasks with no HTTP request behind them. Two commands run from the host scheduler: one releases lapsed reservations and cancels the orders, one moves lapsed quotations to `EXPIRED`. Product images are not drawn as a tier here: the application writes the files and the web server serves them, which is a deployment concern and appears in Diagram 5.
 
 ---
 
@@ -124,10 +128,11 @@ flowchart LR
         direction TB
         URLs["URL configuration<br/>/api/v1"]
         Views["DRF viewsets and API views"]
-        Perm["Permission classes<br/>IsCustomer, IsAdmin, IsSuperAdmin"]
+        Perm["Permission classes<br/>IsCustomer, IsAdmin, IsSuperAdmin,<br/>PasswordChangeRequired"]
         Ser["Serializers<br/>shape and validation"]
         Services["Service functions<br/>rules and transactions"]
         Selectors["Selectors<br/>read querysets"]
+        Mailer["Mailer<br/>Django SMTP backend,<br/>called after commit"]
         Models["Models<br/>27 tables across 9 modules"]
         URLs --> Views
         Views --> Perm
@@ -135,6 +140,7 @@ flowchart LR
         Views --> Services
         Views --> Selectors
         Services --> Models
+        Services --> Mailer
         Selectors --> Models
     end
 
@@ -143,6 +149,8 @@ flowchart LR
 ```
 
 **What this shows.** The frontend has one place where HTTP happens (the Axios instance) and one module per backend resource above it, so a page never builds a URL by hand. The backend has a fixed request path: URL, view, permission, serializer, service or selector, model. Reads go through selectors, writes go through services. That split is what keeps a rule from being re-implemented in a view.
+
+**The mailer.** Only the accounts services call it, and only from a `transaction.on_commit` callback, so no other module needs to know that email exists. It is drawn inside the application tier because it is application code; the SMTP server it talks to is outside the boundary and appears in Diagrams 1 and 5.
 
 **Why the arrows only go one way.** The frontend imports nothing from the backend and knows nothing about tables. The backend knows nothing about React components, routes or local state. The only contract between them is the JSON API described in `api-architecture.md`.
 
@@ -155,11 +163,11 @@ The nine Django modules and the dependencies allowed between them.
 ```mermaid
 flowchart TB
     ORD["orders<br/>sales_order, sales_order_item"]
-    BILL["billing<br/>invoice, invoice_item, payment"]
+    BILL["billing<br/>invoice, invoice_item, payment,<br/>refund"]
     CART["cart<br/>cart, cart_item"]
     QUOT["quotations<br/>quotation, quotation_item"]
     PROD["products<br/>category, product, product_image"]
-    ACCT["accounts<br/>account, customer_profile, address"]
+    ACCT["accounts<br/>account, customer_profile, address,<br/>session, refresh_token, account_token,<br/>admin_permission, audit_log"]
     CFG["store_settings<br/>store_setting"]
     INV["inventory<br/>inventory, stock_movement"]
     L10N["localization<br/>language, category_translation,<br/>product_translation"]
@@ -183,7 +191,7 @@ flowchart TB
     BILL -.-> ORD
 ```
 
-**What this shows.** Nine modules and the dependencies between them, drawn from the caller to the module it uses. The diagram draws code dependencies only. Foreign keys form a second graph, described in `ERD-architecture-mapping.md` section 6, and a module can sit above another in one graph and below it in the other without either graph containing a cycle. Every solid arrow is a Python import: the module at the tail calls a function or reads a queryset exposed by the module at the head. The graph has no cycle. Each node names the tables the module owns, so the diagram doubles as an ownership map. The exact purpose of each arrow is listed in the dependency table in `backend-modules.md`, and the per-table mapping is in `ERD-architecture-mapping.md`.
+**What this shows.** Nine modules, all 27 tables and the dependencies between them, drawn from the caller to the module it uses. The diagram draws code dependencies only. Foreign keys form a second graph, described in `ERD-architecture-mapping.md` section 6, and a module can sit above another in one graph and below it in the other without either graph containing a cycle. Every solid arrow is a Python import: the module at the tail calls a function or reads a queryset exposed by the module at the head. The graph has no cycle. Each node names every table the module owns, so the diagram doubles as an ownership map and covers all 27 tables: the five credential, permission and audit tables and the `refund` table are shown here, and `backend-modules.md` section 5 lists the same 27 against the same nine modules. The exact purpose of each arrow is listed in the dependency table in `backend-modules.md`, and the per-table mapping is in `ERD-architecture-mapping.md`.
 
 **The one dashed arrow.** `billing` declares its foreign key to the order as a lazy string reference and receives the order object as an argument, so it imports no `orders` code. That is how one invoice points at one order without creating a cycle. The same rule lets `orders` hold a foreign key to `quotation` without importing the quotations module, which is why that data edge is not drawn here.
 
@@ -208,28 +216,33 @@ flowchart TB
         Proxy["Reverse proxy or web server<br/>TLS termination<br/>serves the built React files<br/>proxies /api to the application"]
         WSGI["WSGI server<br/>gunicorn workers"]
         Django["Django application<br/>settings from environment"]
-        Cron["System scheduler<br/>runs management commands"]
+        Cron["System scheduler<br/>runs the two management commands"]
         Media[("Media directory<br/>product images")]
         Proxy -->|"/api/v1"| WSGI
         WSGI --> Django
-        Cron -->|"expiry job"| Django
+        Cron -->|"reservation expiry, quotation expiry"| Django
         Proxy -->|"/media"| Media
         Django -->|"writes image files"| Media
     end
 
     subgraph dbhost["Database host"]
-        PG[("PostgreSQL 16<br/>one database, one schema")]
+        PG[("PostgreSQL 16<br/>one database, one schema,<br/>including Django's cache table")]
+    end
+
+    subgraph mail["Mail provider"]
+        SMTP["SMTP endpoint<br/>credentials from environment"]
     end
 
     Browser -->|"HTTPS 443"| Proxy
     Django -->|"TCP 5432, credentials from environment"| PG
+    Django -->|"SMTP, after commit"| SMTP
 ```
 
-**What this shows.** One origin from the browser's point of view: the built React files and the API are both served through the same proxy, so cookies are first-party and the frontend calls `/api/v1/...` with a relative URL. The Django process is separate from PostgreSQL and reaches it with credentials that come from environment variables. The scheduler runs the reservation expiry command against the same application code.
+**What this shows.** One origin from the browser's point of view: the built React files and the API are both served through the same proxy, so cookies are first-party and the frontend calls `/api/v1/...` with a relative URL. The Django process is separate from PostgreSQL and reaches it with credentials that come from environment variables. The scheduler runs both management commands against the same application code. The application reaches one mail endpoint over SMTP with credentials from the environment; that is the only outbound call the system makes.
 
 **Logical, not physical.** The three boxes may be one virtual machine with a local PostgreSQL, three managed services, or anything in between. Nothing in the architecture depends on that choice, and this phase deliberately does not make it. The distinction matters because the logical view is stable while the physical view is a deployment decision that belongs to a later phase.
 
-**What is missing on purpose.** No load balancer, no read replica, no cache server, no object storage, no container orchestrator. Each of those is a decision with a cost, and the project has no requirement that pays for it yet.
+**What is missing on purpose.** No load balancer, no read replica, no cache server, no object storage, no container orchestrator. Each of those is a decision with a cost, and the project has no requirement that pays for it yet. The rate-limit counters are the one thing that would normally need a cache server: they are counted in Django's database cache, which is a table in the same database, so the count is shared across every application process without a second service (AD-40).
 
 ---
 
@@ -238,6 +251,9 @@ flowchart TB
 - **Names.** Module names match the Django app names in `backend-modules.md`. Table names match `docs/database/database-schema.md`. Actor names match the requirements baseline.
 - **The reservation.** Diagram 4 shows `orders` calling `inventory`, and `key-workflows.md` explains why: placing an order reserves stock and confirming it deducts stock. The two are separate transactions and separate ledger rows.
 - **The invoice.** Diagram 4 shows the invoice being issued by `billing` inside the confirmation transaction started by `orders`. That is the one cross-module call inside a transaction, and it is explained in `backend-modules.md` and in `key-workflows.md`.
+- **Email.** Diagram 1 and Diagram 5 both show the mail endpoint outside the boundary, and Diagram 3 shows the mailer inside the application tier. The three agree with section 9 of `architecture-overview.md` and with AD-36.
+- **Table coverage.** Diagram 4 names all 27 tables across the nine modules, including `session`, `refresh_token`, `account_token`, `admin_permission`, `audit_log` and `refund`. The 17 arrows match the 17 dependencies in `backend-modules.md` section 6.
+- **The rendered image.** `architecture-diagrams.png` was re-rendered for version 1.3 from Diagram 2 with `npx --yes @mermaid-js/mermaid-cli@12.2.0 -i diagram2.mmd -o architecture-diagrams.png -b white --size 4800`, and the result was inspected visually at 4800 by 1367 pixels. Version 12 of the CLI no longer accepts `-w`, the option the database package's finding F4 records; `--size` is the option that sets the longest edge.
 - **Validation.** Every Mermaid block in this package was rendered with Mermaid CLI 12.2.0 during preparation, and every block parses and renders. The rendered high-level diagram was inspected visually for legibility and for agreement with the Mermaid source.
 
-**Package status: Pending Review.**
+**Package status: Approved by the project owner on 10 December 2026.**

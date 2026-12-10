@@ -38,6 +38,28 @@ REGISTER = "docs/use-cases/decision-and-conflict-register.md"
 USECASES = "docs/use-cases/accounts-authentication-use-case-specification.md"
 CHANGEMAP = "docs/use-cases/decision-change-map.md"
 OVERVIEW = "docs/architecture/architecture-overview.md"
+DIAGRAMS = "docs/architecture/system-diagrams.md"
+MODULES = "docs/architecture/backend-modules.md"
+ARCH_API = "docs/architecture/api-architecture.md"
+AUTHZ = "docs/architecture/authentication-authorization.md"
+WORKFLOWS = "docs/architecture/key-workflows.md"
+DECISIONS = "docs/architecture/architecture-decisions.md"
+MAPPING = "docs/architecture/ERD-architecture-mapping.md"
+
+# Every document of the architecture package carries the same package version.
+ARCH_DOCS = [OVERVIEW, DIAGRAMS, MODULES, ARCH_API, AUTHZ, WORKFLOWS, DECISIONS, MAPPING]
+
+# Every document of the API contract package carries the same package version.
+API_DOCS = [API, MODELS, ERRORS, PERMS, "docs/api/api-traceability-matrix.md"]
+
+# Every document of the database package carries the same approval.
+DATABASE_DOCS = [SCHEMA, DICT, ERD]
+
+# Every document of the use case package carries the same approval.
+USE_CASE_DOCS = [
+    "docs/use-cases/README.md", USECASES, REGISTER, CHANGEMAP, PERM_MATRIX,
+    "docs/use-cases/traceability-matrix.md", "docs/use-cases/use-case-diagrams.md",
+]
 
 # Documents that quote the Database ERD renderer recipe. `system-diagrams.md`
 # is deliberately absent: it documents the architecture-diagrams artifact, and
@@ -65,6 +87,15 @@ CHECKS = [
     ("registration", "API-001, UC-AA-01 and the ERD all carry account.password_changed_at"),
     ("api", "Endpoint, model, permission and error-code inventories agree with the counts stated in prose"),
     ("format", "No trailing whitespace, no tabs, and every document ends with exactly one newline"),
+    ("version", "Every document of the architecture and API contract packages states the same package and document version"),
+    ("decisions", "The decision-record count matches the records, and the index lists every record"),
+    ("diagram-tables", "Diagram 4 names every table in the schema inventory, and names no table that is not in it"),
+    ("endpoint-map", "The architecture's endpoint map covers exactly the operations the approved contract defines"),
+    ("mapping-fks", "The cross-module foreign-key list matches its stated count and cites only real foreign keys"),
+    ("mermaid", "Every Mermaid block opens and closes the same number of blocks"),
+    ("status", "Every document of the three packages states the same approval, and no status note still says Pending Review"),
+    ("permissions", "The permission catalogue lists exactly the approved permission codes, and the stated count agrees"),
+    ("schema-revision", "Every dependency row cites the database schema at its current revision"),
 ]
 
 problems = []
@@ -742,6 +773,393 @@ def check_api(lines_by_file):
     return {"operations": total, "models": len(models), "permissions": len(perms), "error_codes": len(errors)}
 
 
+# --------------------------------------------------------------------------
+# Architecture package checks
+# --------------------------------------------------------------------------
+
+METHODS = r"(?:GET|POST|PATCH|PUT|DELETE)"
+HEADER_FIELD = re.compile(r"^\| ([A-Za-z][A-Za-z ]*?) \| (.+?) \|$")
+
+
+def header_fields(lines):
+    fields = {}
+    for line in lines:
+        match = HEADER_FIELD.match(line)
+        if match and match.group(1) not in fields:
+            fields[match.group(1)] = match.group(2).strip()
+    return fields
+
+
+def check_version(lines_by_file):
+    overview = header_fields(lines_by_file[OVERVIEW])
+    version = overview.get("Version")
+    package = overview.get("Package")
+    if not version or not package:
+        problem(OVERVIEW, 1, "version", "the overview does not state a Version and a Package in its header")
+        return
+    if not package.endswith("v" + version):
+        problem(OVERVIEW, 1, "version",
+                f"the header states package {package!r} and version {version!r}, which do not agree")
+    else:
+        count("version")
+    intro = None
+    # A package version may carry a patch number, as 1.3.1 does, so the pattern
+    # the overview states in section 1 is read with an optional third part.
+    for number, line in enumerate(lines_by_file[OVERVIEW], 1):
+        match = re.search(
+            r"entry point to the ToolHub System Architecture Design Package v([0-9]+\.[0-9]+(?:\.[0-9]+)?)",
+            line)
+        if match:
+            intro = (number, match.group(1))
+            break
+    if intro is None:
+        problem(OVERVIEW, 1, "version", "the overview does not name its own package version in section 1")
+    elif intro[1] != version:
+        problem(OVERVIEW, intro[0], "version",
+                f"section 1 calls the package v{intro[1]} while the header says v{version}")
+    else:
+        count("version")
+    for rel in ARCH_DOCS:
+        if rel == OVERVIEW:
+            continue
+        fields = header_fields(lines_by_file[rel])
+        if fields.get("Version") != version:
+            problem(rel, 1, "version",
+                    f"the header states version {fields.get('Version')!r}; the package is at {version!r}")
+        elif fields.get("Package") != package:
+            problem(rel, 1, "version",
+                    f"the header states package {fields.get('Package')!r}; the package is {package!r}")
+        else:
+            count("version")
+    # The contract package is not the architecture package, so its version is
+    # its own; what must hold is that its five documents agree with each other
+    # and that each header's package string carries the version it states.
+    api_version = None
+    for rel in API_DOCS:
+        fields = header_fields(lines_by_file[rel])
+        stated = fields.get("Version")
+        api_package = fields.get("Package")
+        if not stated or not api_package:
+            problem(rel, 1, "version", "the header does not state a Package and a Version")
+            continue
+        if not api_package.endswith("v" + stated):
+            problem(rel, 1, "version",
+                    f"the header states package {api_package!r} and version {stated!r}, which do not agree")
+            continue
+        if api_version is None:
+            api_version = stated
+        if stated != api_version:
+            problem(rel, 1, "version",
+                    f"the header states version {stated!r}; the contract package is at {api_version!r}")
+            continue
+        count("version")
+
+
+def check_decisions(lines_by_file):
+    lines = lines_by_file[DECISIONS]
+    sections = []
+    for number, line in enumerate(lines, 1):
+        match = re.match(r"^## (AD-\d+) ", line)
+        if match:
+            sections.append((number, match.group(1)))
+    stated = header_fields(lines)["Records"]
+    match = re.match(r"(\d+) decision records?$", stated or "")
+    if not match:
+        problem(DECISIONS, 1, "decisions", f"the header does not state a record count ({stated!r})")
+        return
+    if int(match.group(1)) != len(sections):
+        problem(DECISIONS, 1, "decisions",
+                f"the header states {match.group(1)} records; the document defines {len(sections)}")
+    else:
+        count("decisions")
+    index_start, index_end = find_section(lines, r"^## 2\. Index", r"^## 3\. ")
+    indexed = {}
+    for number in range(index_start or 1, index_end or len(lines) + 1):
+        row = cells(lines[number - 1])
+        if row and re.match(r"^AD-\d+$", row[0]):
+            indexed[row[0]] = number
+    defined = {record for _number, record in sections}
+    for record, number in indexed.items():
+        if record not in defined:
+            problem(DECISIONS, number, "decisions", f"the index lists {record}, which has no record")
+        else:
+            count("decisions")
+    for number, record in sections:
+        if record not in indexed:
+            problem(DECISIONS, number, "decisions", f"{record} is defined but missing from the index")
+        else:
+            count("decisions")
+
+
+def check_diagram_tables(schema, lines_by_file):
+    lines = lines_by_file[DIAGRAMS]
+    start, end = find_section(lines, r"^## Diagram 4:", r"^## Diagram 5:")
+    if not start:
+        problem(DIAGRAMS, 1, "diagram-tables", "Diagram 4 was not found")
+        return
+    named = []
+    for number in range(start, end):
+        line = lines[number - 1]
+        match = re.search(r'\["(.*?)\"\]', line)
+        if not match or "<br/>" not in match.group(1):
+            continue
+        parts = [part.strip() for part in re.split(r"<br/>|,", match.group(1))]
+        for part in parts[1:]:
+            if re.match(r"^[a-z][a-z_]*$", part):
+                named.append((number, part))
+    seen = {table for _number, table in named}
+    for table in schema:
+        if table not in seen:
+            problem(DIAGRAMS, start, "diagram-tables", f"Diagram 4 does not name the table {table!r}")
+        else:
+            count("diagram-tables")
+    for number, table in named:
+        if table not in schema:
+            problem(DIAGRAMS, number, "diagram-tables",
+                    f"Diagram 4 names {table!r}, which is not a table in the schema inventory")
+
+
+def check_endpoint_map(lines_by_file):
+    contract = lines_by_file[API]
+    start, end = find_section(contract, r"^## 4\. ", r"^## 5\. ")
+    defined = set()
+    for number in range(start or 1, end or len(contract) + 1):
+        row = cells(contract[number - 1])
+        if len(row) >= 3 and re.match(r"^API-\d{3}$", row[0]) and re.match("^" + METHODS + "$", row[1]):
+            defined.add((row[1], untick(row[2])))
+    arch = lines_by_file[ARCH_API]
+    start, end = find_section(arch, r"^## 9\. ", r"^## 10\. ")
+    if not start:
+        problem(ARCH_API, 1, "endpoint-map", "section 9 of the endpoint map was not found")
+        return
+    mapped = set()
+    rows = 0
+    for number in range(start, end):
+        row = cells(arch[number - 1])
+        if len(row) < 2:
+            continue
+        if not re.match("^" + METHODS + r"(, " + METHODS + ")*$", row[0]):
+            continue
+        path = untick(row[1])
+        if not path or not re.match(r"^[a-z0-9{}/_-]+/$", path):
+            continue
+        rows += 1
+        for method in [part.strip() for part in row[0].split(",")]:
+            mapped.add((method, path))
+    for pair in sorted(defined - mapped):
+        problem(ARCH_API, start, "endpoint-map",
+                f"{pair[0]} {pair[1]} is in the approved contract but not in the endpoint map")
+    for pair in sorted(mapped - defined):
+        problem(ARCH_API, start, "endpoint-map",
+                f"{pair[0]} {pair[1]} is in the endpoint map but not in the approved contract")
+    for pair in sorted(defined & mapped):
+        count("endpoint-map")
+    stated = None
+    for number in range(start, end):
+        match = re.search(r"(\d+) operations across nine modules, in (\d+) rows", arch[number - 1])
+        if match:
+            stated = (number, int(match.group(1)), int(match.group(2)))
+            break
+    if stated is None:
+        problem(ARCH_API, start, "endpoint-map", "the map does not state its operation and row counts")
+    elif stated[1] != len(mapped) or stated[2] != rows:
+        problem(ARCH_API, stated[0], "endpoint-map",
+                f"the map states {stated[1]} operations in {stated[2]} rows; it holds {len(mapped)} in {rows}")
+    else:
+        count("endpoint-map")
+
+
+def check_mapping_fks(schema, lines_by_file):
+    lines = lines_by_file[MAPPING]
+    total_fks = sum(1 for data in schema.values() for column in data["cols"] if column[2])
+    stated = None
+    for number, line in enumerate(lines, 1):
+        match = re.search(r"(\d+) of the (\d+) foreign keys cross a module boundary", line)
+        if match:
+            stated = (number, int(match.group(1)), int(match.group(2)))
+            break
+    if stated is None:
+        problem(MAPPING, 1, "mapping-fks", "the cross-module foreign-key paragraph was not found")
+        return
+    if stated[2] != total_fks:
+        problem(MAPPING, stated[0], "mapping-fks",
+                f"the paragraph counts {stated[2]} foreign keys in total; the schema has {total_fks}")
+    else:
+        count("mapping-fks")
+    cited = []
+    for number in range(stated[0], len(lines) + 1):
+        row = cells(lines[number - 1])
+        if len(row) < 4 or not row[0].startswith("`"):
+            if cited:
+                break
+            continue
+        name = untick(row[0])
+        if "." not in name:
+            break
+        cited.append((number, name))
+    if len(cited) != stated[1]:
+        problem(MAPPING, stated[0], "mapping-fks",
+                f"the paragraph states {stated[1]} cross-module foreign keys; the list holds {len(cited)}")
+    else:
+        count("mapping-fks")
+    for number, name in cited:
+        table, column = name.split(".", 1)
+        data = schema.get(table)
+        if data is None:
+            problem(MAPPING, number, "mapping-fks", f"{name} cites a table that is not in the schema")
+            continue
+        match = [entry for entry in data["cols"] if entry[0] == column]
+        if not match:
+            problem(MAPPING, number, "mapping-fks", f"{name} cites a column that is not in the schema")
+        elif not match[0][2]:
+            problem(MAPPING, number, "mapping-fks", f"{name} is not a foreign key in the schema")
+        else:
+            count("mapping-fks")
+
+
+MERMAID_OPENERS = ("subgraph", "alt", "loop", "opt", "par", "critical", "break", "rect", "box")
+
+
+def check_mermaid(lines_by_file):
+    """Every Mermaid block opens and closes its blocks.
+
+    A full parse needs the renderer; the failure this catches is the common one,
+    an `alt` or a `subgraph` without its `end`, which the renderer rejects and a
+    reader does not notice.
+    """
+    for rel, lines in lines_by_file.items():
+        in_block = False
+        depth = 0
+        start = 0
+        for number, line in enumerate(lines, 1):
+            stripped = line.strip()
+            if stripped == "```mermaid":
+                in_block = True
+                depth = 0
+                start = number
+                continue
+            if in_block and stripped == "```":
+                in_block = False
+                if depth != 0:
+                    problem(rel, start, "mermaid",
+                            f"the Mermaid block opens {depth} block(s) more than it closes")
+                else:
+                    count("mermaid")
+                continue
+            if not in_block:
+                continue
+            head = stripped.split(" ")[0].split("[")[0].split("(")[0]
+            if head in MERMAID_OPENERS:
+                depth += 1
+            elif stripped == "end":
+                depth -= 1
+                if depth < 0:
+                    problem(rel, number, "mermaid", "an `end` closes a block that was never opened")
+                    depth = 0
+
+
+def check_status(lines_by_file):
+    """Both approved packages state one approval, and no document still says Pending Review."""
+    if "Approved" not in (header_fields(lines_by_file[OVERVIEW]).get("Status") or ""):
+        problem(OVERVIEW, 1, "status", "the overview states no approval in its header")
+    else:
+        count("status")
+    for rel in ARCH_DOCS + USE_CASE_DOCS + DATABASE_DOCS:
+        status = header_fields(lines_by_file[rel]).get("Status") or ""
+        if not status:
+            problem(rel, 1, "status", "the header states no Status")
+        elif "Pending" in status or "Approved" not in status:
+            problem(rel, 1, "status", f"the header still reads {status!r}")
+        elif "10 December 2026" not in status:
+            problem(rel, 1, "status", f"the header states an approval without its date ({status!r})")
+        else:
+            count("status")
+        for number, line in enumerate(lines_by_file[rel], 1):
+            if re.match(r"^\*\*(Package|Document) status: .*Pending", line):
+                problem(rel, number, "status", "the closing status line still says Pending Review")
+            elif re.match(r"^\*\*(Package|Document) status: ", line):
+                count("status")
+            if line.startswith(">") and "Status note" in line:
+                if "Pending" in line:
+                    problem(rel, number, "status", "the status note still says Pending Review")
+                else:
+                    count("status")
+
+
+def check_permissions(lines_by_file):
+    """The catalogue and the approved closed set name exactly the same codes."""
+    approved = set()
+    start, end = find_section(lines_by_file[PERMS], r"^### 7\.1 ", r"^### 7\.2 ")
+    for number in range(start or 1, end or len(lines_by_file[PERMS]) + 1):
+        match = re.match(r"^\| `([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)` \|", lines_by_file[PERMS][number - 1])
+        if match:
+            approved.add(match.group(1))
+    if not approved:
+        problem(PERMS, 1, "permissions", "section 7.1 defines no permission code")
+        return
+    catalogue = {}
+    start, end = find_section(lines_by_file[PERM_MATRIX], r"^### 8\.2 ", r"^### 8\.3 ")
+    for number in range(start or 1, end or len(lines_by_file[PERM_MATRIX]) + 1):
+        match = re.match(r"^\| `([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)` \|", lines_by_file[PERM_MATRIX][number - 1])
+        if match:
+            catalogue[match.group(1)] = number
+    for code, number in catalogue.items():
+        if code not in approved:
+            problem(PERM_MATRIX, number, "permissions", f"`{code}` is catalogued but not in the approved set")
+        else:
+            count("permissions")
+    for code in sorted(approved):
+        if code not in catalogue:
+            problem(PERM_MATRIX, 1, "permissions", f"the approved code `{code}` is missing from the catalogue")
+        else:
+            count("permissions")
+    for number, line in enumerate(lines_by_file[PERM_MATRIX], 1):
+        match = re.search(r"closed set is (\d+) codes?", line)
+        if not match:
+            continue
+        if int(match.group(1)) != len(approved):
+            problem(PERM_MATRIX, number, "permissions",
+                    f"states {match.group(1)} codes; the approved set holds {len(approved)}")
+        else:
+            count("permissions")
+
+
+def check_schema_revision(lines_by_file):
+    """Every dependency row cites the database schema at its current revision."""
+    match = re.match(r"(\d+)", header_fields(lines_by_file[SCHEMA]).get("Revision") or "")
+    if not match:
+        problem(SCHEMA, 1, "schema-revision", "the schema header states no revision number")
+        return
+    current = match.group(1)
+    # A dependency row may cite a section instead of a revision; what must never
+    # happen is a row that names a revision other than the current one. Each
+    # package also has to carry the citation somewhere, so a bump cannot leave
+    # both packages silent.
+    cited_in = {"architecture": 0, "use case": 0}
+    for rel in ARCH_DOCS + USE_CASE_DOCS:
+        if rel == CHANGEMAP:
+            continue
+        package = "architecture" if rel in ARCH_DOCS else "use case"
+        for number, line in enumerate(lines_by_file[rel], 1):
+            if not re.match(r"^\| (Depends on|Source|Baseline) \|", line):
+                continue
+            if "database-schema.md" not in line:
+                continue
+            for number_cited in re.findall(r"revision (\d+)", line):
+                if number_cited != current:
+                    problem(rel, number, "schema-revision",
+                            f"cites revision {number_cited}; the schema is at revision {current}")
+                else:
+                    cited_in[package] += 1
+                    count("schema-revision")
+    for package, found in cited_in.items():
+        if not found:
+            problem(SCHEMA, 1, "schema-revision",
+                    f"no document of the {package} package cites the current revision {current}")
+        else:
+            count("schema-revision")
+
+
 def check_format(root, lines_by_file):
     for rel, lines in lines_by_file.items():
         with open(os.path.join(root, rel), "rb") as handle:
@@ -788,6 +1206,15 @@ def main():
     check_seeds(schema, dictionary, lines_by_file)
     check_registration(schema, entities, lines_by_file)
     api = check_api(lines_by_file)
+    check_version(lines_by_file)
+    check_decisions(lines_by_file)
+    check_diagram_tables(schema, lines_by_file)
+    check_endpoint_map(lines_by_file)
+    check_mapping_fks(schema, lines_by_file)
+    check_mermaid(lines_by_file)
+    check_status(lines_by_file)
+    check_permissions(lines_by_file)
+    check_schema_revision(lines_by_file)
     check_format(root, lines_by_file)
 
     if not options.quiet:

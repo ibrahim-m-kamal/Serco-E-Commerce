@@ -4,8 +4,8 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `docs/api/api-error-handling.md` |
-| Package | API Contract Design Package v1.0 |
-| Version | 1.0 |
+| Package | API Contract Design Package v1.1.1 |
+| Version | 1.1.1 |
 | Status | **Approved by the project owner on 9 December 2026, as part of the complete API Contract** |
 | Date | 9 December 2026 |
 | Depends on | `docs/architecture/api-architecture.md` sections 6 and 7, `docs/use-cases/accounts-authentication-use-case-specification.md` section 5.6, `docs/architecture/authentication-authorization.md` sections 5 and 8 |

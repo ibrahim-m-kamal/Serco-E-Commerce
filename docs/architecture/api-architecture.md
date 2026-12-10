@@ -4,10 +4,10 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `api-architecture.md` |
-| Package | System Architecture Design Package v1.1 |
-| Version | 1.1 |
-| Status | **Pending Review** |
-| Date | 9 December 2026 |
+| Package | System Architecture Design Package v1.3.1 |
+| Version | 1.3.1 |
+| Status | **Approved** by the project owner on 10 December 2026 |
+| Date | 9 December 2026, corrected and approved 10 December 2026 |
 | Scope | Preliminary architectural API design, plus the React application that consumes it |
 | Note | This is not an implementation-ready API specification. No serializer, view or URL configuration is written in this phase. |
 
@@ -28,7 +28,7 @@ It is a **preliminary architectural design**. Endpoint paths and payload field n
 | State transitions | A transition is a named action on the resource: `POST /orders/{order_number}/confirm/`. It is not `PATCH /orders/{order_number}/ {"status": "CONFIRMED"}`, because that would let a client choose any status value and would put the transition rules in the serializer. |
 | Identifiers in URLs | Customer documents use their document number (`TH-ORD-2026-000042`), products use their SKU, other resources use their numeric id. Document numbers are unique and are what the customer already sees on screen. |
 | Nested resources | One level only, and only when the child cannot exist without the parent: `/me/addresses/{id}/`, `/orders/{order_number}/payments/`. Deeper nesting is a sign the resource is being addressed by the wrong thing. |
-| Actions that are not CRUD | Allowed as a verb segment when the operation is a real business act: `confirm`, `reject`, `cancel`, `deliver`, `respond`, `convert`, `adjustments`. The list of such segments is closed; a new one is an architecture decision, not a convenience. |
+| Actions that are not CRUD | Allowed as a verb segment when the operation is a real business act: `confirm`, `reject`, `cancel`, `deliver`, `respond`, `convert`, `adjustments`, `approve`, `process`, `merge`, `close`, `reactivate`, `password-reset`. The list of such segments is closed and this is the whole of it; a new one is an architecture decision, not a convenience. |
 | Case | JSON field names are `snake_case`, matching Django and the database. The frontend adapts once, in its API modules, rather than in every component. |
 
 ## 3. Versioning
@@ -47,7 +47,7 @@ Authentication mechanics are described in `authentication-authorization.md`. Thi
 
 | Actor | How the API knows | What it may reach |
 | --- | --- | --- |
-| Guest | No credentials | Public catalog reads and the language list. No prices, no stock, no server-side cart, no orders. A browser-side cart needs no endpoint. |
+| Guest | No credentials | Public catalog reads and the language list, and the two unauthenticated account endpoints (`auth/password/reset/` and `auth/reactivate/`). No prices, no stock quantities: `availability` only. No server-side cart and no orders. A browser-side cart needs no endpoint. |
 | Customer | A valid access token whose account has `role = CUSTOMER` | Own profile, own addresses, own cart, own orders, own quotations, own invoices, and the refunds recorded on those orders. |
 | Admin | A valid access token whose account has `role = ADMIN` and `is_staff` | Everything a customer may reach, plus the administrative operations the Admin baseline and that administrator's `admin_permission` rows allow, on catalog, inventory, orders, quotations, billing, refunds, customers, settings and the audit trail. |
 | Super Admin | Admin with `is_superuser = true` | Everything an Admin may reach, plus creating and suspending administrator accounts, writing their permissions, triggering a password reset for an administrator, and every capability the catalogue contains. |
@@ -60,7 +60,7 @@ Authentication mechanics are described in `authentication-authorization.md`. Thi
 | `auth/refresh/` and `auth/logout/` | Refresh cookie | The cookie is sent by the browser; the client adds `X-Requested-With: XMLHttpRequest` | Required: the request must carry an allowed `Origin` (or `Referer`) and the custom header, and the cookie is `SameSite=Lax` |
 | `auth/login/` and `auth/register/` | None yet | JSON body | Required: the same origin and custom-header checks, because otherwise another site can sign a victim into an account it controls |
 
-A `401` from an endpoint carrying a Bearer token means the access token is missing or expired; the client refreshes once and replays the request. A `401` from `auth/refresh/` means the session is gone, and the client signs the user in again. The error codes are `NOT_AUTHENTICATED`, `TOKEN_EXPIRED` and `REFRESH_INVALID`, so the client never has to guess which case it is in.
+A `401` from an endpoint carrying a Bearer token means the access token is missing, unusable or expired; the client refreshes once and replays the request. A `401` from `auth/refresh/` means the session is gone, and the client signs the user in again. The codes follow the approved error catalogue: `AUTHENTICATION_REQUIRED` when no credential was sent, `NOT_AUTHENTICATED` when one was sent and cannot be used, `TOKEN_EXPIRED` when it was valid and has expired, `REFRESH_INVALID` when the refresh token is unknown, revoked or replayed, and `SESSION_INVALID` when the session itself is gone. The client branches on the code, so it never has to guess which case it is in.
 
 Three rules apply to every endpoint and are not repeated in the endpoint map:
 
@@ -89,7 +89,7 @@ Three rules apply to every endpoint and are not repeated in the endpoint map:
 
 **Language.** The client sends `Accept-Language: ar` or `en`. An optional `?lang=` query parameter overrides it, which is what the language switch uses when the user changes language without reloading. The response sets `Content-Language` to the language actually used, after the fallback chain in `localization`. Translated text appears under plain field names (`name`, `description`), not as a map of languages, so a component never has to know about translation rows.
 
-**Field selection by role.** The same endpoint returns different fields depending on who asks. `GET /api/v1/products/` returns price and available quantity to an authenticated customer and omits both fields entirely for a guest. Omission, not null, so a component cannot render a zero price by accident.
+**Field selection by role.** The same endpoint returns different fields depending on who asks. `GET /api/v1/products/` returns price, currency and available quantity to an authenticated customer. A guest receives none of those three and receives `availability` instead, `IN_STOCK` or `OUT_OF_STOCK`, which is a derived label rather than a quantity. Omission, not null, so a component cannot render a zero price by accident, and a guest can still tell whether a product can be bought (`API-031`, `RB-11`).
 
 **What the server never accepts from the client.** Prices, totals, VAT amounts, shipping fees, stock quantities, status values, role or privilege fields, document numbers, and customer identifiers on a create. If a payload contains one of these, the serializer rejects it as an unknown field.
 
@@ -114,17 +114,19 @@ Every error uses one shape, produced by a single DRF exception handler so that n
 | 200 | Successful read, update or action | none |
 | 201 | A resource was created | none |
 | 204 | Success with no body: delete, sign out, password change | none |
-| 400 | The request is malformed or fails field validation | `VALIDATION_ERROR` |
-| 401 | No session, or the session expired | `AUTHENTICATION_REQUIRED` |
-| 403 | Authenticated but not allowed, including a wrong role | `PERMISSION_DENIED` |
+| 400 | The request is malformed, fails field validation, or carries an unusable token | `VALIDATION_ERROR`, `TOKEN_INVALID`, `AUDIT_RANGE_TOO_LARGE` |
+| 401 | No credential, an unusable one, or an expired one | `AUTHENTICATION_REQUIRED`, `NOT_AUTHENTICATED`, `TOKEN_EXPIRED`, `SESSION_INVALID`, `INVALID_CREDENTIALS` |
+| 403 | Authenticated but not allowed, including a wrong role, an inactive account, a business account awaiting approval, or an unpassed password gate | `PERMISSION_DENIED`, `ACCOUNT_INACTIVE`, `BUSINESS_NOT_APPROVED`, `REACTIVATION_NOT_PERMITTED`, `PASSWORD_CHANGE_REQUIRED`, `PAYMENT_NOT_PERMITTED` |
 | 404 | The resource does not exist or is not this customer's | `NOT_FOUND` |
 | 405 | Method not allowed on this path | `METHOD_NOT_ALLOWED` |
-| 409 | The request conflicts with the current state of the data | `INSUFFICIENT_STOCK`, `ORDER_STATE_CONFLICT`, `RESERVATION_EXPIRED`, `QUOTATION_EXPIRED`, `CART_EMPTY`, `INVALID_TRANSITION` |
+| 409 | The request conflicts with the current state of the data | `INSUFFICIENT_STOCK`, `ORDER_STATE_CONFLICT`, `PAYMENT_ALREADY_RECORDED`, `RESERVATION_EXPIRED`, `QUOTATION_EXPIRED`, `QUOTATION_STATE_CONFLICT`, `CART_EMPTY`, `INVALID_TRANSITION`, `ACCOUNT_STATE_CONFLICT`, `OBLIGATIONS_PENDING`, `SELF_TARGET_FORBIDDEN`, `LAST_SUPER_ADMIN`, `REFUND_EXCEEDS_BALANCE`, `PAYMENT_NOT_REFUNDABLE`, `REFUND_STATE_CONFLICT` |
 | 415 | Wrong content type | `UNSUPPORTED_MEDIA_TYPE` |
 | 429 | Throttled | `THROTTLED` |
 | 500 | Unexpected server error | `SERVER_ERROR` |
 
 **Why 409 and not 400 for stock and state conflicts.** The request is well formed; it is the world that disagrees. The distinction lets the frontend show "this product is no longer available" instead of a field error under the quantity box, and it keeps the business conflict visible in the logs.
+
+This table is a summary. The approved catalogue in `docs/api/api-error-handling.md` holds all 48 codes with their status, their meaning and the operations that raise them, and it is the register of record: a code that is not in that table is not part of the API.
 
 **What an error never contains.** A stack trace, a SQL fragment, a table or column name, a Python exception message, or another customer's data. `DEBUG` is off in production, and the exception handler logs the detail on the server while returning the generic shape above.
 
@@ -177,9 +179,12 @@ The mechanism is approved hybrid JWT, described in `authentication-authorization
 | POST | `auth/password/reset/confirm/` | Set a new password from a reset link | Anyone with a token | No | Body: token, new password. 204. The token is consumed conditionally inside the transaction, the password is set, every session is revoked with `PASSWORD_RESET` and `token_version` is raised. 400 with `TOKEN_INVALID` for an unknown, consumed, expired or wrong-purpose token. |
 | POST | `auth/email/change/` | Request a change of the login address | Any signed-in | Bearer | Body: new email, current password. 202. Writes one `account_token` with the `EMAIL_CHANGE` purpose, the new address in `payload`, valid for 15 minutes (`AQ-16`), and emails the link to the new address. The address is not changed yet. |
 | POST | `auth/email/change/confirm/` | Confirm the new login address | Anyone with a token | No | Body: token only. 204. The address is taken from the token row, never from the body, then every session is revoked with `EMAIL_CHANGED` and `token_version` is raised. 400 with `TOKEN_INVALID` for an unknown, consumed, expired or wrong-purpose token. |
-| GET | `auth/me/` | Current identity, role and language | Any signed-in | Bearer | 200 with id, email, name, role, is_superuser, customer_type, preferred language. The frontend calls it after a refresh on page load, because the access token lives in memory and does not survive a reload. |
+| GET | `auth/me/` | Current identity, role, state and language | Any signed-in | Bearer | 200 with id, email, name, `role`, `status`, `is_superuser`, `must_change_password`, customer_type and preferred language, read from the row on every call rather than from the token (`API-012`). The frontend calls it after a refresh on page load, because the access token lives in memory and does not survive a reload, and it routes an administrator whose `must_change_password` is true to the change screen. This endpoint is one of the four the password gate exempts. |
 | POST | `auth/password/change/` | Change own password | Any signed-in | Bearer | Body: current password, new password. 204. Every session of the account is revoked and the token version is raised, so every existing access token stops working. The device that made the change signs in again. |
+| POST | `auth/reactivate/` | Restore a closed account, in two calls | Former customer | No | Body: email, password, and `confirm`. With `confirm: false` the password is verified, a `SUSPENDED` account or one an administrator closed answers `403 REACTIVATION_NOT_PERMITTED`, a `REACTIVATION` purpose `account_token` is written and emailed, and no state changes: 200 with the account preview. With `confirm: true` the body also carries the token; the token is consumed, the account becomes `ACTIVE`, `token_version` is raised, the change is audited as `ACCOUNT_REACTIVATED_BY_CUSTOMER`, and no session is issued, so the customer signs in afterwards. A wrong password is a generic 401 `INVALID_CREDENTIALS`; a missing, expired, consumed or wrong-purpose token is 400 `TOKEN_INVALID`. Rate limited per address and per IP. |
 | POST | `auth/admin/{id}/password-reset/` | Trigger a reset for an administrator | Super Admin | Bearer | No body. 202. Writes an `account_token` with `requested_by_id` set to the caller and emails the link to the address on the account. The administrator never sees or chooses the password, and the action is audited as `PASSWORD_RESET_BY_ADMIN`. |
+
+**The password-change gate.** Every authenticated operation answers `403 PASSWORD_CHANGE_REQUIRED` while the account's `must_change_password` is true, except the four the contract exempts: `API-004` (sign out of this device), `API-009` (set a new password from a reset link), `API-012` (`auth/me/`) and `API-013` (change own password). The gate is one DRF permission class, `PasswordChangeRequired`, listed in `DEFAULT_PERMISSION_CLASSES` after `IsAuthenticated`, so no view can forget it and a new endpoint is covered the day it is written. The four exemptions are declared on those four views and nowhere else. It is a permission class rather than middleware because it needs the authenticated user and the resolved view, and rather than an authentication class because it is an authorization rule, not a way of establishing identity (AD-39).
 
 ### 9.2 Profile and addresses
 
@@ -190,6 +195,7 @@ The mechanism is approved hybrid JWT, described in `authentication-authorization
 | GET, PATCH, DELETE | `me/addresses/{id}/` | Read, edit or delete one address | Customer owner | Yes | 404 for another customer's address. Deleting a default promotes another address or leaves none. |
 | POST | `me/business-application/` | Submit or resubmit a business application | Customer | Yes | Body: company name, tax registration number, commercial register number, contact person name and at least one of phone or email. Sets `customer_type = BUSINESS` and `approval_status = PENDING_REVIEW`, or returns a `REJECTED` application to `PENDING_REVIEW` and clears the reviewer fields. 409 if the profile is already `APPROVED`. |
 | GET | `me/business-application/` | Read own approval state | Customer | Yes | 200 with `approval_status`, `reviewed_at` and, when rejected, `rejection_reason`. It does not return the reviewer's identity. |
+| POST | `me/close/` | Close own account | Customer | Yes | Body: current password. 204. Refused with `409 OBLIGATIONS_PENDING` while a `PENDING_REVIEW` order or an unpaid invoice exists, naming the document; the endpoint never cancels an order on its own. On success `status = DEACTIVATED`, every session is revoked with `ACCOUNT_DEACTIVATED`, `token_version` is raised and the closure is audited. A customer closed this way returns only through `auth/reactivate/`. |
 
 ### 9.3 Catalog
 
@@ -225,6 +231,7 @@ The mechanism is approved hybrid JWT, described in `authentication-authorization
 | POST | `cart/items/` | Add a product, or raise its quantity | Customer | Yes | Body: sku, quantity. Refuses an inactive product and a non-positive quantity. 201 with the updated cart. |
 | PATCH | `cart/items/{id}/` | Set a quantity | Customer | Yes | Body: quantity. 404 for a line in another customer's cart. |
 | DELETE | `cart/items/{id}/` | Remove a line | Customer | Yes | 204 with the updated cart summary in the header count, or 200 with the cart. One of the two, fixed during implementation. |
+| POST | `cart/merge/` | Merge the browser guest cart into the stored cart | Customer | Yes | Body: a list of SKU and quantity pairs only; a price or a stock figure in the body is rejected as an unknown field. One transaction: locks the cart and its lines, re-reads every product, drops an inactive or unavailable line and reports it by SKU, sums a duplicate, caps every quantity at the available quantity, and prices every line at the current catalog price. 200 with the merged cart. Called once at sign in and after registration. |
 
 ### 9.6 Orders
 
@@ -258,7 +265,7 @@ The mechanism is approved hybrid JWT, described in `authentication-authorization
 | GET | `invoices/{invoice_number}/` | Invoice detail with lines | Owner or Admin | Yes | The snapshotted amounts, the billed party details and the seller details, exactly as issued. |
 | GET | `invoices/{invoice_number}/pdf/` | Download or print the invoice | Owner or Admin | Yes | `application/pdf`, rendered from the stored rows after the transaction that issued it. A voided invoice renders with the void marking. |
 | GET | `orders/{order_number}/payments/` | Payment attempts for an order | Owner or Admin | Yes | Method, amount, status, timestamps. |
-| POST | `orders/{order_number}/payments/` | Record a simulated payment | Customer (`SIMULATED_CARD`), Admin (`CASH_ON_DELIVERY`, `BANK_TRANSFER`) | Yes | Body: method, amount defaulting to the order total. Records the attempt, simulates the outcome and rolls up `payment_status`. 201 with the payment. No card data is accepted, and any card-like field is rejected. |
+| POST | `orders/{order_number}/payments/` | Record a simulated payment | Customer (`SIMULATED_CARD`), Admin (`CASH_ON_DELIVERY`, `BANK_TRANSFER`) | Yes | Body: method, amount defaulting to the order total. Allowed only against a `CONFIRMED` or `DELIVERED` order, which is the order that already has an invoice: `PENDING_REVIEW` and `CANCELLED` answer `409 ORDER_STATE_CONFLICT`, and a second successful payment on the same order answers `409 PAYMENT_ALREADY_RECORDED` (`AQ-01`, `API-065`). Records the attempt, simulates the outcome and rolls up `payment_status`. 201 with the payment. No card data is accepted, and any card-like field is rejected. |
 | GET | `payments/{payment_id}/refunds/` | Refunds recorded against one payment | Owner or Admin | Yes | Refund number, amount, status, reason, requester and processor, newest first. The customer sees the reason and the amount; the internal note is omitted from a customer response. |
 | POST | `payments/{payment_id}/refunds/` | Request a refund | Admin | Yes | Body: amount, reason, internal note, idempotency key. Full or partial, several per payment, never above the remaining balance. 201 with a `PENDING` refund; 409 with `REFUND_EXCEEDS_BALANCE` naming the remaining figure; 409 with `PAYMENT_NOT_REFUNDABLE` if the payment is not completed; a repeat with the same key returns the original refund with 200. |
 | POST | `refunds/{refund_number}/process/` | Complete, fail or reject a refund | Admin | Yes | Body: outcome (`COMPLETE`, `FAIL`, `REJECT`) and a failure reason where required. Only `COMPLETE` increments `payment.refunded_amount` and moves the payment and order statuses. 200 with the refund and the recomputed payment status. |
@@ -270,17 +277,18 @@ The mechanism is approved hybrid JWT, described in `authentication-authorization
 | GET | `admin/dashboard/summary/` | Counts for the dashboard | Admin | Yes | Pending orders, pending RFQs, low-stock products, unpaid confirmed orders, revenue totals for the current month. Computed by query, never stored. |
 | GET | `customers/` | Customer list and search | Admin | Yes | Account and profile summary, customer type, active flag, order count. |
 | GET | `customers/{id}/` | Customer detail | Admin | Yes | Profile, company fields, addresses count, recent orders and RFQs. |
-| PATCH | `customers/{id}/` | Change a customer's account state | Admin | Yes | Body: `status`, one of `ACTIVE`, `SUSPENDED` or `DEACTIVATED`, with a reason. Every live session of the account is revoked and `token_version` is raised, and the change is audited with the previous and new state. There is no delete. |
+| PATCH | `customers/{id}/` | Change a customer's account state | Admin for suspension and deactivation, Super Admin for reactivation | Yes | Body: `status`, one of `ACTIVE`, `SUSPENDED` or `DEACTIVATED`, with a reason. Suspension and deactivation need `customers.deactivate`. Reactivation is Super Admin only and only from `SUSPENDED`; a customer who closed their own account returns through `auth/reactivate/` and nowhere else (`API-072`, `permission-matrix.md` section 5.2, A-17). Every live session of the account is revoked and `token_version` is raised, and the change is audited with the previous and new state. There is no delete. |
 | GET | `admin/business-applications/` | The business review queue | Admin | Yes | Pending applications, oldest submission first, with the company fields and the customer. Filterable by approval state. |
 | POST | `admin/business-applications/{id}/approve/` | Approve a business application | Admin | Yes | 200. Sets `APPROVED` with `reviewed_by_id` and `reviewed_at`. Audited with the previous and new state. |
 | POST | `admin/business-applications/{id}/reject/` | Reject a business application | Admin | Yes | Body: reason, required. Sets `REJECTED` with the reviewer, the time and the reason. A rejected registration keeps the business profile; a rejected upgrade returns the profile to `INDIVIDUAL` and clears the company fields. |
 | GET, PUT | `admin/accounts/{id}/permissions/` | Read or replace an administrator's permissions | Super Admin | Yes | GET returns the baseline, the `ALLOW` rows and the `DENY` rows with the effective set resolved. PUT replaces the rows for the named capabilities; every change is audited, and a code outside the catalogue or a grant naming its own holder is refused with 400. |
-| GET | `admin/audit-log/` | Read the audit trail | Admin | Yes | Cursor paged. Filters: actor, action, target type, target id, outcome, date range. Read-only: there is no endpoint that writes, updates or deletes a row. |
+| GET | `admin/audit-log/` | Read the audit trail | Admin holding `audit.read` | Yes | Cursor paged. Filters: actor, action, target type, target id, outcome, date range. A range wider than 90 days answers `400 AUDIT_RANGE_TOO_LARGE`. Read-only: there is no endpoint that writes, updates or deletes a row, and every read is itself audited as `AUDIT_LOG_READ`. |
 | GET, POST | `admin/accounts/` | List or create administrator accounts | Super Admin | Yes | Creating an account writes `role = ADMIN` and `is_staff = true`. This is the only endpoint in the system that may do so. |
+| PATCH | `admin/accounts/{id}/` | Suspend or reinstate an administrator | Super Admin | Yes | Body: `status`, `SUSPENDED` or `ACTIVE`. Suspending the caller's own account answers `409 SELF_TARGET_FORBIDDEN`, and suspending the last active Super Admin answers `409 LAST_SUPER_ADMIN`. Suspension revokes every session of the target with `ADMIN_REVOKED` and raises its `token_version`; reinstatement restores the account and its permission rows, never its sessions. Audited as `ADMIN_STATUS_CHANGED` (`API-078`). |
 | GET, PATCH | `admin/settings/` | Read or update store settings | Admin | Yes | VAT rate, shipping fee, currency, default language, reservation window, seller details. Changes affect new documents only. |
 | GET | `health/` | Liveness check | Anyone | No | 200 with a minimal body. Used by the deployment, not by the frontend. |
 
-**Count.** 80 operations across nine modules, in 73 rows of which 67 carry one method, five carry two and one carries three. The API contract phase adds four operations the map lacks, for 84, and `docs/api/api-contract-specification.md` section 4 is the register of record. Every one of them maps to a module in `backend-modules.md` and to tables in `ERD-architecture-mapping.md`. Nothing in the map invents a feature that the requirements baseline does not contain.
+**Count.** 84 operations across nine modules, in 77 rows of which 71 carry one method, five carry two and one carries three. This is the whole approved contract, including the four operations the contract added to the original map: `auth/reactivate/`, `me/close/`, `cart/merge/` and `PATCH admin/accounts/{id}/`. `docs/api/api-contract-specification.md` section 4 is the register of record. Every operation maps to a module in `backend-modules.md` section 8 and to tables in `ERD-architecture-mapping.md`. Nothing in the map invents a feature that the requirements baseline does not contain.
 
 ## 10. Idempotency and duplicate requests
 
@@ -307,8 +315,12 @@ Recommended, and cheap because DRF ships the classes:
 | Refresh | 30 per minute per account | A refresh loop is a bug, and a replayed token is an attack |
 | Payment creation | 10 per minute per user | A simulated payment has no cost, but a loop should still be visible |
 | Refund creation | 20 per hour per administrator | A refund is a money operation, and a runaway loop is expensive |
+| Password reset request | 3 per hour per address, 10 per hour per IP | Each request writes a token and sends a message; a loop is both an abuse and a cost |
+| Self-reactivation | 5 per hour per address, 10 per hour per IP | The endpoint verifies a password without a session, so it is guessed at like sign in |
 
 Limits are configuration, not code, and they are tuned from logs rather than guessed twice.
+
+**Where the counters live.** DRF's throttling classes count in the cache the project configures. That cache is Django's database cache, so every counter is a row in a table inside the same PostgreSQL database, shared by every application process, and no cache server, broker or second service is added. This keeps the approved decision that the deployment runs one Django process group and one database (AD-23) while still counting across processes. The cache table is Django infrastructure created by `manage.py createcachetable`, not a business table: it is not part of the approved 27-table schema, no module reads it, and nothing in a document or a workflow depends on its contents (AD-40).
 
 ## 12. Frontend architecture
 
@@ -333,10 +345,13 @@ frontend/
 │   │   ├── quotations.js  invoices.js  payments.js  admin.js
 │   ├── features/
 │   │   ├── catalog/  product/  cart/  checkout/  orders/
-│   │   ├── quotations/  invoices/  account/  auth/
+│   │   ├── quotations/  invoices/
+│   │   ├── auth/                   # sign in, register, reset, reactivate
+│   │   ├── account/                # profile, addresses, security, business
 │   │   └── admin/
 │   │       ├── dashboard/  products/  inventory/  orders/
-│   │       └── quotations/  invoices/  customers/  settings/
+│   │       ├── quotations/  invoices/  customers/  settings/
+│   │       └── accounts/  applications/  audit/  refunds/
 │   ├── components/
 │   │   ├── layout/  ui/  forms/  feedback/
 │   ├── context/                    # AuthContext, LocaleContext, CartContext
@@ -353,8 +368,10 @@ frontend/
 
 | Area | Routes |
 | --- | --- |
-| Storefront | `/`, `/products`, `/products/:sku`, `/categories/:id`, `/cart`, `/checkout`, `/orders`, `/orders/:orderNumber`, `/quotations`, `/quotations/:quotationNumber`, `/invoices`, `/invoices/:invoiceNumber`, `/account`, `/account/addresses`, `/signin`, `/register` |
-| Dashboard | `/admin`, `/admin/products`, `/admin/products/:sku`, `/admin/inventory`, `/admin/orders`, `/admin/orders/:orderNumber`, `/admin/quotations`, `/admin/quotations/:quotationNumber`, `/admin/invoices`, `/admin/customers`, `/admin/settings` |
+| Storefront | `/`, `/products`, `/products/:sku`, `/categories/:id`, `/cart`, `/checkout`, `/orders`, `/orders/:orderNumber`, `/quotations`, `/quotations/:quotationNumber`, `/invoices`, `/invoices/:invoiceNumber`, `/account`, `/account/addresses`, `/account/security`, `/account/business`, `/account/close`, `/signin`, `/register`, `/forgot-password`, `/reset-password/:token`, `/reactivate` |
+| Dashboard | `/admin`, `/admin/products`, `/admin/products/:sku`, `/admin/inventory`, `/admin/orders`, `/admin/orders/:orderNumber`, `/admin/quotations`, `/admin/quotations/:quotationNumber`, `/admin/invoices`, `/admin/customers`, `/admin/customers/:id`, `/admin/refunds`, `/admin/applications`, `/admin/accounts`, `/admin/accounts/:id`, `/admin/audit-log`, `/admin/settings` |
+
+**Every approved operation has a screen.** The routes above are the whole surface the API needs: `/forgot-password` and `/reset-password/:token` exercise the reset pair, `/account/security` holds the password change, the email change, the session list and the sign-out-everywhere action, `/account/close` holds the closure, `/reactivate` holds the two calls of the reactivation, `/account/business` holds the application and its status, and on the dashboard `/admin/accounts` and `/admin/accounts/:id` hold administrator creation, status and permissions, `/admin/applications` holds the business review queue, `/admin/audit-log` holds the trail, `/admin/refunds` holds the refund queue and `/admin/customers/:id` holds the customer state change. A screen that calls no endpoint, or an endpoint no screen reaches, is a defect in review.
 
 **Route protection is a convenience.** A `RequireRole` wrapper reads the session context and redirects a signed-out visitor to sign in, or a customer away from `/admin`. It exists so the user does not see a broken screen. It is not security: every one of those screens calls an endpoint that enforces the same rule, and the API is what refuses.
 
@@ -362,13 +379,13 @@ frontend/
 
 | Kind of state | Where it lives | Why |
 | --- | --- | --- |
-| Session and role | `AuthContext`, filled once from `auth/session/` | Needed by the header, the route guards and every page |
+| Session and role | `AuthContext`, filled once from `auth/me/` | Needed by the header, the route guards and every page. `must_change_password` comes from the same call and sends a new administrator to the change screen |
 | Language and direction | `LocaleContext`, persisted in local storage and, for a signed-in customer, in the profile | Drives `dir`, the stylesheet and the `Accept-Language` header |
 | Cart summary count | `CartContext`, refreshed after a cart change | Shown in the header on every page |
 | Page data | Local state inside the page, fetched by a hook | One page's data is not another page's concern |
 | Form state | Local state in the form component | A form is not global |
 
-**No state library in v1.0.** Redux or a similar store would add a second place where the same value lives, and this application has exactly three global values. If the team later finds itself passing props through four levels, or duplicating fetch logic across ten screens, a server-state library (React Query) is the right next step, because the problem it solves is caching and refetching, not global state. That decision is recorded as O7 in `architecture-overview.md` and is not needed now.
+**No state library in v1.0.** Redux or a similar store would add a second place where the same value lives, and this application has exactly three global values. If the team later finds itself passing props through four levels, or duplicating fetch logic across ten screens, a server-state library (React Query) is the right next step, because the problem it solves is caching and refetching, not global state. That decision is recorded as O7 in `architecture-overview.md`, accepted as AD-21, and the library is not needed now.
 
 ### 12.4 Localization and direction
 
@@ -405,9 +422,9 @@ frontend/
 1. Send a price, a total, a status, a role or a customer identifier on a create or update request.
 2. Treat a hidden button or a guarded route as a permission.
 3. Cache a document's amounts and re-post them. The server recomputes.
-4. Show a stock figure to a guest, even if one arrives from an older response.
+4. Show a stock quantity to a guest, even if one arrives from an older response. A guest sees `availability` and nothing else about stock.
 5. Build a URL by string concatenation outside `api/`.
 6. Swallow an error and render an empty list, which hides a failure as "no data".
 7. Store the access token in `localStorage`, `sessionStorage` or a readable cookie, or keep a refresh token in JavaScript at all.
 
-**Package status: Pending Review.**
+**Package status: Approved by the project owner on 10 December 2026.**

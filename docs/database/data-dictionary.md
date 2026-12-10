@@ -6,7 +6,7 @@
 | Document | data-dictionary.md |
 | Design version | 1.2 |
 | Revision | 5, version 1.2: the session, the audit trail, per-administrator permissions, the account verification token, three account states, the token version and business approval. Revision 4, version 1.1: hybrid JWT authentication with refresh-token rotation and reuse detection, refunds as their own records, and the wider payment statuses. Revision 3 covered quotation conversion, privilege escalation, cart ownership, e-invoicing out of scope, contact person and VAT at 14 percent; revision 2 covered stock reservation, seller details and the order lifecycle |
-| Status | **Pending Review** |
+| Status | **Approved** by the project owner on 10 December 2026 |
 | Tables documented | 27 |
 | Columns documented | 324 |
 
@@ -1026,7 +1026,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 | `account_id` | `BIGINT` | The administrator this row applies to. | `7` | Required; always an `ADMIN` account. | FK to `account.id` (ON DELETE CASCADE) |
 | `permission_code` | `VARCHAR(60)` | Code of the capability, from the catalogue defined in code. | `refund.approve` | Required; lower case, a resource optionally followed by an action; unique per administrator. |  |
 | `effect` | `VARCHAR(5)` | `ALLOW` adds beyond the baseline, `DENY` removes from it. | `DENY` | CHECK: value in ('ALLOW','DENY'). |  |
-| `granted_by_id` | `BIGINT` | Super Admin who wrote the row. | `1` | Nullable; must differ from `account_id`. | FK to `account.id` (ON DELETE SET NULL) |
+| `granted_by_id` | `BIGINT` | Super Admin who wrote the row. | `1` | Required; must differ from `account_id`. | FK to `account.id` (ON DELETE RESTRICT) |
 | `reason` | `VARCHAR(500)` | Why the grant or denial exists. | `Covers refunds while the billing lead is on leave.` | Nullable. |  |
 | `created_at` | `TIMESTAMPTZ` | Row creation timestamp (UTC). | `2026-12-09 10:00:00+02` | Set by the database on insert. |  |
 | `updated_at` | `TIMESTAMPTZ` | Last modification timestamp (UTC). | `2026-12-09 10:00:00+02` | Set on insert and refreshed on every update. |  |
