@@ -4,8 +4,8 @@
 | --- | --- |
 | Project | ToolHub (Serco E-Commerce) |
 | Document | `docs/api/api-authentication-authorization.md` |
-| Package | API Contract Design Package v1.0 |
-| Version | 1.0 |
+| Package | API Contract Design Package v1.1.1 |
+| Version | 1.1.1 |
 | Status | **Approved by the project owner on 9 December 2026, as part of the complete API Contract** |
 | Date | 9 December 2026 |
 | Depends on | `docs/architecture/authentication-authorization.md`, `docs/use-cases/permission-matrix.md`, `docs/database/database-schema.md` sections 3.1, 3.24, 3.25 and 3.26, `docs/architecture/api-architecture.md` sections 4 and 5 |
