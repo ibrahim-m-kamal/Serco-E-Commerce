@@ -103,15 +103,15 @@ Checks 3 and 4 are why revoking a session stops an access token immediately, eve
 | API-026 | `GET languages/` | Y | Y | Y | Y | Y | AllowAny |
 | API-027 | `GET categories/` | Y | Y | Y | Y | Y | AllowAny |
 | API-028 | `GET categories/{id}/` | Y | Y | Y | Y | Y | AllowAny |
-| API-029 | `POST categories/` | N | N | N | Y | Y | IsAdmin + catalog.write |
-| API-030 | `PATCH categories/{id}/` | N | N | N | Y | Y | IsAdmin + catalog.write |
+| API-029 | `POST categories/` | N | N | N | Y | Y | IsAdmin + catalog.manage |
+| API-030 | `PATCH categories/{id}/` | N | N | N | Y | Y | IsAdmin + catalog.manage |
 | API-031 | `GET products/` | Y | Y | Y | Y | Y | AllowAny; field selection by role |
 | API-032 | `GET products/{sku}/` | Y | Y | Y | Y | Y | AllowAny; field selection by role |
-| API-033 | `POST products/` | N | N | N | Y | Y | IsAdmin + catalog.write |
-| API-034 | `PATCH products/{sku}/` | N | N | N | Y | Y | IsAdmin + catalog.write |
-| API-035 | `POST products/{sku}/images/` | N | N | N | Y | Y | IsAdmin + catalog.write |
-| API-036 | `PATCH products/{sku}/images/{id}/` | N | N | N | Y | Y | IsAdmin + catalog.write |
-| API-037 | `DELETE products/{sku}/images/{id}/` | N | N | N | Y | Y | IsAdmin + catalog.write |
+| API-033 | `POST products/` | N | N | N | Y | Y | IsAdmin + catalog.manage |
+| API-034 | `PATCH products/{sku}/` | N | N | N | Y | Y | IsAdmin + catalog.manage |
+| API-035 | `POST products/{sku}/images/` | N | N | N | Y | Y | IsAdmin + catalog.manage |
+| API-036 | `PATCH products/{sku}/images/{id}/` | N | N | N | Y | Y | IsAdmin + catalog.manage |
+| API-037 | `DELETE products/{sku}/images/{id}/` | N | N | N | Y | Y | IsAdmin + catalog.manage |
 | API-038 | `GET inventory/` | N | N | N | Y | Y | IsAdmin + inventory.read |
 | API-039 | `GET inventory/{sku}/` | N | N | N | Y | Y | IsAdmin + inventory.read |
 | API-040 | `POST inventory/{sku}/adjustments/` | N | N | N | Y | Y | IsAdmin + inventory.adjust |
@@ -141,7 +141,7 @@ Checks 3 and 4 are why revoking a session stops an access token immediately, eve
 | API-064 | `GET orders/{order_number}/payments/` | N | O | O | Y | Y | IsCustomer own / IsAdmin |
 | API-065 | `POST orders/{order_number}/payments/` | N | O | O | Y | Y | IsCustomer own / IsAdmin |
 | API-066 | `GET payments/{payment_id}/refunds/` | N | O | O | Y | Y | IsCustomer own / IsAdmin |
-| API-067 | `POST payments/{payment_id}/refunds/` | N | N | N | Y | Y | IsAdmin + refunds.request |
+| API-067 | `POST payments/{payment_id}/refunds/` | N | N | N | Y | Y | IsAdmin + refunds.process |
 | API-068 | `POST refunds/{refund_number}/process/` | N | N | N | Y | Y | IsAdmin + refunds.process |
 | API-069 | `GET admin/dashboard/summary/` | N | N | N | Y | Y | IsAdmin + dashboard.read |
 | API-070 | `GET customers/` | N | N | N | Y | Y | IsAdmin + customers.read |

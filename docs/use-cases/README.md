@@ -16,7 +16,7 @@
 | # | Artifact | File | What it answers |
 | --- | --- | --- | --- |
 | A | Use Case Specification | `accounts-authentication-use-case-specification.md` | What each user goal is, who performs it, what happens on the happy path and on every failure path, and which rules and decisions each use case depends on |
-| B | Use Case Diagrams | `use-case-diagrams.md` | The same scope as UML use case diagrams, in Mermaid, with the actors, the include and extend relationships and the four subdomain splits |
+| B | Use Case Diagrams | `use-case-diagrams.md` | The same scope as UML use case diagrams, in PlantUML, with the actors, the include and extend relationships and the four subdomain splits |
 | C | Authorization and Permission Matrix | `permission-matrix.md` | Who may do what, separating authentication, authorization, business eligibility and account status |
 | D | Requirements Traceability | `traceability-matrix.md` | Which requirement, decision and database entity each use case rests on, what is uncovered, and a proposed identifier scheme |
 | E | Decision and Conflict Register | `decision-and-conflict-register.md` | Every design decision applied, the project owner's twenty answers of 9 December 2026, every conflict with the earlier packages and how each was resolved, and the independent review of 10 December 2026 with every finding and its correction |
@@ -38,7 +38,7 @@ The package follows the conventions the repository already uses in `docs/databas
 - A metadata table at the top of every document, with the same fields.
 - Numbered sections, tables rather than prose lists where the content is tabular.
 - Stable identifiers for everything that is referenced across documents.
-- Diagrams as Mermaid source inside the markdown, with the markdown treated as authoritative. This matches `docs/architecture/system-diagrams.md`, which states that the Mermaid source wins if a rendering disagrees with it.
+- Diagrams as PlantUML source inside the markdown, with the markdown treated as authoritative (Mermaid has no UML use case diagram syntax, as noted in `use-case-diagrams.md`).
 - Every claim about the schema cites a table or a section of `docs/database/database-schema.md`; every claim about behaviour cites a section of the architecture package.
 
 ## Identifiers used across the package

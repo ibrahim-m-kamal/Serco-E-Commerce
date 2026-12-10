@@ -156,7 +156,7 @@ Business eligibility is a separate axis because it changes what an already autho
 | --- | --- | --- | --- | --- |
 | Submit a business RFQ | N | **N** | **Y** | **N** |
 | Read business account information (company record, approval status, legal change history) | n/a | Y (own, read) | Y (own) | Y (own, read) |
-| Request a legal company information change | n/a | Y | Y | Y |
+| Request a legal company information change | n/a | N (deferred, `AQ-06`) | N (deferred, `AQ-06`) | N (deferred, `AQ-06`) |
 | Place an ordinary order at standard prices | Y | Y | Y | Y |
 | Manage the account and the address book | Y | Y | Y | Y |
 | Browse the catalog with prices | Y | Y | Y | Y |

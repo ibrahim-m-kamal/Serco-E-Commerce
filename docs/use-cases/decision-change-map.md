@@ -34,7 +34,7 @@ The registers this map refers to are in `decision-and-conflict-register.md`: `A-
 | A-05 | A session entity, one per device | A new 14-column table with six check constraints and two indexes; `refresh_token` loses three columns and gains one; the rotation and sign-in transactions are rewritten |
 | A-06 | Password reset for every actor, one `account_token` table | A new 11-column table with five check constraints, three indexes, and two new transactions; SMTP becomes a deployment dependency |
 | A-07 | No grace window on a rotated refresh token | No schema change; the client contract and the failure handling are stated explicitly |
-| A-08 | The requirements baseline stays uncommitted | No change to the design; the tracing rule is stated so no identifier is invented |
+| A-08 | The requirements baseline stays uncommitted *(superseded by A-20)* | Initially no change; superseded by A-20, which committed `docs/project-management/toolhub-requirements-v2.md` (see section 7 item 5) |
 | A-09 | A rejected application may be resubmitted | Implementation notes on `customer_profile`, and the resubmission rule in the review use case |
 | A-10 | A rejected upgrade returns the profile to individual | Implementation notes on `customer_profile`, and the distinction between a refused registration and a refused upgrade |
 | A-11 | Three account states in a column | `account.is_active` removed, `account.status` added, two check constraints and one index renamed |

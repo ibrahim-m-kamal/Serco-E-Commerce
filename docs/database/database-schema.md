@@ -102,7 +102,7 @@ Three shapes repeat through the model.
 | `email` | `VARCHAR(254)` | No |  | NO | Yes |  | Login identifier and the only credential used to sign in. |
 | `password` | `VARCHAR(128)` | No |  | NO | No |  | Django password hash (PBKDF2 by default). Never a plaintext password. |
 | `first_name` | `VARCHAR(100)` | No |  | NO | No | `''` | Given name of the person behind the account. |
-| `last_name` | `VARCHAR(100)` | No |  | NO | No | `''` | Session name of the person behind the account. |
+| `last_name` | `VARCHAR(100)` | No |  | NO | No | `''` | Family name of the person behind the account. |
 | `phone` | `VARCHAR(20)` | No |  | YES | Yes |  | Contact phone number in international format. |
 | `role` | `VARCHAR(10)` | No |  | NO | No | `'CUSTOMER'` | Authorisation role of the account: CUSTOMER or ADMIN. |
 | `is_staff` | `BOOLEAN` | No |  | NO | No | `false` | Whether the account may use the administrative dashboard. |
@@ -202,7 +202,7 @@ Three shapes repeat through the model.
 - A rejected business customer keeps `customer_type = 'BUSINESS'` and `approval_status = 'REJECTED'`. It is never converted into an individual customer; it keeps every ordinary customer right and none of the business ones.
 - A rejected application may be corrected and resubmitted: the service sets `approval_status` back to `PENDING_REVIEW` and clears `reviewed_by_id`, `reviewed_at` and `rejection_reason`. The earlier decision survives in `audit_log`, not in this row.
 - A rejected **upgrade** is different. When an individual customer requests a business upgrade and the request is refused, the profile returns to `customer_type = 'INDIVIDUAL'` with `approval_status = 'NOT_REQUIRED'` and the company fields cleared, because `ck_customer_profile_company_fields` forbids company data on an individual profile. A rejected registration stays a business profile; a rejected upgrade reverts.
-- The contact person's own phone number is not stored in v1.0; the account phone and the order shipping phone cover it.
+- A business profile stores the contact person's name together with at least one reachable contact channel (`contact_person_phone` or `contact_person_email`, enforced by `ck_customer_profile_contact_reachable`).
 
 ### 3.3 `address`
 
@@ -1047,7 +1047,7 @@ Three shapes repeat through the model.
 
 ### 3.21 `store_setting`
 
-**Module:** settings
+**Module:** store_settings
 
 **Purpose:** The single row of application-wide commercial settings: the VAT rate, the fixed shipping fee, the currency and the default language.
 
@@ -1662,7 +1662,7 @@ This section exists because the project has to hold up for a real company, and b
 | Payments of an order | `payment` where `sales_order_id = ?`. | `ix_payment_order` | Existing. |
 | Refunds of a payment | `refund` where `payment_id = ?`, newest first. | `ix_refund_payment` on `(payment_id, created_at)` | Added in v1.1 with the refund table. |
 | Refund queue | `refund` where `status = ?`, newest first. | `ix_refund_status` on `(status, created_at DESC)` | Added in v1.1. |
-| Refresh a session | `refresh_token` by `token_hash`, then its `session` by primary key | `uq_refresh_token_hash`; PK on `session` | Two single-row lookups per refresh. The session lookup replaced the session lookup in v1.2. |
+| Refresh a session | `refresh_token` by `token_hash`, then its `session` by primary key | `uq_refresh_token_hash`; PK on `session` | Two single-row lookups per refresh. The session lookup replaced the family lookup in v1.2. |
 | Session list and sign out everywhere | `session` where `account_id = ?` and `revoked_at IS NULL`, newest first | `ix_session_account_live` | Added in v1.2. A partial index, so it holds only the devices that are actually signed in. |
 | Session expiry sweep | `session` whose `idle_expires_at` or `absolute_expires_at` has passed | `ix_session_deadline` | Added in v1.2. The sweep runs on a timer and must not scan the table. |
 | Permission check on an administrative request | `admin_permission` where `account_id = ?` | `uq_admin_permission_account_code` | Added in v1.2. The leading column is `account_id`, so the unique index serves the read as well. |
@@ -1944,7 +1944,7 @@ The design questions this document raised are answered and recorded in section 1
 | 4 | Is reading the audit trail itself a grantable permission, or never grantable to an ordinary administrator? | Whether `audit.read` appears in the `admin_permission` catalogue. The table is unchanged either way. | Q-14, Q-14b, answered as A-17 and A-18 |
 | 5 | Should a reset or a sign-in be checked against an external list of compromised passwords? | An outbound dependency at reset time and possibly a settings row. No column change. | Q-15, answered as A-19 |
 
-Two documentation gaps are recorded rather than fixed, because fixing them means inventing policy: the requirements baseline V3, is now committed as `docs/project-management/toolhub-requirements-v2.md`, and section 13 traces to its section 8 rule numbers as they are quoted there and never to invented identifiers (see `docs/use-cases/decision-and-conflict-register.md`, C-09), and committing it showed that section 13 traces three rules the file does not carry (C-11); and the phrase "sensitive operation" is used in the access rules without a definition, so the permission catalogue names operations explicitly instead of relying on the phrase (C-10).
+Two earlier documentation gaps are now closed: the requirements baseline V3 is committed as `docs/project-management/toolhub-requirements-v2.md` with all 28 rules including rules 26–28 (`C-09`, `C-11`), and the six-part definition of "sensitive operation" is published in `docs/architecture/authentication-authorization.md` section 16 (`C-10`).
 
 ## 12. Validation performed on this schema
 

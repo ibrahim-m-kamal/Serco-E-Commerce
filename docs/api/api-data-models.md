@@ -66,7 +66,7 @@ Every enumeration below is a closed set enforced by a check constraint in the ap
 | `AuditTargetType` | `ACCOUNT`, `CUSTOMER_PROFILE`, `ADMIN_PERMISSION`, `SESSION`, `ACCOUNT_TOKEN`, `PRODUCT`, `CATEGORY`, `INVENTORY`, `SALES_ORDER`, `INVOICE`, `QUOTATION`, `PAYMENT`, `REFUND`, `STORE_SETTING` | `audit_log.target_type` | `ck_audit_log_target_type` |
 | `RevocationReason` | `LOGOUT`, `LOGOUT_ALL`, `SESSION_REVOKED`, `REUSE_DETECTED`, `PASSWORD_CHANGED`, `PASSWORD_RESET`, `EMAIL_CHANGED`, `ACCOUNT_SUSPENDED`, `ACCOUNT_DEACTIVATED`, `ADMIN_REVOKED`, `IDLE_TIMEOUT`, `ABSOLUTE_TIMEOUT`, `EXPIRED` (plus `ROTATED` on a refresh token only) | `session.revoked_reason`, `refresh_token.revoked_reason` | `ck_session_revoked_reason`, `ck_refresh_token_revoked_reason` |
 | `Availability` | `IN_STOCK`, `OUT_OF_STOCK` | Computed, no column | A-13, `RB-11` |
-| `PermissionCode` | The thirteen codes of `permission-matrix.md` section 8.2 | Code, not a column | A-03, `ck_admin_permission_code_format` |
+| `PermissionCode` | The eighteen codes of `permission-matrix.md` section 8.2 (`api-authentication-authorization.md` section 7.1) | Code, not a column | A-03, `AQ-13`, `AQ-15`, `ck_admin_permission_code_format` |
 
 **Two enumerations are deliberately not exposed.** `account_token.purpose` is internal, because a token is consumed by the endpoint that owns it and never listed. `refresh_token.revoked_reason` appears only inside the audit trail, never in a session list.
 
@@ -270,7 +270,7 @@ The raw `user_agent` is **not** returned (NFR-AA-12: minimised metadata). The `r
 | `rejection_reason` | `string` | YES | `customer_profile.rejection_reason` | Returned to the customer; the reviewer's identity is **not** (UC-AA-03, `api-architecture.md` section 9.2) |
 | `default_address` | `Address` | YES | — | The row with `is_default = true`, or `null` |
 
-`reviewed_by_id` is deliberately absent from the customer-facing model. It is present in DM-34, the administrator view.
+`reviewed_by_id` is deliberately absent from the customer-facing model. It is present in DM-68, the administrator view.
 
 ### DM-21 `ProfileUpdateRequest`
 
@@ -1092,6 +1092,7 @@ The response is resolved for the target administrator, not for the caller, so a 
 | `invoice` | DM-59, DM-60 | — (written inside order confirmation) |
 | `invoice_item` | DM-61 | — (written inside order confirmation) |
 | `payment` | DM-62, DM-64 | DM-63 |
+| `refund` | DM-64 | DM-65, DM-66 |
 | `quotation` | DM-53, DM-54, DM-68 | DM-56, DM-57, DM-58 |
 | `quotation_item` | DM-55 | DM-56, DM-57 |
 | `store_setting` | DM-78 | DM-79 |

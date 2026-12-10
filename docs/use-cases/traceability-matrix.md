@@ -75,7 +75,7 @@ A rule that belongs to another domain is not an uncovered requirement. It is ano
 | D-09, AD-07, AD-25 | UC-AA-04, UC-AA-07 | Customer, Admin, React client | Access token in the body and in memory; refresh token in an `HttpOnly` cookie and never in the body |
 | D-12 | UC-AA-04, UC-AA-05, UC-AA-07 | All signed in actors | Origin check, custom header, `SameSite`, CORS allowlist, POST only |
 | D-10 | UC-AA-05, UC-AA-06 | Customer, Admin | Revocation of one session, or of every session, with the cookie cleared |
-| D-11, D-38 | UC-AA-05, UC-AA-19, matrix section 7 | Customer, Admin, Super Admin | Live access tokens survive an ordinary sign out, and every request is refused at once for an inactive account |
+| D-11, D-38 | UC-AA-05, UC-AA-19, matrix section 7 | Customer, Admin, Super Admin | Revoking a session stops its access tokens immediately via the per-request `sid` check (`RF-01`), and every request is refused at once for an inactive account |
 | R28, D-15, D-16, D-17 | UC-AA-07 | React client | Rotation on every use, hash only storage, session revocation on reuse |
 | D-13, D-14 | UC-AA-07 | React client | 15 minute access token; 1 day idle and 7 day absolute refresh limits |
 | D-18, D-19 | UC-AA-07 | React client | Proactive and reactive refresh, single flight, cross tab coordination, session expired handling |
@@ -188,7 +188,7 @@ Each of these is a constraint rather than a goal, and each is specified somewher
 
 ### 6.2 Use cases with no baseline rule behind them
 
-Four use cases trace to the phase brief's decisions and to no rule of the 28, because the baseline predates them. This is stated rather than papered over, because a reviewer will ask why a use case has no `R-n` reference.
+Five use cases trace to the phase brief's decisions or contract decisions and to no rule of the 28, because the baseline predates them. This is stated rather than papered over, because a reviewer will ask why a use case has no `R-n` reference.
 
 | Use case | Traces to | Why there is no baseline rule |
 | --- | --- | --- |

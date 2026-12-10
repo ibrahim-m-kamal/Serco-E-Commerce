@@ -32,7 +32,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 | `email` | `VARCHAR(254)` | Login identifier and the only credential used to sign in. | `ahmed.sabry@example.com` | Normalised to lower case before insert; unique across all accounts. | Unique key |
 | `password` | `VARCHAR(128)` | Django password hash (PBKDF2 by default). Never a plaintext password. | `$pbkdf2_sha256$870000$...` | Written only by Django's password hashing helpers. |  |
 | `first_name` | `VARCHAR(100)` | Given name of the person behind the account. | `Ahmed` | Required |  |
-| `last_name` | `VARCHAR(100)` | Session name of the person behind the account. | `Sabry` | Required |  |
+| `last_name` | `VARCHAR(100)` | Family name of the person behind the account. | `Sabry` | Required |  |
 | `phone` | `VARCHAR(20)` | Contact phone number in international format. | `+201501996835` | Stored with country code; unique when present. | Unique key |
 | `role` | `VARCHAR(10)` | Authorisation role of the account: CUSTOMER or ADMIN. | `CUSTOMER` | CHECK: value in ('CUSTOMER','ADMIN'). Public registration always writes CUSTOMER. |  |
 | `is_staff` | `BOOLEAN` | Whether the account may use the administrative dashboard. | `false` | CHECK: is_staff must be true exactly when role = 'ADMIN'. |  |
@@ -109,7 +109,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 **Notes.**
 
 - A business account is still a single login; the company is described by this profile, not by extra user rows.
-- The contact person's own phone number is not stored in v1.0; the account phone and the order shipping phone cover it.
+- A business profile stores the contact person's name together with at least one reachable contact channel (`contact_person_phone` or `contact_person_email`, enforced by `ck_customer_profile_contact_reachable`).
 
 ## 3. `address`
 
@@ -469,7 +469,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 | `order_number` | `VARCHAR(20)` | Human-facing order number shown to the customer and the admin. | `TH-ORD-2026-000250` | Unique; generated from a PostgreSQL sequence inside the checkout transaction. | Unique key |
 | `customer_id` | `BIGINT` | Customer who placed the order. | `1` | Required | FK to `customer_profile.id` (ON DELETE RESTRICT) |
 | `quotation_id` | `BIGINT` | The RFQ this order was converted from, when it came from one. | `40` | Unique, so one quotation can produce at most one order. NULL for an order placed from the cart. | FK to `quotation.id` (ON DELETE RESTRICT) |
-| `status` | `VARCHAR(20)` | Lifecycle state of the order itself. | `CONFIRMED` | CHECK: value in ('PENDING_REVIEW','CONFIRMED','REJECTED','CANCELLED'). |  |
+| `status` | `VARCHAR(20)` | Lifecycle state of the order itself. | `CONFIRMED` | CHECK: value in ('PENDING_REVIEW','CONFIRMED','DELIVERED','REJECTED','CANCELLED'). |  |
 | `payment_status` | `VARCHAR(20)` | Order-level payment rollup, tracked separately from order status. Derived from the completed payments and the completed refunds; never set by hand. | `PARTIALLY_REFUNDED` | CHECK: value in ('UNPAID','PAID','PARTIALLY_REFUNDED','REFUNDED'). |  |
 | `currency` | `CHAR(3)` | Currency of every amount on the order. | `EGP` | ISO 4217 code, upper case. |  |
 | `subtotal` | `NUMERIC(12,2)` | Sum of the order lines, excluding VAT. | `4350.00` | CHECK subtotal >= 0; equals the sum of sales_order_item.line_subtotal. |  |
@@ -813,7 +813,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 
 **Why it exists.** Rule 19 forbids a hard-coded VAT rate, and shipping is a fixed fee that the administrator sets in one place.
 
-**Module:** settings
+**Module:** store_settings
 
 | Column | Data type | Meaning | Example | Validation | Relationship |
 | --- | --- | --- | --- | --- | --- |
@@ -882,7 +882,7 @@ Every table has the same four parts: what the table is for, a column-by-column e
 
 **Connections.**
 
-- Each row belongs to one `account` through `account_id`. An account may have several live sessions at once, one per device.
+- Each row belongs to one `session` through `session_id`. An account may have several live sessions at once, one per device.
 - Each row may point at one successor through `replaced_by_id`, and that link is unique.
 
 **Notes.**
