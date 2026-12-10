@@ -130,8 +130,12 @@ CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
 CORS_ALLOW_CREDENTIALS = True
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
 
-# JWT signing key (used in Phase 2 auth endpoints; kept outside source control)
+# JWT signing key & cookie policy (WP-02, api-authentication-authorization.md §2)
 JWT_SIGNING_KEY = env("JWT_SIGNING_KEY", default="")
+JWT_ACCESS_TOKEN_LIFETIME_MINUTES = 15
+REFRESH_COOKIE_NAME = "th_refresh"
+REFRESH_COOKIE_PATH = "/api/v1/auth/"
+REFRESH_COOKIE_SAMESITE = "Lax"
 
 # Email (SMTP only external service, AD-36)
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
@@ -145,6 +149,9 @@ FRONTEND_BASE_URL = env("FRONTEND_BASE_URL", default="http://localhost:5173")
 
 # Django REST Framework (AD-17, AD-18, AD-19, AD-20, AD-40)
 REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "apps.accounts.authentication.ToolHubJWTAuthentication",
+    ],
     "DEFAULT_RENDERER_CLASSES": [
         "rest_framework.renderers.JSONRenderer",
     ],

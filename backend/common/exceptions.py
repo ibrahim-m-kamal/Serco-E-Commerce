@@ -17,7 +17,6 @@ from rest_framework.exceptions import (
     ValidationError,
 )
 from rest_framework.response import Response
-from rest_framework.views import exception_handler as drf_exception_handler
 
 logger = logging.getLogger("toolhub.errors")
 
@@ -192,6 +191,8 @@ def toolhub_exception_handler(exc: Exception, context: dict[str, Any]) -> Respon
             error_payload["details"] = exc.error_details
         logger.warning("domain_error code=%s status=%s request_id=%s", code, exc.status_code, request_id)
         return Response({"error": error_payload}, status=exc.status_code)
+
+    from rest_framework.views import exception_handler as drf_exception_handler
 
     response = drf_exception_handler(exc, context)
     if response is None:
