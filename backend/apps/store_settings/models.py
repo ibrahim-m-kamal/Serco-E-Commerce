@@ -1,5 +1,6 @@
 """Store settings singleton model (docs/database/database-schema.md §3.21)."""
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from django.db import models
 from django.db.models import Q
@@ -21,6 +22,8 @@ class StoreSetting(TimestampedModel):
         default="ar",
         related_name="+",
     )
+    if TYPE_CHECKING:
+        default_language_id: str
     reservation_window_hours = models.SmallIntegerField(default=48)
     seller_legal_name = models.CharField(max_length=200)
     seller_address = models.TextField()

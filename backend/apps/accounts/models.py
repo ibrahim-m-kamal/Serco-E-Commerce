@@ -10,7 +10,10 @@ Matches docs/database/database-schema.md v1.2 (Rev 8):
 - §3.26 admin_permission
 - §3.27 account_token
 """
+from __future__ import annotations
+
 from datetime import timedelta
+from typing import TYPE_CHECKING
 
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.db import models
@@ -182,18 +185,24 @@ class Account(AbstractBaseUser, TimestampedModel):
 
     @property
     def is_active(self) -> bool:
-        """Derived property for Django auth/admin compatibility; `status` is the sole DB column."""
+        """Derived property for Django auth/admin compatibility; `status` is the sole DB column (AD-04)."""
         return self.status == AccountStatus.ACTIVE
+
+    @is_active.setter
+    def is_active(self, value: bool | models.BooleanField[bool, bool]) -> None:
+        raise AttributeError(
+            "Account.is_active is derived from Account.status (AD-04); update `status` instead."
+        )
 
     @property
     def must_change_password(self) -> bool:
         return self.password_changed_at is None
 
     def has_perm(self, perm: str, obj=None) -> bool:
-        return bool(self.is_active and self.is_superuser)
+        return self.is_active and self.is_superuser
 
     def has_module_perms(self, app_label: str) -> bool:
-        return bool(self.is_active and self.is_superuser)
+        return self.is_active and self.is_superuser
 
     def save(self, *args, **kwargs):
         if self.email:
@@ -212,6 +221,8 @@ class CustomerProfile(TimestampedModel):
         on_delete=models.CASCADE,
         related_name="customer_profiles",
     )
+    if TYPE_CHECKING:
+        account_id: int
     customer_type = models.CharField(
         max_length=10,
         choices=CustomerType.choices,
@@ -332,6 +343,8 @@ class Address(TimestampedModel):
         on_delete=models.CASCADE,
         related_name="addresses",
     )
+    if TYPE_CHECKING:
+        customer_id: int
     label = models.CharField(max_length=50, null=True, blank=True)
     recipient_name = models.CharField(max_length=150)
     phone = models.CharField(max_length=20)
@@ -368,6 +381,8 @@ class Session(TimestampedModel):
         on_delete=models.CASCADE,
         related_name="sessions",
     )
+    if TYPE_CHECKING:
+        account_id: int
     started_at = models.DateTimeField(default=timezone.now)
     last_used_at = models.DateTimeField(default=timezone.now)
     idle_expires_at = models.DateTimeField()
@@ -448,6 +463,8 @@ class RefreshToken(TimestampedModel):
         on_delete=models.CASCADE,
         related_name="refresh_tokens",
     )
+    if TYPE_CHECKING:
+        session_id: int
     token_hash = models.CharField(max_length=64)
     issued_at = models.DateTimeField(default=timezone.now)
     expires_at = models.DateTimeField()
@@ -583,6 +600,8 @@ class AdminPermission(TimestampedModel):
         on_delete=models.CASCADE,
         related_name="admin_permissions",
     )
+    if TYPE_CHECKING:
+        account_id: int
     permission_code = models.CharField(max_length=60)
     effect = models.CharField(max_length=5, choices=PermissionEffect.choices)
     granted_by = models.ForeignKey(
@@ -628,6 +647,8 @@ class AccountToken(TimestampedModel):
         on_delete=models.CASCADE,
         related_name="account_tokens",
     )
+    if TYPE_CHECKING:
+        account_id: int
     purpose = models.CharField(max_length=20, choices=AccountTokenPurpose.choices)
     token_hash = models.CharField(max_length=64)
     payload = models.CharField(max_length=254, null=True, blank=True)

@@ -24,7 +24,8 @@ class AccountAdminCreationForm(forms.ModelForm):
         return p2
 
     def clean(self):
-        cleaned = super().clean()
+        super().clean()
+        cleaned = self.cleaned_data
         role = cleaned.get("role")
         is_staff = cleaned.get("is_staff")
         is_superuser = cleaned.get("is_superuser")

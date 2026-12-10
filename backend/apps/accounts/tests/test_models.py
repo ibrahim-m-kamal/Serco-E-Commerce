@@ -2,6 +2,7 @@
 from unittest.mock import patch
 
 from django.contrib.auth.hashers import check_password
+from django.db import models
 from django.test import SimpleTestCase
 
 from apps.accounts.models import (
@@ -104,8 +105,30 @@ class AccountModelAndManagerTests(SimpleTestCase):
         self.assertIn("uq_account_token_hash", {c.name for c in AccountToken._meta.constraints})
         # CR-003: replaced_by is a ForeignKey (not OneToOneField) so uq_refresh_token_replaced is the sole unique constraint
         replaced_by_field = RefreshToken._meta.get_field("replaced_by")
+        self.assertIsInstance(replaced_by_field, models.ForeignKey)
+        assert isinstance(replaced_by_field, models.ForeignKey)
         self.assertEqual(replaced_by_field.get_internal_type(), "ForeignKey")
         self.assertFalse(replaced_by_field.unique)
+
+    def test_is_active_derived_from_status_and_not_persisted_column(self):
+        concrete_field_names = {f.name for f in Account._meta.concrete_fields}
+        self.assertIn("status", concrete_field_names)
+        self.assertNotIn("is_active", concrete_field_names)
+
+        acc = Account(email="status@serco.test", status=AccountStatus.ACTIVE)
+        self.assertTrue(acc.is_active)
+
+        acc.status = AccountStatus.SUSPENDED
+        self.assertFalse(acc.is_active)
+
+        acc.status = AccountStatus.DEACTIVATED
+        self.assertFalse(acc.is_active)
+
+        acc.status = AccountStatus.ACTIVE
+        self.assertTrue(acc.is_active)
+
+        with self.assertRaises(AttributeError):
+            acc.is_active = False
 
     def test_admin_creation_form_hashes_password_and_enforces_roles(self):
         from apps.accounts.forms import AccountAdminCreationForm
