@@ -1,0 +1,8 @@
+# Pyrefly configuration for the ToolHub Django backend.
+# Establishes `backend/` as the first-party Python import root so imports such
+# as `apps.accounts.models` and `common.exceptions` resolve cleanly even when
+# the editor workspace is opened at a parent directory.
+
+search-path = ["."]
+project-includes = ["**/*.py"]
+project-excludes = [".venv/**", "**/__pycache__/**"]

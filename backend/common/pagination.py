@@ -11,9 +11,27 @@ class DefaultPagination(PageNumberPagination):
 
 
 class CatalogCursorPagination(CursorPagination):
-    """Cursor pagination for storefront and customer lists (default 20, max 100)."""
+    """Cursor pagination for storefront catalog lists (ordered by `id`)."""
 
     page_size = 20
     page_size_query_param = "page_size"
     max_page_size = 100
-    ordering = "-created_at"
+    ordering = "id"
+
+
+class OrderCursorPagination(CursorPagination):
+    """Cursor pagination for customer order lists (ordered by `(placed_at, id)`)."""
+
+    page_size = 20
+    page_size_query_param = "page_size"
+    max_page_size = 100
+    ordering = ("-placed_at", "-id")
+
+
+class AuditLogCursorPagination(CursorPagination):
+    """Cursor pagination for audit trail queries (newest first)."""
+
+    page_size = 20
+    page_size_query_param = "page_size"
+    max_page_size = 100
+    ordering = ("-created_at", "-id")

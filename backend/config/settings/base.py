@@ -41,6 +41,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "common.middleware.RequestIDMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -82,6 +83,14 @@ DATABASES = {
         "PORT": env("DB_PORT", default=5432),
         "CONN_MAX_AGE": env.int("DB_CONN_MAX_AGE", default=60),
         "ATOMIC_REQUESTS": False,
+    }
+}
+
+# PostgreSQL-backed cache for DRF throttling without Redis (AD-40)
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": "django_cache",
     }
 }
 
@@ -132,8 +141,9 @@ EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = env("EMAIL_USE_TLS", default=True)
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="no-reply@toolhub.local")
+FRONTEND_BASE_URL = env("FRONTEND_BASE_URL", default="http://localhost:5173")
 
-# Django REST Framework (AD-17, AD-18, AD-19, AD-20)
+# Django REST Framework (AD-17, AD-18, AD-19, AD-20, AD-40)
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": [
         "rest_framework.renderers.JSONRenderer",
@@ -145,4 +155,14 @@ REST_FRAMEWORK = {
     "PAGE_SIZE": 20,
     "EXCEPTION_HANDLER": "common.exceptions.toolhub_exception_handler",
     "COERCE_DECIMAL_TO_STRING": True,
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "60/min",
+        "user": "240/min",
+        "login": "5/min",
+        "register": "3/hour",
+        "refresh": "30/min",
+        "password_change": "5/hour",
+        "payment": "10/min",
+        "refund": "20/hour",
+    },
 }
