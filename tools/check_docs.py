@@ -49,6 +49,9 @@ MAPPING = "docs/architecture/ERD-architecture-mapping.md"
 # Every document of the architecture package carries the same package version.
 ARCH_DOCS = [OVERVIEW, DIAGRAMS, MODULES, ARCH_API, AUTHZ, WORKFLOWS, DECISIONS, MAPPING]
 
+# Every document of the API contract package carries the same package version.
+API_DOCS = [API, MODELS, ERRORS, PERMS, "docs/api/api-traceability-matrix.md"]
+
 # Every document of the database package carries the same approval.
 DATABASE_DOCS = [SCHEMA, DICT, ERD]
 
@@ -84,7 +87,7 @@ CHECKS = [
     ("registration", "API-001, UC-AA-01 and the ERD all carry account.password_changed_at"),
     ("api", "Endpoint, model, permission and error-code inventories agree with the counts stated in prose"),
     ("format", "No trailing whitespace, no tabs, and every document ends with exactly one newline"),
-    ("version", "Every document of the architecture package states the same package and document version"),
+    ("version", "Every document of the architecture and API contract packages states the same package and document version"),
     ("decisions", "The decision-record count matches the records, and the index lists every record"),
     ("diagram-tables", "Diagram 4 names every table in the schema inventory, and names no table that is not in it"),
     ("endpoint-map", "The architecture's endpoint map covers exactly the operations the approved contract defines"),
@@ -800,8 +803,12 @@ def check_version(lines_by_file):
     else:
         count("version")
     intro = None
+    # A package version may carry a patch number, as 1.3.1 does, so the pattern
+    # the overview states in section 1 is read with an optional third part.
     for number, line in enumerate(lines_by_file[OVERVIEW], 1):
-        match = re.search(r"entry point to the ToolHub System Architecture Design Package v([0-9]+\.[0-9]+)", line)
+        match = re.search(
+            r"entry point to the ToolHub System Architecture Design Package v([0-9]+\.[0-9]+(?:\.[0-9]+)?)",
+            line)
         if match:
             intro = (number, match.group(1))
             break
@@ -824,6 +831,28 @@ def check_version(lines_by_file):
                     f"the header states package {fields.get('Package')!r}; the package is {package!r}")
         else:
             count("version")
+    # The contract package is not the architecture package, so its version is
+    # its own; what must hold is that its five documents agree with each other
+    # and that each header's package string carries the version it states.
+    api_version = None
+    for rel in API_DOCS:
+        fields = header_fields(lines_by_file[rel])
+        stated = fields.get("Version")
+        api_package = fields.get("Package")
+        if not stated or not api_package:
+            problem(rel, 1, "version", "the header does not state a Package and a Version")
+            continue
+        if not api_package.endswith("v" + stated):
+            problem(rel, 1, "version",
+                    f"the header states package {api_package!r} and version {stated!r}, which do not agree")
+            continue
+        if api_version is None:
+            api_version = stated
+        if stated != api_version:
+            problem(rel, 1, "version",
+                    f"the header states version {stated!r}; the contract package is at {api_version!r}")
+            continue
+        count("version")
 
 
 def check_decisions(lines_by_file):
