@@ -8,8 +8,8 @@
 | Version | 1.4 |
 | Status | **Approved** by the project owner on 10 December 2026, at version 1.4 after the independent review recorded in section 7 |
 | Date | 10 December 2026 |
-| Contents | 60 design decisions, 20 owner answers of 9 December 2026, 11 conflicts (all resolved), 19 question IDs (all answered), 32 review findings of 10 December 2026 (31 corrected here, 1 referred to the architecture and contract packages) |
-| Scope | The decision record for this phase. No implementation. The database package was updated to v1.2 and the architecture package to v1.3 to carry the answers recorded here |
+| Contents | 60 design decisions, 20 owner answers of 9 December 2026, 11 conflicts (all resolved), 19 question IDs (all answered), 32 review findings of 10 December 2026 (31 corrected here, 1 referred to the architecture and contract packages), and the version bump of 10 December 2026 in section 8 |
+| Scope | The decision record for this phase. No implementation. The database package was updated to v1.2 and the architecture package to v1.3.1 to carry the answers recorded here |
 
 ## 1. How to read this register
 
@@ -386,7 +386,7 @@ Questions Q-01 to Q-10 are the numbered batch sent to the project owner during t
 
 ## 7. The independent review of 10 December 2026
 
-The package was reviewed again on 10 December 2026, against the approved API contract v1.1 and architecture v1.3 rather than against this package's own summary of them. Thirty-two findings were raised: one critical, ten major, nineteen minor and two observations. Thirty-one are corrected in the documents of this package at version 1.4, and one is referred to the architecture and contract packages because the defect is in their text.
+The package was reviewed again on 10 December 2026, against the approved API contract v1.1.1 and architecture v1.3.1 rather than against this package's own summary of them. Thirty-two findings were raised: one critical, ten major, nineteen minor and two observations. Thirty-one are corrected in the documents of this package at version 1.4, and one is referred to the architecture and contract packages because the defect is in their text.
 
 Severity follows the brief's own definition. A critical finding makes the documented system unsafe or unworkable. A major finding blocks approval or creates substantial implementation risk. A minor finding is a localized inconsistency or a documentation defect. An observation is an improvement that did not block approval.
 
@@ -434,5 +434,20 @@ Three findings needed a decision rather than a correction, and each is grounded 
 3. **`ADMIN_REVOKED` is left with no producer rather than given a use case.** The approved contract has no operation that ends another administrator's sessions without changing the account status. Writing a use case for it would have invented an endpoint, so the reason stays in the closed set and the gap is recorded in `traceability-matrix.md` section 6.4.
 
 None of the three changes an approved business rule. Each one either applies an approved answer or records where the approved packages stop.
+
+## 8. The version bump of 10 December 2026
+
+RF-32 was corrected inside two packages that were already approved: section 2 of `authentication-authorization.md` now names the `sid` claim, the per-request session check and the revocation it makes, and row API-014 of `api-contract-specification.md` now agrees with `AQ-07` and with the rest of its own cell. The text changed and the version numbers did not, so each package's approved text and its version disagreed.
+
+Two version numbers now carry it, and nothing else changes:
+
+| Package | Was | Now | Content |
+| --- | --- | --- | --- |
+| System Architecture Design Package | v1.3 | v1.3.1 | The section 2 correction above. Every other sentence is the text approved on 10 December 2026 |
+| API Contract Design Package | v1.0 in its own headers, cited as v1.1 by this package | v1.1.1 | The API-014 correction above. Every other sentence is the text approved on 9 December 2026 |
+
+The API contract's headers read v1.0 from its approval until this bump, while this package and the use case specification cited the same documents as v1.1. The bump settles that: every document of both packages states one version, and every document that cites either package at its current version states the same number.
+
+No business rule, decision, conflict, question, count, diagram, endpoint, column or approval status changes. Both packages stay Approved on the dates the owner approved them, and the version is the only thing that moved. `decision-change-map.md` section 10 lists every file the bump touched.
 
 **Document status: Approved. Package status: Approved by the project owner on 10 December 2026.**
