@@ -37,6 +37,8 @@ INSTALLED_APPS = [
     "apps.localization",
     "apps.accounts",
     "apps.store_settings",
+    # ToolHub Phase 2 Domain apps
+    "apps.products",
 ]
 
 MIDDLEWARE = [

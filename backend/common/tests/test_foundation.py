@@ -2,9 +2,12 @@
 from django.apps import apps
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.db.migrations import CreateModel
 from django.db.migrations.loader import MigrationLoader
 from django.test import SimpleTestCase
 from rest_framework.test import APIClient
+
+from apps.accounts.models import Account
 
 
 class FoundationConfigTests(SimpleTestCase):
@@ -21,14 +24,15 @@ class FoundationConfigTests(SimpleTestCase):
 
     def test_phase1_apps_registered_and_no_future_apps(self):
         labels = {cfg.label for cfg in apps.get_app_configs()}
-        for required in ("localization", "accounts", "store_settings"):
+        for required in ("localization", "accounts", "store_settings", "products"):
             self.assertIn(required, labels)
-        for out_of_scope in ("products", "inventory", "cart", "orders", "quotations", "billing"):
+        for out_of_scope in ("inventory", "cart", "orders", "quotations", "billing"):
             self.assertNotIn(out_of_scope, labels)
 
     def test_custom_user_model_configured(self):
         self.assertEqual(settings.AUTH_USER_MODEL, "accounts.Account")
         user_model = get_user_model()
+        assert user_model is Account
         self.assertEqual(user_model._meta.db_table, "account")
         self.assertEqual(user_model.USERNAME_FIELD, "email")
         self.assertFalse(hasattr(user_model, "username"))
@@ -55,7 +59,7 @@ class FoundationConfigTests(SimpleTestCase):
 
         accounts_0001 = loader.disk_migrations[("accounts", "0001_initial")]
         created_models = [
-            op.name for op in accounts_0001.operations if op.__class__.__name__ == "CreateModel"
+            op.name for op in accounts_0001.operations if isinstance(op, CreateModel)
         ]
         self.assertIn("Account", created_models)
         # Account must be the first CreateModel in accounts.0001_initial (AD-04)
