@@ -33,10 +33,9 @@ class FoundationConfigTests(SimpleTestCase):
             "cart",
             "orders",
             "billing",
+            "quotations",
         ):
             self.assertIn(required, labels)
-        for out_of_scope in ("quotations",):
-            self.assertNotIn(out_of_scope, labels)
 
     def test_custom_user_model_configured(self):
         self.assertEqual(settings.AUTH_USER_MODEL, "accounts.Account")

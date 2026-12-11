@@ -38,8 +38,15 @@ class SalesOrder(TimestampedModel):
         db_column="customer_id",
         related_name="orders",
     )
-    # Nullable BIGINT ready to become FK("quotations.Quotation", on_delete=RESTRICT) in WP-09.
-    quotation_id = models.BigIntegerField(null=True, blank=True)
+    # WP-09: OneToOneField to Quotation preserving physical column name `quotation_id`
+    quotation = models.OneToOneField(
+        "quotations.Quotation",
+        null=True,
+        blank=True,
+        on_delete=models.RESTRICT,
+        db_column="quotation_id",
+        related_name="sales_order",
+    )
     status = models.CharField(
         max_length=20,
         choices=OrderStatus.choices,
@@ -96,6 +103,7 @@ class SalesOrder(TimestampedModel):
 
     if TYPE_CHECKING:
         customer_id: int
+        quotation_id: int | None
         confirmed_by_id: int | None
         cancelled_by_id: int | None
         items: Any
@@ -168,8 +176,8 @@ class SalesOrder(TimestampedModel):
             ),
             models.UniqueConstraint(fields=["order_number"], name="uq_sales_order_number"),
             models.UniqueConstraint(
-                fields=["quotation_id"],
-                condition=Q(quotation_id__isnull=False),
+                fields=["quotation"],
+                condition=Q(quotation__isnull=False),
                 name="uq_sales_order_quotation",
             ),
         ]

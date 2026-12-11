@@ -28,6 +28,15 @@ class OrderCursorPagination(CursorPagination):
     ordering = ("-placed_at", "-id")
 
 
+class QuotationCursorPagination(CursorPagination):
+    """Cursor pagination for customer quotation lists (ordered by `(submitted_at, id)`)."""
+
+    page_size = 20
+    page_size_query_param = "page_size"
+    max_page_size = 100
+    ordering = ("-submitted_at", "-id")
+
+
 class AuditLogCursorPagination(CursorPagination):
     """Cursor pagination for audit trail queries (newest first)."""
 

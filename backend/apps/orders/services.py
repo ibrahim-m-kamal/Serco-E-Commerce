@@ -554,3 +554,129 @@ def expire_reservations() -> int:
             expired_count += 1
 
     return expired_count
+
+
+def place_order_from_quotation(
+    *,
+    quotation: Any,
+    actor: Any,
+    request: Any = None,
+) -> SalesOrder:
+    """WP-09 conversion hook: create PENDING_REVIEW SalesOrder from QUOTED Quotation (caller's tx).
+
+    Preserves quoted unit prices and quotation.vat_rate, applies current store_setting.shipping_fee,
+    reserves stock via inventory.services.reserve(), and does NOT touch the customer's cart.
+    """
+    profile = quotation.customer
+    account = profile.account
+    store = get_current_settings()
+
+    addr = (
+        Address.objects.filter(customer=profile, is_default=True).first()
+        or Address.objects.filter(customer=profile).order_by("id").first()
+    )
+    if addr is not None:
+        ship = {
+            "ship_recipient_name": addr.recipient_name,
+            "ship_phone": addr.phone,
+            "ship_line1": addr.line1,
+            "ship_line2": addr.line2,
+            "ship_city": addr.city,
+            "ship_governorate": addr.governorate,
+            "ship_postal_code": addr.postal_code,
+            "ship_country": addr.country,
+        }
+    else:
+        fallback_name = profile.company_name or f"{account.first_name} {account.last_name}".strip() or account.email
+        ship = {
+            "ship_recipient_name": fallback_name[:150],
+            "ship_phone": (account.phone or "+20000000000")[:20],
+            "ship_line1": "On file",
+            "ship_line2": None,
+            "ship_city": "Cairo",
+            "ship_governorate": "Cairo",
+            "ship_postal_code": None,
+            "ship_country": "Egypt",
+        }
+
+    vat_rate = Decimal(quotation.vat_rate)
+    shipping_fee = _q2(Decimal(store.shipping_fee))
+    now = timezone.now()
+    reservation_expires_at = now + timedelta(hours=store.reservation_window_hours)
+
+    subtotal = Decimal("0.00")
+    vat_amount = Decimal("0.00")
+    reserve_lines: list[tuple[int, int]] = []
+    computed_lines: list[dict[str, Any]] = []
+
+    for qi in quotation.items.all().order_by("product_id"):
+        unit_price = _q2(Decimal(qi.quoted_unit_price))
+        line_sub = _q2(unit_price * qi.requested_quantity)
+        line_vat = _q2(line_sub * vat_rate)
+        line_tot = _q2(line_sub + line_vat)
+
+        subtotal += line_sub
+        vat_amount += line_vat
+        reserve_lines.append((qi.product_id, qi.requested_quantity))
+        computed_lines.append(
+            {
+                "product_id": qi.product_id,
+                "sku_snapshot": qi.sku_snapshot,
+                "name_en_snapshot": qi.name_en_snapshot,
+                "name_ar_snapshot": qi.name_ar_snapshot,
+                "unit_price": unit_price,
+                "quantity": qi.requested_quantity,
+                "line_subtotal": line_sub,
+                "line_vat_amount": line_vat,
+                "line_total": line_tot,
+            }
+        )
+
+    subtotal = _q2(subtotal)
+    vat_amount = _q2(vat_amount)
+    total = _q2(subtotal + vat_amount + shipping_fee)
+
+    order = SalesOrder.objects.create(
+        order_number=_next_order_number(now),
+        customer=profile,
+        quotation=quotation,
+        status=OrderStatus.PENDING_REVIEW,
+        payment_status=OrderPaymentStatus.UNPAID,
+        currency=quotation.currency,
+        subtotal=subtotal,
+        vat_rate=vat_rate,
+        vat_amount=vat_amount,
+        shipping_fee=shipping_fee,
+        total=total,
+        customer_note=quotation.customer_note,
+        placed_at=now,
+        reservation_expires_at=reservation_expires_at,
+        **ship,
+    )
+
+    for line in computed_lines:
+        SalesOrderItem.objects.create(sales_order=order, **line)
+
+    inventory_services.reserve(
+        sales_order_id=order.pk,
+        lines=reserve_lines,
+        performed_by=actor,
+    )
+
+    record_audit(
+        action="ORDER_PLACED",
+        target_type="SALES_ORDER",
+        target_id=str(order.pk),
+        actor_account=actor,
+        outcome="SUCCESS",
+        previous_values=None,
+        new_values={
+            "order_number": order.order_number,
+            "quotation_number": quotation.quotation_number,
+            "status": order.status,
+            "total": str(order.total),
+            "currency": order.currency,
+        },
+        **_audit_meta(request),
+    )
+    return order
