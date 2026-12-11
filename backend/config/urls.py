@@ -4,6 +4,7 @@ from django.contrib import admin
 from django.urls import include, path
 
 from apps.accounts.admin_views import CustomerAdminDetailView, CustomerAdminListView
+from apps.billing.views import PaymentRefundsView, RefundProcessView
 from apps.localization.views import LanguageListView
 from apps.products.views import (
     CategoryDetailUpdateView,
@@ -39,6 +40,8 @@ urlpatterns = [
     path("api/v1/orders/", include("apps.orders.urls")),
     path("api/v1/quotations/", include("apps.quotations.urls")),
     path("api/v1/invoices/", include("apps.billing.urls")),
+    path("api/v1/payments/<int:payment_id>/refunds/", PaymentRefundsView.as_view(), name="payment-refunds"),
+    path("api/v1/refunds/<str:refund_number>/process/", RefundProcessView.as_view(), name="refund-process"),
     path("api/v1/customers/", CustomerAdminListView.as_view(), name="admin-customers"),
     path("api/v1/customers/<int:profile_id>/", CustomerAdminDetailView.as_view(), name="admin-customer-detail"),
     path("api/v1/admin/", include("apps.accounts.admin_urls")),

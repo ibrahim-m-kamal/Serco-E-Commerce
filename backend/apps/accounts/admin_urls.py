@@ -12,6 +12,7 @@ from apps.accounts.admin_views import (
     BusinessApplicationQueueView,
     BusinessApplicationRejectView,
 )
+from apps.billing.views import AdminDashboardSummaryView
 
 urlpatterns = [
     path("business-applications/", BusinessApplicationQueueView.as_view(), name="admin-biz-apps"),
@@ -34,4 +35,5 @@ urlpatterns = [
     ),
     path("audit-log/", AuditLogQueryView.as_view(), name="admin-audit-log"),
     path("settings/", AdminStoreSettingsView.as_view(), name="admin-settings"),
+    path("dashboard/summary/", AdminDashboardSummaryView.as_view(), name="admin-dashboard-summary"),
 ]

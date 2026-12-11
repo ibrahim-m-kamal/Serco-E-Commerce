@@ -974,7 +974,7 @@ The response is resolved for the target administrator, not for the caller, so a 
 | --- | --- | --- | --- | --- |
 | `pending_orders` | `integer` | No | Count of `sales_order` where `status = PENDING_REVIEW` | |
 | `pending_quotations` | `integer` | No | Count of `quotation` where `status IN (SUBMITTED, UNDER_REVIEW)` | |
-| `low_stock_products` | `integer` | No | Count of `inventory` below the low-stock threshold | |
+| `low_stock_products` | `integer` | No | Count of `inventory` where `available_quantity <= 5` (`quantity_on_hand - quantity_reserved <= 5`) | Uses the application default low-stock threshold of `5` (consistent with `API-038` `low_stock` filter); no `low_stock_threshold` database column is required in v1.1 |
 | `unpaid_confirmed_orders` | `integer` | No | Count of `sales_order` where `status IN (CONFIRMED, DELIVERED)` and `payment_status = UNPAID` | |
 | `revenue_current_month` | `object` | No | `{currency, gross_paid, refunded, net}` | Every figure computed by query, never stored. `gross_paid` sums `payment.amount` where `status = COMPLETED` and `paid_at` falls in the current month; `refunded` sums `refund.amount` where `status = COMPLETED` and `completed_at` falls in the same month; `net` is the difference. A pending or failed refund reduces nothing, and no order or invoice total is substituted for a completed payment (`AQ-12`). Month boundaries use `Africa/Cairo` |
 

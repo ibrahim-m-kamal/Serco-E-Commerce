@@ -1,4 +1,4 @@
-"""Billing models: Invoice and InvoiceItem (database-schema.md §3.16–3.17)."""
+"""Billing models: Invoice, InvoiceItem, Payment, and Refund (database-schema.md §3.16–3.18, §3.23)."""
 from __future__ import annotations
 
 from decimal import Decimal
@@ -152,3 +152,244 @@ class InvoiceItem(TimestampedModel):
 
     def __str__(self) -> str:
         return f"{self.invoice_id}:{self.sku_snapshot} x{self.quantity}"
+
+
+class PaymentMethod(models.TextChoices):
+    CASH_ON_DELIVERY = "CASH_ON_DELIVERY", "Cash on Delivery"
+    BANK_TRANSFER = "BANK_TRANSFER", "Bank Transfer"
+    SIMULATED_CARD = "SIMULATED_CARD", "Simulated Card"
+
+
+class PaymentAttemptStatus(models.TextChoices):
+    PENDING = "PENDING", "Pending"
+    COMPLETED = "COMPLETED", "Completed"
+    FAILED = "FAILED", "Failed"
+    PARTIALLY_REFUNDED = "PARTIALLY_REFUNDED", "Partially Refunded"
+    REFUNDED = "REFUNDED", "Refunded"
+
+
+class Payment(TimestampedModel):
+    """Simulated payment attempt against a SalesOrder (no card data stored)."""
+
+    sales_order = models.ForeignKey(
+        "orders.SalesOrder",
+        on_delete=models.RESTRICT,
+        related_name="payments",
+    )
+    method = models.CharField(max_length=20, choices=PaymentMethod.choices)
+    status = models.CharField(
+        max_length=20,
+        choices=PaymentAttemptStatus.choices,
+        default=PaymentAttemptStatus.PENDING,
+    )
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    refunded_amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal("0.00"),
+    )
+    currency = models.CharField(max_length=3, default="EGP")
+    reference = models.CharField(max_length=64, null=True, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    refunded_at = models.DateTimeField(null=True, blank=True)
+
+    if TYPE_CHECKING:
+        sales_order_id: int
+        refunds: Any
+
+    class Meta:
+        db_table = "payment"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(method__in=PaymentMethod.values),
+                name="ck_payment_method",
+            ),
+            models.CheckConstraint(
+                condition=Q(status__in=PaymentAttemptStatus.values),
+                name="ck_payment_status",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    refunded_amount__gte=Decimal("0.00"),
+                    refunded_amount__lte=F("amount"),
+                ),
+                name="ck_payment_refunded_amount_range",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        status=PaymentAttemptStatus.PARTIALLY_REFUNDED,
+                        refunded_amount__gt=Decimal("0.00"),
+                        refunded_amount__lt=F("amount"),
+                    )
+                    | Q(
+                        status=PaymentAttemptStatus.REFUNDED,
+                        refunded_amount=F("amount"),
+                    )
+                    | (
+                        ~Q(
+                            status__in=[
+                                PaymentAttemptStatus.PARTIALLY_REFUNDED,
+                                PaymentAttemptStatus.REFUNDED,
+                            ]
+                        )
+                        & Q(refunded_amount=Decimal("0.00"))
+                    )
+                ),
+                name="ck_payment_refund_consistency",
+            ),
+            models.CheckConstraint(
+                condition=Q(amount__gt=Decimal("0.00")),
+                name="ck_payment_amount",
+            ),
+            models.CheckConstraint(
+                condition=Q(currency__regex=r"^[A-Z]{3}$"),
+                name="ck_payment_currency",
+            ),
+            models.CheckConstraint(
+                condition=~Q(status=PaymentAttemptStatus.COMPLETED) | Q(paid_at__isnull=False),
+                name="ck_payment_paid_at",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~Q(
+                        status__in=[
+                            PaymentAttemptStatus.PARTIALLY_REFUNDED,
+                            PaymentAttemptStatus.REFUNDED,
+                        ]
+                    )
+                    | Q(refunded_at__isnull=False)
+                ),
+                name="ck_payment_refunded_at",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~Q(
+                        status__in=[
+                            PaymentAttemptStatus.PARTIALLY_REFUNDED,
+                            PaymentAttemptStatus.REFUNDED,
+                        ]
+                    )
+                    | (Q(paid_at__isnull=False) & Q(refunded_at__gte=F("paid_at")))
+                ),
+                name="ck_payment_refunded_after_paid",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["sales_order"], name="ix_payment_order"),
+            models.Index(fields=["status"], name="ix_payment_status"),
+            models.Index(
+                fields=["refunded_amount"],
+                condition=Q(refunded_amount__gt=Decimal("0.00")),
+                name="ix_payment_refunded",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Payment({self.pk}, order={self.sales_order_id}, {self.status})"
+
+
+class RefundStatus(models.TextChoices):
+    PENDING = "PENDING", "Pending"
+    COMPLETED = "COMPLETED", "Completed"
+    FAILED = "FAILED", "Failed"
+    REJECTED = "REJECTED", "Rejected"
+
+
+class Refund(TimestampedModel):
+    """One refund operation against a completed Payment, full or partial."""
+
+    refund_number = models.CharField(max_length=20)
+    payment = models.ForeignKey(
+        Payment,
+        on_delete=models.RESTRICT,
+        related_name="refunds",
+    )
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    currency = models.CharField(max_length=3, default="EGP")
+    status = models.CharField(
+        max_length=20,
+        choices=RefundStatus.choices,
+        default=RefundStatus.PENDING,
+    )
+    reason = models.TextField(null=True, blank=True)
+    internal_note = models.TextField(null=True, blank=True)
+    idempotency_key = models.CharField(max_length=64, null=True, blank=True)
+    requested_by = models.ForeignKey(
+        "accounts.Account",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="requested_refunds",
+    )
+    processed_by = models.ForeignKey(
+        "accounts.Account",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="processed_refunds",
+    )
+    requested_at = models.DateTimeField(default=timezone.now)
+    processed_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    failure_reason = models.TextField(null=True, blank=True)
+
+    if TYPE_CHECKING:
+        payment_id: int
+        requested_by_id: int | None
+        processed_by_id: int | None
+
+    class Meta:
+        db_table = "refund"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(amount__gt=Decimal("0.00")),
+                name="ck_refund_amount",
+            ),
+            models.CheckConstraint(
+                condition=Q(currency__regex=r"^[A-Z]{3}$"),
+                name="ck_refund_currency",
+            ),
+            models.CheckConstraint(
+                condition=Q(status__in=RefundStatus.values),
+                name="ck_refund_status",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~Q(status=RefundStatus.COMPLETED)
+                    | (Q(completed_at__isnull=False) & Q(processed_by__isnull=False))
+                ),
+                name="ck_refund_completed",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~Q(status__in=[RefundStatus.FAILED, RefundStatus.REJECTED])
+                    | Q(failure_reason__isnull=False)
+                ),
+                name="ck_refund_failure_reason",
+            ),
+            models.CheckConstraint(
+                condition=Q(processed_at__isnull=True) | Q(processed_at__gte=F("requested_at")),
+                name="ck_refund_processed_after_requested",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(completed_at__isnull=True)
+                    | (Q(processed_at__isnull=False) & Q(completed_at__gte=F("processed_at")))
+                ),
+                name="ck_refund_completed_after_processed",
+            ),
+            models.UniqueConstraint(fields=["refund_number"], name="uq_refund_number"),
+            models.UniqueConstraint(
+                fields=["payment", "idempotency_key"],
+                condition=Q(idempotency_key__isnull=False),
+                name="uq_refund_idempotency",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["payment", "created_at"], name="ix_refund_payment"),
+            models.Index(fields=["status", "-created_at"], name="ix_refund_status"),
+        ]
+
+    def __str__(self) -> str:
+        return self.refund_number

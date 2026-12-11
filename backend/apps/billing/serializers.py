@@ -1,11 +1,13 @@
-"""Billing serializers: DM-59 InvoiceSummary, DM-60 InvoiceDetail, DM-61 InvoiceLine."""
+"""Billing serializers: Invoices (DM-59..61), Payments (DM-62..63), Refunds (DM-64..66)."""
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 from rest_framework import serializers
 
-from apps.billing.models import Invoice, InvoiceItem
+from apps.billing.models import Invoice, InvoiceItem, Payment, PaymentMethod, Refund
+from common.serializers import StrictFieldsMixin
 
 
 class InvoiceLineSerializer(serializers.ModelSerializer):
@@ -98,3 +100,85 @@ class InvoiceDetailSerializer(serializers.ModelSerializer):
 
     def get_lines(self, obj: Invoice) -> Any:
         return InvoiceLineSerializer(obj.items.all(), many=True, context=self.context).data
+
+
+class PaymentSerializer(serializers.ModelSerializer):
+    """DM-62 Payment."""
+
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2, coerce_to_string=True)
+    refunded_amount = serializers.DecimalField(max_digits=12, decimal_places=2, coerce_to_string=True)
+
+    class Meta:
+        model = Payment
+        fields = (
+            "id",
+            "method",
+            "status",
+            "amount",
+            "refunded_amount",
+            "currency",
+            "reference",
+            "paid_at",
+            "refunded_at",
+            "created_at",
+        )
+        read_only_fields = fields
+
+
+class PaymentCreateSerializer(StrictFieldsMixin, serializers.Serializer):
+    """DM-63 PaymentCreateRequest (strict: rejects card_number/cvv/expiry/card_token & unknown fields)."""
+
+    method = serializers.ChoiceField(choices=PaymentMethod.values)
+    outcome = serializers.ChoiceField(choices=("COMPLETED", "FAILED"), required=False, default="COMPLETED")
+
+
+class RefundSerializer(serializers.ModelSerializer):
+    """DM-64 Refund (omits internal_note and processed_by for customer callers)."""
+
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2, coerce_to_string=True)
+    processed_by = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Refund
+        fields = (
+            "refund_number",
+            "payment_id",
+            "amount",
+            "currency",
+            "status",
+            "reason",
+            "internal_note",
+            "requested_at",
+            "processed_at",
+            "completed_at",
+            "failure_reason",
+            "processed_by",
+        )
+        read_only_fields = fields
+
+    def get_processed_by(self, obj: Refund) -> int | None:
+        return obj.processed_by_id
+
+    def to_representation(self, instance: Refund) -> dict[str, Any]:
+        data = super().to_representation(instance)
+        if not self.context.get("is_admin", False):
+            data.pop("internal_note", None)
+            data.pop("processed_by", None)
+        return data
+
+
+class RefundCreateSerializer(StrictFieldsMixin, serializers.Serializer):
+    """DM-65 RefundCreateRequest."""
+
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal("0.01"))
+    reason = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=2000)
+    internal_note = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=2000)
+    idempotency_key = serializers.CharField(required=False, allow_blank=False, allow_null=True, max_length=64)
+
+
+class RefundProcessSerializer(StrictFieldsMixin, serializers.Serializer):
+    """DM-66 RefundProcessRequest."""
+
+    decision = serializers.ChoiceField(choices=("COMPLETE", "FAIL", "REJECT"))
+    failure_reason = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=2000)
+    internal_note = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=2000)
