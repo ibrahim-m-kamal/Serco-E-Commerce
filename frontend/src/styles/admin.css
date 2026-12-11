@@ -1,0 +1,5 @@
+/* Admin dashboard layout tokens (populated in WP-F06..WP-F08) */
+.th-admin-panel {
+  border-inline-start: 3px solid var(--th-color-primary);
+  padding-inline-start: 1rem;
+}

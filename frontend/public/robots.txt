@@ -1,0 +1,16 @@
+User-agent: *
+Allow: /ar/
+Allow: /en/
+Disallow: /ar/admin/
+Disallow: /en/admin/
+Disallow: /ar/account/
+Disallow: /en/account/
+Disallow: /ar/cart
+Disallow: /en/cart
+Disallow: /ar/checkout
+Disallow: /en/checkout
+Disallow: /ar/signin
+Disallow: /en/signin
+Disallow: /ar/register
+Disallow: /en/register
+Disallow: /api/

@@ -1,0 +1,29 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background-color: var(--th-color-bg);
+  color: var(--th-color-text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.5;
+}
+
+:focus-visible {
+  outline: 2px solid var(--th-color-primary);
+  outline-offset: 2px;
+  box-shadow: var(--th-focus-ring);
+}
+
+.th-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.th-main {
+  flex: 1 1 auto;
+}

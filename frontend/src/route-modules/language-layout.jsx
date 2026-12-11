@@ -1,0 +1,47 @@
+import { Link, Outlet, useLocation } from "react-router";
+
+import { useLocale } from "../contexts/LocaleContext.jsx";
+import { isSupportedLocale } from "../localization/localeConfig.js";
+
+export function loader({ params }) {
+  if (!isSupportedLocale(params.lang)) {
+    throw new Response("Not Found", { status: 404 });
+  }
+  return { lang: params.lang };
+}
+
+export default function LanguageLayout() {
+  const { locale, t, otherLocale, switchLocale } = useLocale();
+  const location = useLocation();
+
+  return (
+    <div className="th-shell">
+      <a className="visually-hidden-focusable" href="#main-content">
+        {t("nav.skipToContent")}
+      </a>
+      <header className="th-header border-bottom bg-white">
+        <nav className="container d-flex align-items-center justify-content-between py-3" aria-label="Main navigation">
+          <Link to={`/${locale}/`} className="fw-bold text-decoration-none text-dark fs-5">
+            {t("brand.name")}
+          </Link>
+          <div className="d-flex align-items-center gap-3">
+            <Link to={`/${locale}/`} className="text-decoration-none text-secondary">
+              {t("nav.home")}
+            </Link>
+            <button
+              type="button"
+              className="btn btn-outline-secondary btn-sm"
+              onClick={() => switchLocale(otherLocale, location.pathname)}
+              data-testid="locale-switcher"
+            >
+              {t("nav.switchLanguage")}
+            </button>
+          </div>
+        </nav>
+      </header>
+      <main id="main-content" className="th-main container py-4">
+        <Outlet />
+      </main>
+    </div>
+  );
+}

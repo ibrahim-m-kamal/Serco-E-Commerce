@@ -1,0 +1,5 @@
+/* Customer account & checkout layout tokens (populated in WP-F04/WP-F05) */
+.th-customer-panel {
+  padding-inline: 1rem;
+  padding-block: 1rem;
+}

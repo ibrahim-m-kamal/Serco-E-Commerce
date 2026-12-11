@@ -1,0 +1,15 @@
+:root {
+  --th-color-primary: #0d6efd;
+  --th-color-secondary: #6c757d;
+  --th-color-success: #198754;
+  --th-color-warning: #ffc107;
+  --th-color-danger: #dc3545;
+  --th-color-surface: #ffffff;
+  --th-color-bg: #f8f9fa;
+  --th-color-border: #dee2e6;
+  --th-color-text: #212529;
+  --th-color-text-muted: #6c757d;
+  --th-radius-sm: 0.25rem;
+  --th-radius-md: 0.5rem;
+  --th-focus-ring: 0 0 0 0.2rem rgba(13, 110, 253, 0.35);
+}
