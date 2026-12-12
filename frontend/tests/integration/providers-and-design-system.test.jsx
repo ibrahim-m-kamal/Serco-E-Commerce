@@ -36,7 +36,7 @@ function ContextProbe() {
 describe("Global Providers & Design System Components", () => {
   it("provides Auth, Locale, and Cart contexts and sets RTL/LTR on documentElement", () => {
     const { rerender } = render(
-      <AppProviders locale="ar">
+      <AppProviders locale="ar" skipInitialRestore>
         <ContextProbe />
       </AppProviders>
     );
@@ -48,7 +48,7 @@ describe("Global Providers & Design System Components", () => {
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("ar");
 
     rerender(
-      <AppProviders locale="en">
+      <AppProviders locale="en" skipInitialRestore>
         <ContextProbe />
       </AppProviders>
     );
@@ -61,7 +61,7 @@ describe("Global Providers & Design System Components", () => {
     const onRetry = vi.fn();
 
     render(
-      <AppProviders locale="en">
+      <AppProviders locale="en" skipInitialRestore>
         <AppButton loading>Saving</AppButton>
         <IconButton icon={<span>X</span>} label="Close panel" />
         <AppInput id="email" label="Email" error="Invalid email" required />
@@ -88,7 +88,7 @@ describe("Global Providers & Design System Components", () => {
 
   it("links helpText and error via unique aria-describedby IDs including AppTextarea", () => {
     render(
-      <AppProviders locale="en">
+      <AppProviders locale="en" skipInitialRestore>
         <AppInput id="phone" label="Phone" helpText="Include country code" />
         <AppTextarea id="notes" label="Order Notes" error="Notes are required" required />
         <AppInput id="plain" label="Plain Field" />
@@ -117,7 +117,7 @@ describe("Global Providers & Design System Components", () => {
     const onConfirm = vi.fn();
 
     render(
-      <AppProviders locale="en">
+      <AppProviders locale="en" skipInitialRestore>
         <ConfirmDialog
           show
           title="Delete Item"

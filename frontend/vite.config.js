@@ -5,6 +5,15 @@ const BACKEND_ORIGIN = process.env.VITE_DEV_PROXY_TARGET || "http://127.0.0.1:80
 
 export default defineConfig({
   plugins: [reactRouter()],
+  ssr: {
+    noExternal: [
+      "react-bootstrap",
+      /^@restart\//,
+      "react-transition-group",
+      "dom-helpers",
+      "uncontrollable",
+    ],
+  },
   server: {
     port: 5173,
     proxy: {

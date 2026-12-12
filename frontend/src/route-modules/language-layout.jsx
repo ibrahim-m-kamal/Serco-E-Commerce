@@ -1,5 +1,6 @@
-import { Link, Outlet, useLocation } from "react-router";
+import { Link, Outlet, useLocation, useNavigate } from "react-router";
 
+import { useAuth } from "../contexts/AuthContext.jsx";
 import { useLocale } from "../contexts/LocaleContext.jsx";
 import { isSupportedLocale } from "../localization/localeConfig.js";
 
@@ -12,7 +13,14 @@ export function loader({ params }) {
 
 export default function LanguageLayout() {
   const { locale, t, otherLocale, switchLocale } = useLocale();
+  const { isAuthenticated, logout } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
+
+  async function handleSignOut() {
+    await logout();
+    navigate(`/${locale}/signin`);
+  }
 
   return (
     <div className="th-shell">
@@ -20,7 +28,10 @@ export default function LanguageLayout() {
         {t("nav.skipToContent")}
       </a>
       <header className="th-header border-bottom bg-white">
-        <nav className="container d-flex align-items-center justify-content-between py-3" aria-label="Main navigation">
+        <nav
+          className="container d-flex align-items-center justify-content-between py-3"
+          aria-label="Main navigation"
+        >
           <Link to={`/${locale}/`} className="fw-bold text-decoration-none text-dark fs-5">
             {t("brand.name")}
           </Link>
@@ -28,6 +39,32 @@ export default function LanguageLayout() {
             <Link to={`/${locale}/`} className="text-decoration-none text-secondary">
               {t("nav.home")}
             </Link>
+            {isAuthenticated ? (
+              <>
+                <Link
+                  to={`/${locale}/account/security`}
+                  className="text-decoration-none text-secondary"
+                >
+                  {t("nav.security")}
+                </Link>
+                <button
+                  type="button"
+                  className="btn btn-outline-danger btn-sm"
+                  onClick={handleSignOut}
+                >
+                  {t("nav.signOut")}
+                </button>
+              </>
+            ) : (
+              <>
+                <Link to={`/${locale}/signin`} className="text-decoration-none text-secondary">
+                  {t("nav.signIn")}
+                </Link>
+                <Link to={`/${locale}/register`} className="btn btn-primary btn-sm">
+                  {t("nav.register")}
+                </Link>
+              </>
+            )}
             <button
               type="button"
               className="btn btn-outline-secondary btn-sm"

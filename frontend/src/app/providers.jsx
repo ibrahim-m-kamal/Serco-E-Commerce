@@ -21,6 +21,7 @@ export function AppProviders({
   locale = DEFAULT_LOCALE,
   onNavigateLocale,
   queryClient: injectedQueryClient,
+  skipInitialRestore = false,
   children,
 }) {
   const [client] = useState(
@@ -33,7 +34,7 @@ export function AppProviders({
   return (
     <QueryClientProvider client={client}>
       <LocaleProvider locale={locale} onNavigateLocale={onNavigateLocale}>
-        <AuthProvider>
+        <AuthProvider skipInitialRestore={skipInitialRestore}>
           <CartProvider>
             {children}
             <ToastContainer
