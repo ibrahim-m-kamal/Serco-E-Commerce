@@ -482,6 +482,9 @@ class RefreshToken(TimestampedModel):
         blank=True,
         related_name="replaces",
     )
+    replacement_token_encrypted = models.TextField(null=True, blank=True)
+    concurrency_grace_until = models.DateTimeField(null=True, blank=True)
+    concurrency_replay_count = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
         db_table = "refresh_token"

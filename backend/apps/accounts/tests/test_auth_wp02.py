@@ -18,6 +18,7 @@ import sys
 import threading
 import types
 from datetime import timedelta
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -29,7 +30,7 @@ from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.accounts import auth_services
+from apps.accounts import admin_services, auth_services
 from common.exceptions import ToolHubDomainError
 
 from apps.accounts.models import (
@@ -44,6 +45,7 @@ from apps.accounts.models import (
     CustomerProfile,
     CustomerType,
     RefreshToken,
+    RefreshTokenRevokedReason,
     Session,
     SessionRevokedReason,
 )
@@ -242,6 +244,11 @@ class TestWP02AuthAndSessions:
         assert len(sessions_resp.data) == 2
         assert sum(1 for s in sessions_resp.data if s["is_current"]) == 1
         assert "user_agent" not in sessions_resp.data[0]
+
+        # Expire the BE-01 concurrency grace window for old_refresh_1 deterministically.
+        RefreshToken.objects.filter(
+            token_hash=auth_services._hash_token(old_refresh_1)
+        ).update(concurrency_grace_until=timezone.now() - timedelta(seconds=1))
 
         # Replay old_refresh_1 -> REUSE_DETECTED revokes session 1 ONLY; session 2 stays live!
         # Also verifies F-3: th_refresh cookie is cleared on 401 REFRESH_INVALID.
@@ -581,6 +588,225 @@ class TestWP02FailureAuditEndpoints:
         s_abs.refresh_from_db()
         assert s_abs.revoked_reason == SessionRevokedReason.ABSOLUTE_TIMEOUT
 
+    def test_idle_timeout_exact_boundary_equals_now(self):
+        user = Account.objects.create_user(
+            email="idle-boundary@serco.test",
+            password="StrongPassword123!",
+            role=AccountRole.CUSTOMER,
+            password_changed_at=timezone.now(),
+        )
+        client = APIClient()
+        login_resp = client.post(
+            "/api/v1/auth/login/",
+            {"email": user.email, "password": "StrongPassword123!"},
+            format="json",
+            **CSRF_HEADERS,
+        )
+        assert login_resp.status_code == 200
+        session = Session.objects.get(account=user)
+        token_row = RefreshToken.objects.get(session=session)
+        exact_now = session.idle_expires_at
+        assert session.absolute_expires_at > exact_now
+
+        with patch.object(auth_services.timezone, "now", return_value=exact_now):
+            resp = client.post("/api/v1/auth/refresh/", **CSRF_HEADERS)
+
+        assert resp.status_code == 401
+        assert resp.data["error"]["code"] == "REFRESH_INVALID"
+        assert resp.cookies["th_refresh"].value == ""
+        assert resp.cookies["th_refresh"]["path"] == "/api/v1/auth/"
+        session.refresh_from_db()
+        token_row.refresh_from_db()
+        assert session.revoked_at == exact_now
+        assert session.revoked_reason == SessionRevokedReason.IDLE_TIMEOUT
+        assert token_row.revoked_at == exact_now
+        assert token_row.revoked_reason == RefreshTokenRevokedReason.IDLE_TIMEOUT
+
+    def test_absolute_timeout_exact_boundary_equals_now(self):
+        user = Account.objects.create_user(
+            email="abs-boundary@serco.test",
+            password="StrongPassword123!",
+            role=AccountRole.CUSTOMER,
+            password_changed_at=timezone.now(),
+        )
+        client = APIClient()
+        login_resp = client.post(
+            "/api/v1/auth/login/",
+            {"email": user.email, "password": "StrongPassword123!"},
+            format="json",
+            **CSRF_HEADERS,
+        )
+        assert login_resp.status_code == 200
+        session = Session.objects.get(account=user)
+        token_row = RefreshToken.objects.get(session=session)
+        exact_now = session.absolute_expires_at
+        # Keep idle_expires_at == absolute_expires_at and satisfy ck_session_idle_window.
+        Session.objects.filter(pk=session.pk).update(
+            last_used_at=exact_now - timedelta(hours=1),
+            idle_expires_at=exact_now,
+        )
+        RefreshToken.objects.filter(pk=token_row.pk).update(expires_at=exact_now)
+
+        with patch.object(auth_services.timezone, "now", return_value=exact_now):
+            resp = client.post("/api/v1/auth/refresh/", **CSRF_HEADERS)
+
+        assert resp.status_code == 401
+        assert resp.data["error"]["code"] == "REFRESH_INVALID"
+        assert resp.cookies["th_refresh"].value == ""
+        assert resp.cookies["th_refresh"]["path"] == "/api/v1/auth/"
+        session.refresh_from_db()
+        token_row.refresh_from_db()
+        assert session.revoked_at == exact_now
+        assert session.revoked_reason == SessionRevokedReason.ABSOLUTE_TIMEOUT
+        assert token_row.revoked_at == exact_now
+        assert token_row.revoked_reason == RefreshTokenRevokedReason.ABSOLUTE_TIMEOUT
+
+    def test_suspended_admin_blocked_across_all_auth_and_recovery_paths(self):
+        super_admin = Account.objects.create_superuser(
+            email="super-be02@serco.test",
+            password="StrongPassword123!",
+        )
+        admin = Account.objects.create_user(
+            email="admin-be02@serco.test",
+            password="StrongPassword123!",
+            role=AccountRole.ADMIN,
+            status=AccountStatus.ACTIVE,
+            is_staff=True,
+            password_changed_at=timezone.now(),
+        )
+
+        # 1. Admin logs in while active and obtains access token + th_refresh cookie.
+        admin_client = APIClient()
+        login_ok = admin_client.post(
+            "/api/v1/auth/login/",
+            {"email": admin.email, "password": "StrongPassword123!"},
+            format="json",
+            **CSRF_HEADERS,
+        )
+        assert login_ok.status_code == 200
+        pre_suspension_access = login_ok.data["access"]
+        session = Session.objects.get(account=admin)
+        token_row = RefreshToken.objects.get(session=session)
+
+        # 2. Super Admin suspends the Admin using the real admin suspension service.
+        admin_services.set_admin_status(
+            caller=super_admin,
+            target_account_id=admin.pk,
+            new_status=AccountStatus.SUSPENDED,
+            reason="BE-02 security suspension test",
+        )
+        admin.refresh_from_db()
+        session.refresh_from_db()
+        token_row.refresh_from_db()
+        assert admin.status == AccountStatus.SUSPENDED
+        assert session.revoked_at is not None
+        assert session.revoked_reason == SessionRevokedReason.ADMIN_REVOKED
+        assert token_row.revoked_at is not None
+        assert token_row.revoked_reason == RefreshTokenRevokedReason.ADMIN_REVOKED
+
+        # Path 1: Suspended Admin cannot log in (403 ACCOUNT_INACTIVE).
+        fresh_client = APIClient()
+        login_denied = fresh_client.post(
+            "/api/v1/auth/login/",
+            {"email": admin.email, "password": "StrongPassword123!"},
+            format="json",
+            **CSRF_HEADERS,
+        )
+        assert login_denied.status_code == 403
+        assert login_denied.data["error"]["code"] == "ACCOUNT_INACTIVE"
+
+        # Path 2: Pre-suspension access token is rejected on protected endpoint.
+        admin_client.credentials(HTTP_AUTHORIZATION=f"Bearer {pre_suspension_access}")
+        me_denied = admin_client.get("/api/v1/auth/me/")
+        assert me_denied.status_code == 403
+        assert me_denied.data["error"]["code"] == "ACCOUNT_INACTIVE"
+
+        # Path 3: Pre-suspension refresh cookie is rejected and th_refresh is cleared.
+        admin_client.credentials()
+        refresh_denied = admin_client.post("/api/v1/auth/refresh/", **CSRF_HEADERS)
+        assert refresh_denied.status_code == 401
+        assert refresh_denied.data["error"]["code"] == "REFRESH_INVALID"
+        assert refresh_denied.cookies["th_refresh"].value == ""
+        assert refresh_denied.cookies["th_refresh"]["path"] == "/api/v1/auth/"
+
+        # Path 4: API-014 Super Admin-assisted password reset rejected with 409 ACCOUNT_STATE_CONFLICT.
+        super_client = APIClient()
+        super_login = super_client.post(
+            "/api/v1/auth/login/",
+            {"email": super_admin.email, "password": "StrongPassword123!"},
+            format="json",
+            **CSRF_HEADERS,
+        )
+        assert super_login.status_code == 200
+        super_client.credentials(HTTP_AUTHORIZATION=f"Bearer {super_login.data['access']}")
+        reset_denied = super_client.post(f"/api/v1/auth/admin/{admin.pk}/password-reset/")
+        assert reset_denied.status_code == 409
+        assert reset_denied.data["error"]["code"] == "ACCOUNT_STATE_CONFLICT"
+
+        # Path 5: API-015 customer self-service reactivation cannot bypass Admin suspension.
+        reactivate_denied = fresh_client.post(
+            "/api/v1/auth/reactivate/",
+            {"email": admin.email, "password": "StrongPassword123!", "confirm": False},
+            format="json",
+        )
+        assert reactivate_denied.status_code in (403, 409)
+        admin.refresh_from_db()
+        assert admin.status == AccountStatus.SUSPENDED
+
+    def test_refresh_clears_cookie_on_missing_invalid_and_inactive_account(self):
+        # A. Missing refresh cookie -> 401 REFRESH_INVALID + th_refresh cleared.
+        client_missing = APIClient()
+        resp_missing = client_missing.post("/api/v1/auth/refresh/", **CSRF_HEADERS)
+        assert resp_missing.status_code == 401
+        assert resp_missing.data["error"]["code"] == "REFRESH_INVALID"
+        assert "message" in resp_missing.data["error"]
+        assert "th_refresh" in resp_missing.cookies
+        assert resp_missing.cookies["th_refresh"].value == ""
+        assert resp_missing.cookies["th_refresh"]["path"] == "/api/v1/auth/"
+        assert resp_missing.cookies["th_refresh"]["samesite"] == "Lax"
+
+        # B. Unknown/invalid refresh token -> 401 REFRESH_INVALID + th_refresh cleared.
+        client_invalid = APIClient()
+        client_invalid.cookies["th_refresh"] = "unknown-invalid-refresh-token-value"
+        resp_invalid = client_invalid.post("/api/v1/auth/refresh/", **CSRF_HEADERS)
+        assert resp_invalid.status_code == 401
+        assert resp_invalid.data["error"]["code"] == "REFRESH_INVALID"
+        assert "th_refresh" in resp_invalid.cookies
+        assert resp_invalid.cookies["th_refresh"].value == ""
+        assert resp_invalid.cookies["th_refresh"]["path"] == "/api/v1/auth/"
+        assert resp_invalid.cookies["th_refresh"]["samesite"] == "Lax"
+
+        # C. Inactive account with unrevoked session -> 403 ACCOUNT_INACTIVE + th_refresh cleared.
+        user = Account.objects.create_user(
+            email="inactive-refresh-be03@serco.test",
+            password="StrongPassword123!",
+            role=AccountRole.CUSTOMER,
+            status=AccountStatus.ACTIVE,
+            password_changed_at=timezone.now(),
+        )
+        client_inactive = APIClient()
+        login_resp = client_inactive.post(
+            "/api/v1/auth/login/",
+            {"email": user.email, "password": "StrongPassword123!"},
+            format="json",
+            **CSRF_HEADERS,
+        )
+        assert login_resp.status_code == 200
+        # Mark account SUSPENDED directly while leaving the session/token unrevoked so
+        # rotate_refresh_token reaches the ACCOUNT_INACTIVE branch.
+        Account.objects.filter(pk=user.pk).update(status=AccountStatus.SUSPENDED)
+
+        resp_inactive = client_inactive.post("/api/v1/auth/refresh/", **CSRF_HEADERS)
+        assert resp_inactive.status_code == 403
+        assert resp_inactive.data["error"]["code"] == "ACCOUNT_INACTIVE"
+        assert "message" in resp_inactive.data["error"]
+        assert "th_refresh" in resp_inactive.cookies
+        assert resp_inactive.cookies["th_refresh"].value == ""
+        assert resp_inactive.cookies["th_refresh"]["path"] == "/api/v1/auth/"
+        assert resp_inactive.cookies["th_refresh"]["samesite"] == "Lax"
+        user.refresh_from_db()
+        assert user.status == AccountStatus.SUSPENDED
+
     def test_expired_account_token_rejected_and_suspended_admin_reset_409(self):
         mail.outbox.clear()
         super_admin = Account.objects.create_user(
@@ -657,14 +883,18 @@ class TestWP02FailureAuditEndpoints:
 
         barrier = threading.Barrier(2)
         outcomes: list[str] = []
+        returned_tokens: list[str] = []
         lock = threading.Lock()
 
         def _worker():
             try:
                 barrier.wait(timeout=10)
-                auth_services.rotate_refresh_token(raw_refresh_token=res1.raw_refresh_token)
+                rotated = auth_services.rotate_refresh_token(
+                    raw_refresh_token=res1.raw_refresh_token
+                )
                 with lock:
                     outcomes.append("OK")
+                    returned_tokens.append(rotated.raw_refresh_token)
             except ToolHubDomainError as exc:
                 with lock:
                     outcomes.append(exc.error_code)
@@ -678,13 +908,104 @@ class TestWP02FailureAuditEndpoints:
         t1.join(timeout=15)
         t2.join(timeout=15)
 
-        assert sorted(outcomes) == ["OK", "REFRESH_INVALID"]
+        assert outcomes == ["OK", "OK"]
+        assert len(returned_tokens) == 2
+        assert returned_tokens[0] == returned_tokens[1]
+        assert returned_tokens[0] != res1.raw_refresh_token
+
         res1.session.refresh_from_db()
         res2.session.refresh_from_db()
-        assert res1.session.revoked_reason == SessionRevokedReason.REUSE_DETECTED
+        assert res1.session.revoked_at is None
+        assert res1.session.revoked_reason is None
         assert res1.session.absolute_expires_at == orig_abs_exp
         assert res2.session.revoked_at is None
-        assert RefreshToken.objects.filter(session=res1.session, revoked_at__isnull=True).count() == 0
+        assert RefreshToken.objects.filter(session=res1.session, revoked_at__isnull=True).count() == 1
+
+        old_row = RefreshToken.objects.get(
+            token_hash=auth_services._hash_token(res1.raw_refresh_token)
+        )
+        assert old_row.concurrency_replay_count == 1
+        assert old_row.replacement_token_encrypted is not None
+
+    def test_concurrent_refresh_cannot_revive_idle_or_absolute_expired_session_postgresql(self):
+        assert connection.vendor == "postgresql"
+        past = timezone.now() - timedelta(minutes=5)
+
+        for label, expected_reason in (
+            ("idle", SessionRevokedReason.IDLE_TIMEOUT),
+            ("absolute", SessionRevokedReason.ABSOLUTE_TIMEOUT),
+        ):
+            user = Account.objects.create_user(
+                email=f"race-exp-{label}@serco.test",
+                password="StrongPassword123!",
+                role=AccountRole.CUSTOMER,
+                password_changed_at=timezone.now(),
+            )
+            setup_client = APIClient()
+            login_resp = setup_client.post(
+                "/api/v1/auth/login/",
+                {"email": user.email, "password": "StrongPassword123!"},
+                format="json",
+                **CSRF_HEADERS,
+            )
+            assert login_resp.status_code == 200
+            raw_refresh = login_resp.cookies["th_refresh"].value
+            session = Session.objects.get(account=user)
+            token_row = RefreshToken.objects.get(session=session)
+
+            if label == "idle":
+                Session.objects.filter(pk=session.pk).update(
+                    last_used_at=past - timedelta(days=1),
+                    idle_expires_at=past,
+                )
+            else:
+                Session.objects.filter(pk=session.pk).update(
+                    started_at=past - timedelta(days=7),
+                    last_used_at=past - timedelta(hours=1),
+                    idle_expires_at=past,
+                    absolute_expires_at=past,
+                )
+
+            barrier = threading.Barrier(2)
+            responses = []
+            worker_errors = []
+            lock = threading.Lock()
+
+            def _worker(raw_cookie=raw_refresh, b=barrier, res_list=responses, err_list=worker_errors, lk=lock):
+                try:
+                    c = APIClient()
+                    c.cookies["th_refresh"] = raw_cookie
+                    b.wait(timeout=10)
+                    resp = c.post("/api/v1/auth/refresh/", **CSRF_HEADERS)
+                    with lk:
+                        res_list.append(resp)
+                except Exception as exc:  # noqa: BLE001
+                    with lk:
+                        err_list.append(exc)
+                finally:
+                    connections.close_all()
+
+            t1 = threading.Thread(target=_worker)
+            t2 = threading.Thread(target=_worker)
+            t1.start()
+            t2.start()
+            t1.join(timeout=15)
+            t2.join(timeout=15)
+
+            assert worker_errors == [], f"{label} worker errors: {worker_errors}"
+            assert len(responses) == 2
+            for resp in responses:
+                assert resp.status_code == 401
+                assert resp.data["error"]["code"] == "REFRESH_INVALID"
+                assert resp.cookies["th_refresh"].value == ""
+                assert resp.cookies["th_refresh"]["path"] == "/api/v1/auth/"
+
+            session.refresh_from_db()
+            token_row.refresh_from_db()
+            assert session.revoked_at is not None
+            assert session.revoked_reason == expected_reason
+            assert token_row.revoked_at is not None
+            assert RefreshToken.objects.filter(session=session).count() == 1
 
     def test_concurrent_account_token_consumption_postgresql_two_connections(self):
         assert connection.vendor == "postgresql"

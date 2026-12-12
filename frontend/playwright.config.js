@@ -16,10 +16,14 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
   ],
-  webServer: {
-    command: "npm run start",
-    url: "http://127.0.0.1:3000/ar/",
-    reuseExistingServer: !process.env.CI,
-    timeout: 60000,
-  },
+  ...(process.env.E2E_LIVE_BACKEND === "1"
+    ? {}
+    : {
+        webServer: {
+          command: "npm run start",
+          url: "http://127.0.0.1:3000/ar/",
+          reuseExistingServer: !process.env.CI,
+          timeout: 60000,
+        },
+      }),
 });

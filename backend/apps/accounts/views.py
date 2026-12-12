@@ -169,7 +169,7 @@ class RefreshView(APIView):
                 request_id=getattr(request, "request_id", None),
             )
         except ToolHubDomainError as exc:
-            if exc.error_code == "REFRESH_INVALID":
+            if exc.error_code in ("REFRESH_INVALID", "ACCOUNT_INACTIVE"):
                 response = toolhub_exception_handler(exc, self.get_exception_handler_context())
                 _clear_refresh_cookie(response)
                 return response

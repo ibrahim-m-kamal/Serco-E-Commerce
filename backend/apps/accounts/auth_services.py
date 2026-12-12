@@ -8,12 +8,20 @@ audit calls live here — views remain thin HTTP/cookie adapters.
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import hmac
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from django.conf import settings
 
 from django.contrib.auth.hashers import check_password
 from django.contrib.auth.password_validation import validate_password
@@ -427,8 +435,82 @@ def sign_in(
 
 
 # ---------------------------------------------------------------------------
-# API-003: Refresh Token Rotation & Reuse Detection
+# API-003: Refresh Token Rotation & Reuse Detection (BE-01 Concurrency Safe)
 # ---------------------------------------------------------------------------
+
+DEFAULT_REFRESH_CONCURRENCY_WINDOW_SECONDS = 5
+DEFAULT_REFRESH_CONCURRENCY_MAX_REPLAYS = 3
+
+
+def _derive_aesgcm_key() -> bytes:
+    secret_key = getattr(settings, "SECRET_KEY", None)
+    if not secret_key or not isinstance(secret_key, str):
+        raise RuntimeError("SECRET_KEY must be configured for refresh-token concurrency encryption.")
+    hkdf = HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=None,
+        info=b"toolhub.refresh.concurrency.aesgcm.v1",
+    )
+    return hkdf.derive(secret_key.encode("utf-8"))
+
+
+def _build_token_aad(session_id: int, predecessor_token_id: int) -> bytes:
+    return f"toolhub.refresh.v1:{session_id}:{predecessor_token_id}".encode("ascii")
+
+
+def _encrypt_replacement_token(
+    raw_token: str, *, session_id: int, predecessor_token_id: int
+) -> str:
+    aesgcm = AESGCM(_derive_aesgcm_key())
+    nonce = secrets.token_bytes(12)
+    aad = _build_token_aad(session_id, predecessor_token_id)
+    ciphertext = aesgcm.encrypt(nonce, raw_token.encode("utf-8"), aad)
+    return "v2:" + base64.urlsafe_b64encode(nonce + ciphertext).decode("ascii")
+
+
+def _decrypt_replacement_token(
+    blob: str | None, *, session_id: int, predecessor_token_id: int
+) -> str | None:
+    if not blob or not blob.startswith("v2:"):
+        return None
+    try:
+        raw = base64.urlsafe_b64decode(blob[3:].encode("ascii"))
+    except Exception:
+        return None
+    if len(raw) < 29:  # 12-byte nonce + 16-byte GCM tag + >=1 byte ciphertext
+        return None
+    nonce = raw[:12]
+    ciphertext = raw[12:]
+    aad = _build_token_aad(session_id, predecessor_token_id)
+    try:
+        aesgcm = AESGCM(_derive_aesgcm_key())
+        plaintext = aesgcm.decrypt(nonce, ciphertext, aad)
+        return plaintext.decode("utf-8")
+    except (InvalidTag, ValueError, RuntimeError, UnicodeDecodeError):
+        return None
+
+
+def _get_concurrency_window() -> timedelta:
+    seconds = int(
+        getattr(
+            settings,
+            "REFRESH_CONCURRENCY_WINDOW_SECONDS",
+            DEFAULT_REFRESH_CONCURRENCY_WINDOW_SECONDS,
+        )
+    )
+    return timedelta(seconds=max(0, seconds))
+
+
+def _get_max_concurrency_replays() -> int:
+    limit = int(
+        getattr(
+            settings,
+            "REFRESH_CONCURRENCY_MAX_REPLAYS",
+            DEFAULT_REFRESH_CONCURRENCY_MAX_REPLAYS,
+        )
+    )
+    return max(0, limit)
 
 
 def rotate_refresh_token(
@@ -460,21 +542,72 @@ def rotate_refresh_token(
             session = Session.objects.select_for_update().get(pk=token_row.session.pk)
             account = session.account
 
-            # Reuse detection: an already-retired token revokes THIS session only.
-            # Must commit the revocation before raising REFRESH_INVALID outside atomic().
+            # Reuse detection vs. narrowly bounded legitimate concurrency coalescing.
             if token_row.revoked_at is not None:
-                if session.revoked_at is None:
-                    session.revoked_at = now
-                    session.revoked_reason = SessionRevokedReason.REUSE_DETECTED
-                    session.save(update_fields=["revoked_at", "revoked_reason", "updated_at"])
-                    RefreshToken.objects.filter(
-                        session=session, revoked_at__isnull=True
-                    ).update(
-                        revoked_at=now,
-                        revoked_reason=RefreshTokenRevokedReason.REUSE_DETECTED,
-                        updated_at=now,
+                coalesced = False
+                max_replays = _get_max_concurrency_replays()
+                if (
+                    token_row.revoked_reason == RefreshTokenRevokedReason.ROTATED
+                    and token_row.replaced_by_id is not None
+                    and token_row.concurrency_replay_count < max_replays
+                    and token_row.concurrency_grace_until is not None
+                    and now <= token_row.concurrency_grace_until
+                    and session.revoked_at is None
+                    and session.absolute_expires_at > now
+                    and session.idle_expires_at > now
+                    and account.status == AccountStatus.ACTIVE
+                ):
+                    replacement = (
+                        RefreshToken.objects.select_for_update()
+                        .filter(pk=token_row.replaced_by_id, session=session)
+                        .first()
                     )
-                failure_code = "REFRESH_INVALID"
+                    raw_replacement = _decrypt_replacement_token(
+                        token_row.replacement_token_encrypted,
+                        session_id=session.pk,
+                        predecessor_token_id=token_row.pk,
+                    )
+                    if (
+                        replacement is not None
+                        and replacement.revoked_at is None
+                        and replacement.expires_at > now
+                        and raw_replacement is not None
+                        and hmac.compare_digest(_hash_token(raw_replacement), replacement.token_hash)
+                    ):
+                        token_row.concurrency_replay_count += 1
+                        update_fields = ["concurrency_replay_count", "updated_at"]
+                        if token_row.concurrency_replay_count >= max_replays:
+                            token_row.replacement_token_encrypted = None
+                            update_fields.append("replacement_token_encrypted")
+                        token_row.save(update_fields=update_fields)
+                        access_token, access_expires_at = mint_access_token(account, session)
+                        result = AuthSessionResult(
+                            account=account,
+                            session=session,
+                            access_token=access_token,
+                            access_expires_at=access_expires_at,
+                            raw_refresh_token=raw_replacement,
+                        )
+                        coalesced = True
+
+                if not coalesced:
+                    # Genuine replay: revoke THIS session and erase any encrypted replacement blobs.
+                    if session.revoked_at is None:
+                        session.revoked_at = now
+                        session.revoked_reason = SessionRevokedReason.REUSE_DETECTED
+                        session.save(update_fields=["revoked_at", "revoked_reason", "updated_at"])
+                        RefreshToken.objects.filter(
+                            session=session, revoked_at__isnull=True
+                        ).update(
+                            revoked_at=now,
+                            revoked_reason=RefreshTokenRevokedReason.REUSE_DETECTED,
+                            replacement_token_encrypted=None,
+                            updated_at=now,
+                        )
+                    RefreshToken.objects.filter(
+                        session=session, replacement_token_encrypted__isnull=False
+                    ).update(replacement_token_encrypted=None, updated_at=now)
+                    failure_code = "REFRESH_INVALID"
             elif session.revoked_at is not None:
                 failure_code = "REFRESH_INVALID"
             elif session.absolute_expires_at <= now:
@@ -506,11 +639,35 @@ def rotate_refresh_token(
                     expires_at=new_idle,
                 )
 
+                # Opportunistically scrub expired encrypted blobs on this session.
+                RefreshToken.objects.filter(
+                    session=session,
+                    replacement_token_encrypted__isnull=False,
+                    concurrency_grace_until__lt=now,
+                ).update(replacement_token_encrypted=None, updated_at=now)
+
+                grace_window = _get_concurrency_window()
                 token_row.revoked_at = now
                 token_row.revoked_reason = RefreshTokenRevokedReason.ROTATED
                 token_row.replaced_by = new_token
+                if grace_window > timedelta(0) and _get_max_concurrency_replays() > 0:
+                    token_row.replacement_token_encrypted = _encrypt_replacement_token(
+                        raw_new,
+                        session_id=session.pk,
+                        predecessor_token_id=token_row.pk,
+                    )
+                    token_row.concurrency_grace_until = now + grace_window
+                    token_row.concurrency_replay_count = 0
                 token_row.save(
-                    update_fields=["revoked_at", "revoked_reason", "replaced_by", "updated_at"]
+                    update_fields=[
+                        "revoked_at",
+                        "revoked_reason",
+                        "replaced_by",
+                        "replacement_token_encrypted",
+                        "concurrency_grace_until",
+                        "concurrency_replay_count",
+                        "updated_at",
+                    ]
                 )
 
                 session.last_used_at = now
@@ -568,8 +725,12 @@ def revoke_session_by_refresh_token(
             RefreshToken.objects.filter(session=session, revoked_at__isnull=True).update(
                 revoked_at=now,
                 revoked_reason=RefreshTokenRevokedReason.LOGOUT,
+                replacement_token_encrypted=None,
                 updated_at=now,
             )
+            RefreshToken.objects.filter(
+                session=session, replacement_token_encrypted__isnull=False
+            ).update(replacement_token_encrypted=None, updated_at=now)
             record_audit(
                 action="SIGN_OUT",
                 target_type=AuditTargetType.SESSION,
@@ -599,6 +760,9 @@ def revoke_all_sessions(
             token_reason=RefreshTokenRevokedReason.LOGOUT_ALL,
             now=now,
         )
+        RefreshToken.objects.filter(
+            session__account=account, replacement_token_encrypted__isnull=False
+        ).update(replacement_token_encrypted=None, updated_at=now)
         record_audit(
             action="SIGN_OUT_ALL",
             target_type=AuditTargetType.ACCOUNT,

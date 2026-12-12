@@ -23,7 +23,7 @@ export function meta({ params }) {
   return buildPageMeta({ title: "Account Security", locale: params.lang || "ar", noindex: true });
 }
 
-function AccountSecurityContent() {
+function AccountSecurityContent({ onAccountClosed }) {
   const { locale, t } = useLocale();
   const { role, mustChangePassword, clearAuthState, logoutAll } = useAuth();
   const navigate = useNavigate();
@@ -138,8 +138,8 @@ function AccountSecurityContent() {
     setCloseLoading(true);
     try {
       await closeCustomerAccount({ current_password: closePassword });
+      onAccountClosed();
       clearAuthState();
-      navigate(`/${locale}/`, { replace: true });
     } catch (err) {
       setCloseError(err);
     } finally {
@@ -254,6 +254,8 @@ function AccountSecurityContent() {
             )}
             {sessionsLoading ? (
               <p className="text-muted mb-0">{t("common.loading")}</p>
+            ) : !sessionsError && sessions.length === 0 ? (
+              <p className="text-muted mb-0">{t("common.empty")}</p>
             ) : (
               <ul className="list-group">
                 {sessions.map((s) => (
@@ -340,9 +342,12 @@ function AccountSecurityContent() {
 }
 
 export default function AccountSecurityRoute() {
+  const { locale } = useLocale();
+  const [postCloseRedirect, setPostCloseRedirect] = useState(null);
+
   return (
-    <RequireAuth allowMustChangePassword>
-      <AccountSecurityContent />
+    <RequireAuth allowMustChangePassword unauthenticatedRedirect={postCloseRedirect}>
+      <AccountSecurityContent onAccountClosed={() => setPostCloseRedirect(`/${locale}/`)} />
     </RequireAuth>
   );
 }

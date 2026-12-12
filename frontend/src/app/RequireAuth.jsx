@@ -7,7 +7,12 @@ import { PageSkeleton } from "../components/skeletons/Skeletons.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { useLocale } from "../contexts/LocaleContext.jsx";
 
-export function RequireAuth({ allowedRoles, allowMustChangePassword = false, children }) {
+export function RequireAuth({
+  allowedRoles,
+  allowMustChangePassword = false,
+  unauthenticatedRedirect = null,
+  children,
+}) {
   const { isInitializing, isAuthenticated, role, mustChangePassword } = useAuth();
   const { locale } = useLocale();
   const location = useLocation();
@@ -17,6 +22,9 @@ export function RequireAuth({ allowedRoles, allowMustChangePassword = false, chi
   }
 
   if (!isAuthenticated) {
+    if (unauthenticatedRedirect) {
+      return <Navigate to={unauthenticatedRedirect} replace />;
+    }
     return <Navigate to={`/${locale}/signin`} state={{ from: location.pathname }} replace />;
   }
 
