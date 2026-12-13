@@ -40,7 +40,7 @@ class Quotation(TimestampedModel):
     )
     customer_note = models.TextField(null=True, blank=True)
     admin_note = models.TextField(null=True, blank=True)
-    currency = models.CharField(max_length=3, default="EGP")
+    currency = models.CharField(max_length=3, default="USD")
     vat_rate = models.DecimalField(max_digits=5, decimal_places=4, null=True, blank=True)
     quoted_subtotal = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     quoted_vat_amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)

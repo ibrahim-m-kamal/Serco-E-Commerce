@@ -132,6 +132,25 @@ class PaymentCreateSerializer(StrictFieldsMixin, serializers.Serializer):
     outcome = serializers.ChoiceField(choices=("COMPLETED", "FAILED"), required=False, default="COMPLETED")
 
 
+class StripeCheckoutSessionRequestSerializer(StrictFieldsMixin, serializers.Serializer):
+    """WP-F05-5 Task 2: Strict empty request body (rejects client-supplied amount/currency/urls)."""
+
+    pass
+
+
+class StripeCheckoutSessionResponseSerializer(serializers.Serializer):
+    """WP-F05-5 Task 2: Safe Checkout Session response (never exposes secrets)."""
+
+    payment_id = serializers.IntegerField(source="pk", read_only=True)
+    order_number = serializers.CharField(source="sales_order.order_number", read_only=True)
+    session_id = serializers.CharField(source="stripe_checkout_session_id", read_only=True)
+    checkout_url = serializers.URLField(read_only=True)
+    status = serializers.CharField(read_only=True)
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2, coerce_to_string=True, read_only=True)
+    currency = serializers.CharField(read_only=True)
+    expires_at = serializers.DateTimeField(source="checkout_expires_at", allow_null=True, read_only=True)
+
+
 class RefundSerializer(serializers.ModelSerializer):
     """DM-64 Refund (omits internal_note and processed_by for customer callers)."""
 

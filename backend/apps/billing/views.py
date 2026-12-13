@@ -26,12 +26,20 @@ from apps.billing.serializers import (
     RefundCreateSerializer,
     RefundProcessSerializer,
     RefundSerializer,
+    StripeCheckoutSessionRequestSerializer,
+    StripeCheckoutSessionResponseSerializer,
 )
-from apps.billing.services import process_refund, record_payment, request_refund
+from apps.billing.services import (
+    create_stripe_checkout_session,
+    process_refund,
+    record_payment,
+    request_refund,
+)
+from apps.billing.webhook_services import process_stripe_webhook
 from common.exceptions import ToolHubDomainError
 from common.localization import resolve_request_language
 from common.pagination import DefaultPagination
-from common.permissions import IsActiveAccount, PasswordChangeRequired
+from common.permissions import IsActiveAccount, IsCustomer, PasswordChangeRequired
 
 
 def _resolve_invoice_actor(request) -> tuple[bool, CustomerProfile | None]:
@@ -171,6 +179,31 @@ class OrderPaymentsView(APIView):
         return Response(PaymentSerializer(payment).data, status=201)
 
 
+class StripeCheckoutSessionCreateView(APIView):
+    """WP-F05-5 Task 2: POST /api/v1/orders/{order_number}/payments/stripe/checkout-session/."""
+
+    permission_classes = [IsCustomer, PasswordChangeRequired]
+
+    def post(self, request, order_number: str) -> Response:
+        serializer = StripeCheckoutSessionRequestSerializer(data=request.data or {})
+        serializer.is_valid(raise_exception=True)
+
+        profile = CustomerProfile.objects.filter(account=request.user).first()
+        if profile is None:
+            raise ToolHubDomainError("NOT_FOUND", message="Customer profile not found.")
+
+        lang = resolve_request_language(request)
+        payment, created = create_stripe_checkout_session(
+            order_number=order_number,
+            customer_profile=profile,
+            actor=request.user,
+            lang=lang,
+            request=request,
+        )
+        out = StripeCheckoutSessionResponseSerializer(payment)
+        return Response(out.data, status=201 if created else 200)
+
+
 class PaymentRefundsView(APIView):
     """API-066 (GET) & API-067 (POST): /api/v1/payments/{payment_id}/refunds/."""
 
@@ -240,3 +273,17 @@ class AdminDashboardSummaryView(APIView):
     def get(self, request) -> Response:
         _require_admin_permission(request, "dashboard.read")
         return Response(get_dashboard_summary(), status=200)
+
+
+class StripeWebhookView(APIView):
+    """WP-F05-5 Task 3: Public Stripe Sandbox webhook receiver (verified strictly by Stripe-Signature)."""
+
+    authentication_classes = ()
+    permission_classes = ()
+    throttle_classes = ()
+
+    def post(self, request) -> Response:
+        raw_body = request._request.body
+        sig_header = request.META.get("HTTP_STRIPE_SIGNATURE")
+        status_code, payload = process_stripe_webhook(raw_body=raw_body, sig_header=sig_header)
+        return Response(payload, status=status_code)

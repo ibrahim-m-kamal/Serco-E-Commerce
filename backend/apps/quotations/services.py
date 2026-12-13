@@ -20,6 +20,7 @@ from apps.quotations.models import Quotation, QuotationItem, QuotationStatus
 from apps.quotations.selectors import get_quotation_by_number
 from apps.store_settings.selectors import current as get_current_settings
 from common.audit import record_audit
+from common.currency import DEFAULT_CURRENCY, ensure_products_usd
 from common.exceptions import ToolHubDomainError
 from common.middleware import get_client_ip
 
@@ -98,14 +99,14 @@ def create_rfq(
         if missing:
             raise ToolHubDomainError("NOT_FOUND", message=f"Product SKU(s) not found: {', '.join(missing)}.")
 
-        store = get_current_settings()
+        ensure_products_usd(products_by_sku.values(), context="quotation request")
         now = timezone.now()
         quotation = Quotation.objects.create(
             quotation_number=_next_quotation_number(now),
             customer=profile,
             status=QuotationStatus.SUBMITTED,
             customer_note=customer_note,
-            currency=store.currency,
+            currency=DEFAULT_CURRENCY,
             submitted_at=now,
         )
 

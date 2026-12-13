@@ -34,7 +34,13 @@ const DEFAULT_EMPTY_CART = {
 };
 
 const server = setupServer(
-  http.get("/api/v1/cart/", () => HttpResponse.json(DEFAULT_EMPTY_CART))
+  http.get("/api/v1/cart/", () => HttpResponse.json(DEFAULT_EMPTY_CART)),
+  http.get("/api/v1/me/", () =>
+    HttpResponse.json({
+      customer_type: "INDIVIDUAL",
+      approval_status: "NOT_APPLICABLE",
+    })
+  )
 );
 
 const CATEGORIES_FIXTURE = {

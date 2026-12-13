@@ -14,6 +14,7 @@ from apps.localization.services import (
 from apps.products.models import Category, Product
 from apps.store_settings.selectors import current as get_current_settings
 from common.audit import record_audit
+from common.currency import require_usd_currency
 from common.exceptions import ToolHubDomainError
 from common.localization import get_default_language_code
 from common.middleware import get_client_ip
@@ -168,7 +169,7 @@ def create_product(
         error_code_on_missing_default="TRANSLATION_REQUIRED",
     )
 
-    resolved_currency = currency or get_current_settings().currency
+    resolved_currency = require_usd_currency(currency, context="new product")
 
     with transaction.atomic():
         # Lock Category before creating Product (lock order: Category -> Product)
@@ -301,9 +302,14 @@ def update_product(
             product.price = price
             update_fields.append("price")
 
-        if currency is not None and currency != product.currency:
-            product.currency = currency
-            update_fields.append("currency")
+        if currency is not None and currency.strip().upper() != product.currency.upper():
+            raise ToolHubDomainError(
+                "VALIDATION_ERROR",
+                message=(
+                    f"Cannot change existing product currency from {product.currency} "
+                    f"to {currency.strip().upper()} without an explicit repricing workflow."
+                ),
+            )
 
         target_active = product.is_active if is_active is None else is_active
         if target_active and not target_category.is_active:

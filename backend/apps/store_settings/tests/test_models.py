@@ -18,7 +18,7 @@ class StoreSettingModelTests(SimpleTestCase):
         self.assertEqual(setting.id, 1)
         self.assertEqual(setting.vat_rate, Decimal("0.1400"))
         self.assertEqual(setting.shipping_fee, Decimal("0.00"))
-        self.assertEqual(setting.currency, "EGP")
+        self.assertEqual(setting.currency, "USD")
         self.assertEqual(setting.default_language_id, "ar")
         self.assertEqual(setting.reservation_window_hours, 48)
 

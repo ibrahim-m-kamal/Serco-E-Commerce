@@ -18,6 +18,7 @@ from apps.orders.models import OrderPaymentStatus, OrderStatus, SalesOrder, Sale
 from apps.orders.selectors import get_order_by_number
 from apps.store_settings.selectors import current as get_current_settings
 from common.audit import record_audit
+from common.currency import DEFAULT_CURRENCY, ensure_products_usd
 from common.exceptions import ToolHubDomainError
 from common.middleware import get_client_ip
 
@@ -127,7 +128,8 @@ def place_order(
         store = get_current_settings()
         vat_rate = Decimal(store.vat_rate)
         shipping_fee = _q2(Decimal(store.shipping_fee))
-        currency = cart_items[0].product.currency
+        ensure_products_usd((ci.product for ci in cart_items), context="order checkout")
+        currency = DEFAULT_CURRENCY
 
         now = timezone.now()
         reservation_expires_at = now + timedelta(hours=store.reservation_window_hours)

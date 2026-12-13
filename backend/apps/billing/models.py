@@ -31,7 +31,7 @@ class Invoice(TimestampedModel):
         choices=InvoiceStatus.choices,
         default=InvoiceStatus.ISSUED,
     )
-    currency = models.CharField(max_length=3, default="EGP")
+    currency = models.CharField(max_length=3, default="USD")
     subtotal = models.DecimalField(max_digits=12, decimal_places=2)
     vat_rate = models.DecimalField(max_digits=5, decimal_places=4)
     vat_amount = models.DecimalField(max_digits=12, decimal_places=2)
@@ -158,6 +158,7 @@ class PaymentMethod(models.TextChoices):
     CASH_ON_DELIVERY = "CASH_ON_DELIVERY", "Cash on Delivery"
     BANK_TRANSFER = "BANK_TRANSFER", "Bank Transfer"
     SIMULATED_CARD = "SIMULATED_CARD", "Simulated Card"
+    STRIPE_CHECKOUT = "STRIPE_CHECKOUT", "Stripe Checkout"
 
 
 class PaymentAttemptStatus(models.TextChoices):
@@ -166,10 +167,11 @@ class PaymentAttemptStatus(models.TextChoices):
     FAILED = "FAILED", "Failed"
     PARTIALLY_REFUNDED = "PARTIALLY_REFUNDED", "Partially Refunded"
     REFUNDED = "REFUNDED", "Refunded"
+    RECONCILIATION_REQUIRED = "RECONCILIATION_REQUIRED", "Reconciliation Required"
 
 
 class Payment(TimestampedModel):
-    """Simulated payment attempt against a SalesOrder (no card data stored)."""
+    """Payment attempt against a SalesOrder (no card data stored)."""
 
     sales_order = models.ForeignKey(
         "orders.SalesOrder",
@@ -178,7 +180,7 @@ class Payment(TimestampedModel):
     )
     method = models.CharField(max_length=20, choices=PaymentMethod.choices)
     status = models.CharField(
-        max_length=20,
+        max_length=30,
         choices=PaymentAttemptStatus.choices,
         default=PaymentAttemptStatus.PENDING,
     )
@@ -188,14 +190,28 @@ class Payment(TimestampedModel):
         decimal_places=2,
         default=Decimal("0.00"),
     )
-    currency = models.CharField(max_length=3, default="EGP")
-    reference = models.CharField(max_length=64, null=True, blank=True)
+    currency = models.CharField(max_length=3, default="USD")
+    reference = models.CharField(max_length=128, null=True, blank=True)
     paid_at = models.DateTimeField(null=True, blank=True)
     refunded_at = models.DateTimeField(null=True, blank=True)
+
+    # WP-F05-5: Stripe Sandbox Checkout & Quarantine fields
+    stripe_checkout_session_id = models.CharField(max_length=128, null=True, blank=True, unique=True)
+    stripe_payment_intent_id = models.CharField(max_length=128, null=True, blank=True, unique=True)
+    checkout_idempotency_key = models.CharField(max_length=64, null=True, blank=True, unique=True)
+    checkout_url = models.URLField(max_length=1024, null=True, blank=True)
+    checkout_expires_at = models.DateTimeField(null=True, blank=True)
+    last_checkout_error = models.TextField(null=True, blank=True)
+    first_stripe_request_at = models.DateTimeField(null=True, blank=True)
+    last_stripe_attempt_at = models.DateTimeField(null=True, blank=True)
+    is_quarantined = models.BooleanField(default=False)
+    quarantined_at = models.DateTimeField(null=True, blank=True)
+    quarantine_reason = models.TextField(null=True, blank=True)
 
     if TYPE_CHECKING:
         sales_order_id: int
         refunds: Any
+        webhook_events: Any
 
     class Meta:
         db_table = "payment"
@@ -274,6 +290,17 @@ class Payment(TimestampedModel):
                 ),
                 name="ck_payment_refunded_after_paid",
             ),
+            models.UniqueConstraint(
+                fields=["sales_order"],
+                condition=Q(
+                    method=PaymentMethod.STRIPE_CHECKOUT,
+                    status__in=[
+                        PaymentAttemptStatus.PENDING,
+                        PaymentAttemptStatus.RECONCILIATION_REQUIRED,
+                    ],
+                ),
+                name="uq_payment_one_active_stripe_checkout",
+            ),
         ]
         indexes = [
             models.Index(fields=["sales_order"], name="ix_payment_order"),
@@ -291,9 +318,11 @@ class Payment(TimestampedModel):
 
 class RefundStatus(models.TextChoices):
     PENDING = "PENDING", "Pending"
+    PROCESSING = "PROCESSING", "Processing"
     COMPLETED = "COMPLETED", "Completed"
     FAILED = "FAILED", "Failed"
     REJECTED = "REJECTED", "Rejected"
+    RECONCILIATION_REQUIRED = "RECONCILIATION_REQUIRED", "Reconciliation Required"
 
 
 class Refund(TimestampedModel):
@@ -306,15 +335,19 @@ class Refund(TimestampedModel):
         related_name="refunds",
     )
     amount = models.DecimalField(max_digits=12, decimal_places=2)
-    currency = models.CharField(max_length=3, default="EGP")
+    currency = models.CharField(max_length=3, default="USD")
     status = models.CharField(
-        max_length=20,
+        max_length=30,
         choices=RefundStatus.choices,
         default=RefundStatus.PENDING,
     )
     reason = models.TextField(null=True, blank=True)
     internal_note = models.TextField(null=True, blank=True)
     idempotency_key = models.CharField(max_length=64, null=True, blank=True)
+    stripe_refund_id = models.CharField(max_length=128, null=True, blank=True, unique=True)
+    stripe_idempotency_key = models.CharField(max_length=64, null=True, blank=True, unique=True)
+    first_stripe_request_at = models.DateTimeField(null=True, blank=True)
+    last_stripe_attempt_at = models.DateTimeField(null=True, blank=True)
     requested_by = models.ForeignKey(
         "accounts.Account",
         on_delete=models.SET_NULL,
@@ -393,3 +426,70 @@ class Refund(TimestampedModel):
 
     def __str__(self) -> str:
         return self.refund_number
+
+
+class StripeWebhookEventStatus(models.TextChoices):
+    RECEIVED = "RECEIVED", "Received"
+    PROCESSING = "PROCESSING", "Processing"
+    PROCESSED = "PROCESSED", "Processed"
+    QUARANTINED = "QUARANTINED", "Quarantined"
+    FAILED = "FAILED", "Failed"
+
+
+class StripeWebhookEvent(TimestampedModel):
+    """Durable Stripe webhook event ledger supporting atomic lease/fencing and quarantine."""
+
+    stripe_event_id = models.CharField(max_length=100, unique=True)
+    event_type = models.CharField(max_length=100)
+    status = models.CharField(
+        max_length=20,
+        choices=StripeWebhookEventStatus.choices,
+        default=StripeWebhookEventStatus.RECEIVED,
+    )
+    claim_token = models.UUIDField(null=True, blank=True)
+    fencing_version = models.PositiveIntegerField(default=0)
+    processing_started_at = models.DateTimeField(null=True, blank=True)
+    received_at = models.DateTimeField(default=timezone.now)
+    processed_at = models.DateTimeField(null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolved_by = models.ForeignKey(
+        "accounts.Account",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="resolved_stripe_webhook_events",
+    )
+    error_message = models.TextField(null=True, blank=True)
+    payment = models.ForeignKey(
+        "billing.Payment",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="webhook_events",
+    )
+
+    if TYPE_CHECKING:
+        payment_id: int | None
+        resolved_by_id: int | None
+
+    class Meta:
+        db_table = "stripe_webhook_event"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(status__in=StripeWebhookEventStatus.values),
+                name="ck_stripe_webhook_event_status",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["payment", "status", "resolved_at"],
+                name="ix_stripe_evt_pay_status_res",
+            ),
+            models.Index(
+                fields=["status", "received_at"],
+                name="ix_stripe_evt_status_recv",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.stripe_event_id} ({self.status})"

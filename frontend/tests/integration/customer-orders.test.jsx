@@ -12,7 +12,15 @@ import OrdersListRoute from "../../src/route-modules/customer/orders.jsx";
 import LanguageLayout from "../../src/route-modules/language-layout.jsx";
 import { clearAccessToken } from "../../src/services/tokenStore.js";
 
-const server = setupServer();
+const server = setupServer(
+  http.get("/api/v1/me/", () =>
+    HttpResponse.json({
+      customer_type: "INDIVIDUAL",
+      approval_status: "NOT_APPLICABLE",
+    })
+  ),
+  http.get("/api/v1/orders/:orderNumber/payments/", () => HttpResponse.json([]))
+);
 
 const CUSTOMER_ACCOUNT = {
   id: 42,

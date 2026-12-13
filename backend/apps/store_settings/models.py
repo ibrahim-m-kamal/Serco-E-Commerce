@@ -14,7 +14,7 @@ class StoreSetting(TimestampedModel):
     id = models.SmallIntegerField(primary_key=True, default=1)
     vat_rate = models.DecimalField(max_digits=5, decimal_places=4, default=Decimal("0.1400"))
     shipping_fee = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
-    currency = models.CharField(max_length=3, default="EGP")
+    currency = models.CharField(max_length=3, default="USD")
     default_language = models.ForeignKey(
         "localization.Language",
         on_delete=models.RESTRICT,

@@ -176,3 +176,38 @@ export async function fetchPaymentRefunds(paymentId) {
   const data = await apiClient.get(`/payments/${validId}/refunds/`);
   return Array.isArray(data) ? data : [];
 }
+
+/**
+ * Validate that a backend-returned Stripe Checkout URL is a safe HTTPS checkout.stripe.com destination.
+ * Rejects non-HTTPS, non-exact hostnames, embedded credentials, and unexpected ports.
+ */
+export function isSafeStripeCheckoutUrl(url) {
+  if (typeof url !== "string" || !url.trim()) {
+    return false;
+  }
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.protocol !== "https:") {
+      return false;
+    }
+    if (parsed.username || parsed.password || parsed.port) {
+      return false;
+    }
+    return parsed.hostname.toLowerCase() === "checkout.stripe.com";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * WP-F05-5: Create or reuse a Stripe Sandbox Checkout Session for an eligible customer order.
+ * Never sends client-controlled amount, currency, or redirect URLs.
+ */
+export function createStripeCheckoutSession(orderNumber, { lang } = {}) {
+  const encoded = encodeIdentifier(orderNumber, "Order number");
+  return apiClient.post(
+    `/orders/${encoded}/payments/stripe/checkout-session/`,
+    {},
+    { headers: buildLangHeaders(lang) }
+  );
+}

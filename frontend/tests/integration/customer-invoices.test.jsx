@@ -14,7 +14,14 @@ import InvoicesListRoute from "../../src/route-modules/customer/invoices.jsx";
 import LanguageLayout from "../../src/route-modules/language-layout.jsx";
 import { clearAccessToken } from "../../src/services/tokenStore.js";
 
-const server = setupServer();
+const server = setupServer(
+  http.get("/api/v1/me/", () =>
+    HttpResponse.json({
+      customer_type: "INDIVIDUAL",
+      approval_status: "NOT_APPLICABLE",
+    })
+  )
+);
 
 const CUSTOMER_ACCOUNT = {
   id: 42,

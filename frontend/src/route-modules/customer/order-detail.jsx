@@ -6,6 +6,7 @@ import { Link, useParams } from "react-router";
 import { RequireAuth } from "../../app/RequireAuth.jsx";
 import { PriceDisplay } from "../../components/common/PriceDisplay.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
+import { OrderPaymentsSection } from "./OrderPaymentsSection.jsx";
 import { AppModal } from "../../components/feedback/AppModal.jsx";
 import { ErrorState } from "../../components/feedback/ErrorState.jsx";
 import { PageSkeleton } from "../../components/skeletons/Skeletons.jsx";
@@ -170,7 +171,7 @@ function OrderDetailContent() {
   const canCancel = order?.status === "PENDING_REVIEW";
   const lines = Array.isArray(order?.lines) ? order.lines : [];
   const address = order?.shipping_address || null;
-  const currency = order?.currency || "EGP";
+  const currency = order?.currency || "USD";
   const trimmedCancelReason = cancelReason.trim();
   const charCount = trimmedCancelReason.length;
   const isOverLimit = charCount > MAX_ORDER_CANCEL_REASON_LENGTH;
@@ -218,6 +219,7 @@ function OrderDetailContent() {
 
       <div className="row g-4">
         <div className="col-12 col-lg-8">
+          <OrderPaymentsSection order={order} onRefreshOrder={() => detailQuery.refetch()} />
           <div className="th-card p-3 mb-4">
             <h2 className="h5 mb-3">{t("orders.lineItemsTitle")}</h2>
             <div className="table-responsive">

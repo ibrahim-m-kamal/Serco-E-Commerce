@@ -1,9 +1,11 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { useCart } from "../contexts/CartContext.jsx";
 import { useLocale } from "../contexts/LocaleContext.jsx";
 import { isSupportedLocale } from "../localization/localeConfig.js";
+import { fetchQuotationEligibility, quotationQueryKeys } from "../services/quotationService.js";
 
 export function loader({ params }) {
   if (!isSupportedLocale(params.lang)) {
@@ -14,10 +16,23 @@ export function loader({ params }) {
 
 export default function LanguageLayout() {
   const { locale, t, otherLocale, switchLocale } = useLocale();
-  const { isAuthenticated, role, logout } = useAuth();
+  const { isAuthenticated, role, user, logout } = useAuth();
   const { itemCount, canUseCart } = useCart();
   const location = useLocation();
   const navigate = useNavigate();
+
+  const userId = user?.id ?? null;
+  const isCustomer = isAuthenticated && role === "CUSTOMER";
+  const eligibilityQuery = useQuery({
+    queryKey: [...quotationQueryKeys.eligibility(), userId],
+    queryFn: fetchQuotationEligibility,
+    enabled: Boolean(isCustomer && userId !== null),
+    retry: false,
+    staleTime: 60_000,
+  });
+  const canAccessQuotations = Boolean(
+    isCustomer && userId !== null && eligibilityQuery.data?.isEligible
+  );
 
   async function handleSignOut() {
     await logout();
@@ -74,6 +89,15 @@ export default function LanguageLayout() {
                     >
                       {t("nav.invoices")}
                     </Link>
+                    {canAccessQuotations && (
+                      <Link
+                        to={`/${locale}/quotations`}
+                        className="text-decoration-none text-secondary"
+                        data-testid="nav-quotations-link"
+                      >
+                        {t("nav.quotations")}
+                      </Link>
+                    )}
                   </>
                 )}
                 <Link

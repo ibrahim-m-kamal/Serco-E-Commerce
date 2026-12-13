@@ -57,7 +57,7 @@ class SalesOrder(TimestampedModel):
         choices=OrderPaymentStatus.choices,
         default=OrderPaymentStatus.UNPAID,
     )
-    currency = models.CharField(max_length=3, default="EGP")
+    currency = models.CharField(max_length=3, default="USD")
     subtotal = models.DecimalField(max_digits=12, decimal_places=2)
     vat_rate = models.DecimalField(max_digits=5, decimal_places=4)
     vat_amount = models.DecimalField(max_digits=12, decimal_places=2)

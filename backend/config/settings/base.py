@@ -155,6 +155,15 @@ EMAIL_USE_TLS = env("EMAIL_USE_TLS", default=True)
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="no-reply@toolhub.local")
 FRONTEND_BASE_URL = env("FRONTEND_BASE_URL", default="http://localhost:5173")
 
+# Stripe Sandbox Payment Foundation (WP-F05-5; Sandbox-only, no Live Mode)
+IS_PRODUCTION = False
+ALLOW_SIMULATED_CARD_PAYMENTS = False
+STRIPE_SECRET_KEY = env("STRIPE_SECRET_KEY", default="")
+STRIPE_PUBLISHABLE_KEY = env("STRIPE_PUBLISHABLE_KEY", default="")
+STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET", default="")
+STRIPE_PRIMARY_ACCOUNT_ID = env("STRIPE_PRIMARY_ACCOUNT_ID", default="")
+STRIPE_ALLOW_LIVEMODE = False
+
 # Django REST Framework (AD-17, AD-18, AD-19, AD-20, AD-40)
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [

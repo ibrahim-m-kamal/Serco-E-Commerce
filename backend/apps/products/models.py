@@ -38,7 +38,7 @@ class Product(TimestampedModel):
         related_name="products",
     )
     price = models.DecimalField(max_digits=12, decimal_places=2)
-    currency = models.CharField(max_length=3, default="EGP")
+    currency = models.CharField(max_length=3, default="USD")
     is_active = models.BooleanField(default=True)
 
     if TYPE_CHECKING:
