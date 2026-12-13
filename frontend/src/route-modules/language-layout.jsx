@@ -16,13 +16,14 @@ export function loader({ params }) {
 
 export default function LanguageLayout() {
   const { locale, t, otherLocale, switchLocale } = useLocale();
-  const { isAuthenticated, role, user, logout } = useAuth();
+  const { isAuthenticated, role, isSuperAdmin, user, logout } = useAuth();
   const { itemCount, canUseCart } = useCart();
   const location = useLocation();
   const navigate = useNavigate();
 
   const userId = user?.id ?? null;
   const isCustomer = isAuthenticated && role === "CUSTOMER";
+  const isAdmin = isAuthenticated && (role === "ADMIN" || role === "SUPER_ADMIN" || isSuperAdmin);
   const eligibilityQuery = useQuery({
     queryKey: [...quotationQueryKeys.eligibility(), userId],
     queryFn: fetchQuotationEligibility,
@@ -73,6 +74,15 @@ export default function LanguageLayout() {
             )}
             {isAuthenticated ? (
               <>
+                {isAdmin && (
+                  <Link
+                    to={`/${locale}/admin`}
+                    className="text-decoration-none fw-semibold text-primary"
+                    data-testid="nav-admin-link"
+                  >
+                    {t("nav.admin")}
+                  </Link>
+                )}
                 {role === "CUSTOMER" && (
                   <>
                     <Link

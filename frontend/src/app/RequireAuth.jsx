@@ -1,4 +1,3 @@
-
 /**
  * UX route guard (WP-F02). Convenience only — backend enforces all security.
  *
@@ -19,11 +18,16 @@ export function RequireAuth({
   unauthenticatedRedirect = null,
   children,
 }) {
-  const { isInitializing, isAuthenticated, role, mustChangePassword } = useAuth();
+  const { isInitializing, isAuthenticated, role, isSuperAdmin, mustChangePassword } = useAuth();
   const { locale } = useLocale();
   const location = useLocation();
   const navigate = useNavigate();
   const lastRedirectKeyRef = useRef(null);
+
+  const hasAllowedRole =
+    !allowedRoles ||
+    allowedRoles.includes(role) ||
+    (isSuperAdmin && (allowedRoles.includes("SUPER_ADMIN") || allowedRoles.includes("ADMIN")));
 
   let redirectTo = null;
   let includeFromState = false;
@@ -38,7 +42,7 @@ export function RequireAuth({
       }
     } else if (mustChangePassword && !allowMustChangePassword) {
       redirectTo = `/${locale}/account/security`;
-    } else if (allowedRoles && !allowedRoles.includes(role)) {
+    } else if (!hasAllowedRole) {
       redirectTo = `/${locale}/forbidden`;
     }
   }
@@ -63,9 +67,7 @@ export function RequireAuth({
 
     navigate(
       redirectTo,
-      includeFromState
-        ? { replace: true, state: { from: location.pathname } }
-        : { replace: true }
+      includeFromState ? { replace: true, state: { from: location.pathname } } : { replace: true }
     );
   }, [redirectTo, includeFromState, location.pathname, navigate]);
 

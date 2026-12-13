@@ -1,5 +1,71 @@
-/* Admin dashboard layout tokens (populated in WP-F06..WP-F08) */
+/* Admin dashboard layout & component styles (WP-F06..WP-F08) */
+.th-admin-shell {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.th-admin-sidebar {
+  background-color: var(--th-surface, #ffffff);
+  border: 1px solid var(--th-border, #dee2e6);
+  border-radius: 0.75rem;
+  padding: 1rem;
+  position: sticky;
+  top: 1rem;
+}
+
+.th-admin-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.5rem;
+  color: var(--th-text-secondary, #495057);
+  text-decoration: none;
+  font-weight: 500;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.th-admin-nav-link:hover {
+  background-color: rgba(13, 110, 253, 0.08);
+  color: var(--th-color-primary, #0d6efd);
+}
+
+.th-admin-nav-link.active {
+  background-color: var(--th-color-primary, #0d6efd);
+  color: #ffffff;
+}
+
 .th-admin-panel {
-  border-inline-start: 3px solid var(--th-color-primary);
+  border-inline-start: 3px solid var(--th-color-primary, #0d6efd);
   padding-inline-start: 1rem;
+}
+
+.th-admin-kpi-card {
+  border: 1px solid var(--th-border, #dee2e6);
+  border-radius: 0.75rem;
+  background-color: var(--th-surface, #ffffff);
+  padding: 1.25rem;
+  height: 100%;
+}
+
+.th-admin-image-thumb {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 0.5rem;
+  border: 1px solid var(--th-border, #dee2e6);
+}
+
+@media (max-width: 991.98px) {
+  .th-admin-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .th-admin-sidebar {
+    position: static;
+  }
 }
