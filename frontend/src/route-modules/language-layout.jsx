@@ -59,13 +59,22 @@ export default function LanguageLayout() {
             {isAuthenticated ? (
               <>
                 {role === "CUSTOMER" && (
-                  <Link
-                    to={`/${locale}/orders`}
-                    className="text-decoration-none text-secondary"
-                    data-testid="nav-orders-link"
-                  >
-                    {t("nav.orders")}
-                  </Link>
+                  <>
+                    <Link
+                      to={`/${locale}/orders`}
+                      className="text-decoration-none text-secondary"
+                      data-testid="nav-orders-link"
+                    >
+                      {t("nav.orders")}
+                    </Link>
+                    <Link
+                      to={`/${locale}/invoices`}
+                      className="text-decoration-none text-secondary"
+                      data-testid="nav-invoices-link"
+                    >
+                      {t("nav.invoices")}
+                    </Link>
+                  </>
                 )}
                 <Link
                   to={`/${locale}/account/security`}
