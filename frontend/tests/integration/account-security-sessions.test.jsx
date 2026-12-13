@@ -74,6 +74,11 @@ afterAll(() => server.close());
 describe("WP-F02 FE-01: Account Security Session Management", () => {
   it("shows loading state while sessions request is pending, then renders bare-array sessions", async () => {
     let resolveSessions;
+    let markSessionsStarted;
+    const sessionsRequestStarted = new Promise((resolve) => {
+      markSessionsStarted = resolve;
+    });
+
     setupAuthenticatedHandlers(
       http.get(
         "/api/v1/auth/sessions/",
@@ -96,12 +101,14 @@ describe("WP-F02 FE-01: Account Security Session Management", () => {
                   },
                 ])
               );
+            markSessionsStarted();
           })
       )
     );
 
     renderAccountSecurity("en");
 
+    await sessionsRequestStarted;
     expect(await screen.findByText("Loading...")).toBeInTheDocument();
     resolveSessions();
 
