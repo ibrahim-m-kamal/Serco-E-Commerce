@@ -29,15 +29,18 @@ export default function LanguageLayout() {
       </a>
       <header className="th-header border-bottom bg-white">
         <nav
-          className="container d-flex align-items-center justify-content-between py-3"
+          className="container d-flex flex-wrap align-items-center justify-content-between gap-3 py-3"
           aria-label="Main navigation"
         >
           <Link to={`/${locale}/`} className="fw-bold text-decoration-none text-dark fs-5">
             {t("brand.name")}
           </Link>
-          <div className="d-flex align-items-center gap-3">
+          <div className="d-flex flex-wrap align-items-center gap-3">
             <Link to={`/${locale}/`} className="text-decoration-none text-secondary">
               {t("nav.home")}
+            </Link>
+            <Link to={`/${locale}/products`} className="text-decoration-none text-secondary">
+              {t("nav.catalog")}
             </Link>
             {isAuthenticated ? (
               <>
@@ -68,7 +71,7 @@ export default function LanguageLayout() {
             <button
               type="button"
               className="btn btn-outline-secondary btn-sm"
-              onClick={() => switchLocale(otherLocale, location.pathname)}
+              onClick={() => switchLocale(otherLocale, `${location.pathname}${location.search}`)}
               data-testid="locale-switcher"
             >
               {t("nav.switchLanguage")}
@@ -79,6 +82,22 @@ export default function LanguageLayout() {
       <main id="main-content" className="th-main container py-4">
         <Outlet />
       </main>
+      <footer className="th-footer border-top bg-white mt-auto">
+        <div className="container py-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
+          <div>
+            <p className="fw-bold mb-1 text-dark">{t("brand.name")}</p>
+            <p className="small text-muted mb-0">{t("brand.tagline")}</p>
+          </div>
+          <nav aria-label="Footer navigation" className="d-flex flex-wrap align-items-center gap-3">
+            <Link to={`/${locale}/`} className="small text-decoration-none text-secondary">
+              {t("nav.home")}
+            </Link>
+            <Link to={`/${locale}/products`} className="small text-decoration-none text-secondary">
+              {t("nav.catalog")}
+            </Link>
+          </nav>
+        </div>
+      </footer>
     </div>
   );
 }

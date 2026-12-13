@@ -20,6 +20,7 @@ export function getInternalApiBaseUrl() {
 
 export function createServerApiClient({ locale = DEFAULT_LOCALE } = {}) {
   const client = axios.create({
+    adapter: "http",
     baseURL: getInternalApiBaseUrl(),
     withCredentials: false,
     timeout: 10000,

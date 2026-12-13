@@ -1,7 +1,12 @@
+
 /**
  * UX route guard (WP-F02). Convenience only — backend enforces all security.
+ *
+ * Uses a guarded useEffect + useNavigate instead of render-time <Navigate> with
+ * inline state objects to prevent SSR StaticRouter warnings and React Router v7
+ * Single Fetch abort loops in production mode.
  */
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 import { PageSkeleton } from "../components/skeletons/Skeletons.jsx";
@@ -18,6 +23,7 @@ export function RequireAuth({
   const { locale } = useLocale();
   const location = useLocation();
   const navigate = useNavigate();
+  const lastRedirectKeyRef = useRef(null);
 
   let redirectTo = null;
   let includeFromState = false;
@@ -37,16 +43,31 @@ export function RequireAuth({
     }
   }
 
-  const fromPathname = location.pathname;
-
   useEffect(() => {
-    if (redirectTo) {
-      navigate(redirectTo, {
-        replace: true,
-        state: includeFromState ? { from: fromPathname } : undefined,
-      });
+    if (!redirectTo) {
+      lastRedirectKeyRef.current = null;
+      return;
     }
-  }, [navigate, redirectTo, includeFromState, fromPathname]);
+
+    if (location.pathname === redirectTo) {
+      return;
+    }
+
+    const redirectKey = `${location.pathname}->${redirectTo}`;
+
+    if (lastRedirectKeyRef.current === redirectKey) {
+      return;
+    }
+
+    lastRedirectKeyRef.current = redirectKey;
+
+    navigate(
+      redirectTo,
+      includeFromState
+        ? { replace: true, state: { from: location.pathname } }
+        : { replace: true }
+    );
+  }, [redirectTo, includeFromState, location.pathname, navigate]);
 
   if (isInitializing || redirectTo) {
     return <PageSkeleton />;

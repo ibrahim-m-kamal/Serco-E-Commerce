@@ -184,7 +184,7 @@ describe("WP-F02 AuthContext Lifecycle, Route Guards & Auth Forms", () => {
     expect(await screen.findByRole("status")).toBeInTheDocument();
   });
 
-  it("redirects unauthenticated users from RequireAuth to localized signin", () => {
+  it("redirects unauthenticated users from RequireAuth to localized signin without redirect loop", () => {
     render(
       <MemoryRouter initialEntries={["/en/account/security"]}>
         <AppProviders locale="en" skipInitialRestore>
@@ -197,6 +197,24 @@ describe("WP-F02 AuthContext Lifecycle, Route Guards & Auth Forms", () => {
     );
 
     expect(screen.getByTestId("signin-target")).toBeInTheDocument();
+  });
+
+  it("redirects unauthenticated Arabic users from RequireAuth to /ar/signin", () => {
+    render(
+      <MemoryRouter initialEntries={["/ar/account/security"]}>
+        <AppProviders locale="ar" skipInitialRestore>
+          <Routes>
+            <Route path="/ar/account/security" element={<AccountSecurityRoute />} />
+            <Route
+              path="/ar/signin"
+              element={<div data-testid="ar-signin-target">تسجيل الدخول</div>}
+            />
+          </Routes>
+        </AppProviders>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByTestId("ar-signin-target")).toBeInTheDocument();
   });
 
   it("enforces mustChangePassword lifecycle: redirect to security, change password, clear auth, require relogin", async () => {
