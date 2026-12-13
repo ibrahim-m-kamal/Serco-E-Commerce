@@ -4,6 +4,8 @@ export default [
   index("route-modules/root-redirect.jsx"),
   route(":lang", "route-modules/language-layout.jsx", [
     index("route-modules/storefront/home.jsx"),
+    route("products", "route-modules/storefront/products.jsx"),
+    route("products/*", "route-modules/storefront/product-detail.jsx"),
     route("signin", "route-modules/auth/signin.jsx"),
     route("register", "route-modules/auth/register.jsx"),
     route("forgot-password", "route-modules/auth/forgot-password.jsx"),

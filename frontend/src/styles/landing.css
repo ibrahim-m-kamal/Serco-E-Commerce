@@ -1,4 +1,21 @@
-/* Storefront / landing layout tokens (populated in WP-F03) */
+/* Storefront / landing layout tokens (WP-F03) */
 .th-storefront-section {
-  padding-block: 2rem;
+  padding-block: 1.5rem;
+}
+
+.th-storefront-hero {
+  background-color: var(--th-color-surface, #ffffff);
+  border: 1px solid var(--th-color-border, #dee2e6);
+  border-radius: var(--th-radius-md, 0.5rem);
+  padding: 2rem 1.5rem;
+}
+
+.th-category-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.th-footer {
+  margin-top: auto;
 }

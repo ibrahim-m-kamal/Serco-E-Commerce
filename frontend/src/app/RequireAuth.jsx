@@ -1,7 +1,12 @@
 /**
  * UX route guard (WP-F02). Convenience only — backend enforces all security.
+ *
+ * Uses a guarded useEffect + useNavigate instead of render-time <Navigate> with
+ * inline state objects to prevent SSR StaticRouter warnings and React Router v7
+ * Single Fetch abort loops in production mode.
  */
-import { Navigate, useLocation } from "react-router";
+import { useEffect, useRef } from "react";
+import { useLocation, useNavigate } from "react-router";
 
 import { PageSkeleton } from "../components/skeletons/Skeletons.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
@@ -16,24 +21,48 @@ export function RequireAuth({
   const { isInitializing, isAuthenticated, role, mustChangePassword } = useAuth();
   const { locale } = useLocale();
   const location = useLocation();
+  const navigate = useNavigate();
+  const lastRedirectKeyRef = useRef(null);
 
-  if (isInitializing) {
-    return <PageSkeleton />;
-  }
+  let redirectTo = null;
+  let includeFromState = false;
 
-  if (!isAuthenticated) {
-    if (unauthenticatedRedirect) {
-      return <Navigate to={unauthenticatedRedirect} replace />;
+  if (!isInitializing) {
+    if (!isAuthenticated) {
+      if (unauthenticatedRedirect) {
+        redirectTo = unauthenticatedRedirect;
+      } else {
+        redirectTo = `/${locale}/signin`;
+        includeFromState = true;
+      }
+    } else if (mustChangePassword && !allowMustChangePassword) {
+      redirectTo = `/${locale}/account/security`;
+    } else if (allowedRoles && !allowedRoles.includes(role)) {
+      redirectTo = `/${locale}/forbidden`;
     }
-    return <Navigate to={`/${locale}/signin`} state={{ from: location.pathname }} replace />;
   }
 
-  if (mustChangePassword && !allowMustChangePassword) {
-    return <Navigate to={`/${locale}/account/security`} replace />;
-  }
+  useEffect(() => {
+    if (!redirectTo) {
+      lastRedirectKeyRef.current = null;
+      return;
+    }
+    if (location.pathname === redirectTo) {
+      return;
+    }
+    const redirectKey = `${location.pathname}->${redirectTo}`;
+    if (lastRedirectKeyRef.current === redirectKey) {
+      return;
+    }
+    lastRedirectKeyRef.current = redirectKey;
+    navigate(
+      redirectTo,
+      includeFromState ? { replace: true, state: { from: location.pathname } } : { replace: true }
+    );
+  }, [redirectTo, includeFromState, location.pathname, navigate]);
 
-  if (allowedRoles && !allowedRoles.includes(role)) {
-    return <Navigate to={`/${locale}/forbidden`} replace />;
+  if (isInitializing || redirectTo) {
+    return <PageSkeleton />;
   }
 
   return children;
