@@ -74,10 +74,7 @@ afterAll(() => server.close());
 describe("WP-F02 FE-01: Account Security Session Management", () => {
   it("shows loading state while sessions request is pending, then renders bare-array sessions", async () => {
     let resolveSessions;
-    let markSessionsStarted;
-    const sessionsRequestStarted = new Promise((resolve) => {
-      markSessionsStarted = resolve;
-    });
+    let sessionsStarted = false;
 
     setupAuthenticatedHandlers(
       http.get(
@@ -101,21 +98,28 @@ describe("WP-F02 FE-01: Account Security Session Management", () => {
                   },
                 ])
               );
-            markSessionsStarted();
+            sessionsStarted = true;
           })
       )
     );
 
     renderAccountSecurity("en");
 
-    await sessionsRequestStarted;
-    expect(await screen.findByText("Loading...")).toBeInTheDocument();
-    resolveSessions();
+    try {
+      await waitFor(() => {
+        expect(sessionsStarted).toBe(true);
+      });
+      expect(await screen.findByText("Loading...")).toBeInTheDocument();
+      expect(typeof resolveSessions).toBe("function");
+      resolveSessions();
 
-    expect(await screen.findByText("Chrome on Windows")).toBeInTheDocument();
-    expect(screen.getByText("Current device")).toBeInTheDocument();
-    expect(screen.getByText("Safari on iPhone")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Revoke" })).toHaveLength(1);
+      expect(await screen.findByText("Chrome on Windows")).toBeInTheDocument();
+      expect(screen.getByText("Current device")).toBeInTheDocument();
+      expect(screen.getByText("Safari on iPhone")).toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: "Revoke" })).toHaveLength(1);
+    } finally {
+      resolveSessions?.();
+    }
   });
 
   it("renders empty state when backend returns an empty sessions array", async () => {
