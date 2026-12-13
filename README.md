@@ -1,71 +1,102 @@
-# ToolHub
+# ToolHub (Serco E-Commerce)
 
-ToolHub is a planned bilingual (Arabic and English) B2B/B2C e-commerce platform specializing in professional HAZET tools. Its intended experience supports right-to-left (RTL) Arabic and left-to-right (LTR) English interfaces.
+ToolHub is a bilingual (Arabic RTL default / English LTR) B2B/B2C e-commerce and business operations platform for Serco, specializing in professional HAZET tools.
 
-> **Current status:** ToolHub is in the planning and database design stage. No application features have been implemented or deployed.
+## Current Implementation Status
 
-## Business Context
+- **Backend (Phase 1 + Phase 2 WP-01 through WP-10):** Complete — 9 Django modular-monolith apps (`localization`, `accounts`, `store_settings`, `products`, `inventory`, `cart`, `orders`, `quotations`, `billing`), 27/27 PostgreSQL 16 tables, 84/84 API endpoints under `/api/v1/`.
+- **Frontend (WP-F01, WP-F02, WP-F03):** Complete — React 19 + React Router 8 Framework Mode (SSR + CSR) + Vite 8 + Bootstrap 5, including bilingual RTL/LTR foundation, authentication/session/recovery/account-security flows, and public storefront/catalog/product-detail pages.
 
-Professional tools are used by both individual customers and business buyers with bulk purchasing needs. ToolHub is intended to provide a focused online destination for HAZET tools, with product discovery, standard ordering, and a request-for-quotation (RFQ) path for bulk requirements.
+## Standardized Runtime Versions
 
-## Project Objectives
+Pinned in `.python-version`, `.nvmrc`, and `frontend/package.json`:
 
-- Plan a bilingual e-commerce experience for Arabic- and English-speaking users.
-- Support both B2C purchases and B2B bulk quotation requests.
-- Establish a clear foundation for catalog, order, inventory, and document workflows.
-- Plan role-appropriate customer and administrative experiences.
-
-## Planned Features
-
-- Guest product browsing and catalog/category discovery.
-- Customer registration and login.
-- Shopping cart and order placement/management.
-- Bulk request for quotation (RFQ).
-- Inventory management.
-- Invoice and receipt generation.
-- Admin dashboard.
-- Arabic and English interfaces with RTL/LTR support.
-
-These are planned capabilities; none are currently implemented.
-
-## User Roles
-
-- **Guest:** Browse the product catalog and categories.
-- **Customer:** Register or sign in, manage a cart, place orders, and submit bulk RFQs.
-- **Admin:** Manage day-to-day catalog, inventory, orders, and RFQ workflows.
-- **Super Admin:** Oversee platform administration and administrative access.
-
-Role descriptions express intended project scope, not existing functionality.
+| Runtime | Standard Version | Minimum Supported |
+| --- | --- | --- |
+| Python | `3.13.2` | `3.13.x` |
+| Node.js | `24.13.0` | `>=20.19.0` |
+| npm | `11.6.2` | `>=10.x` |
+| PostgreSQL | `16.x` (tested `16.16`) | `16.0` (PostgreSQL only; SQLite is prohibited) |
 
 ## Technology Stack
 
-| Area | Planned technologies |
+| Area | Implemented Stack |
 | --- | --- |
-| Frontend | React.js, Bootstrap, CSS, React Router, Axios |
-| Backend | Python, Django, Django REST Framework |
-| Database | PostgreSQL, Django ORM |
-| Development and testing | Git, GitHub, Postman, Django Testing/Pytest, React Testing Library |
+| **Backend** | Python 3.13.2, Django 6.1.4, Django REST Framework 3.18.3, PostgreSQL 16, `psycopg 3.3.10`, `PyJWT`, `cryptography`, `Pillow 13.0.0`, `fpdf2 2.9.0` + `uharfbuzz 0.57.0` |
+| **Frontend** | React 19.3.1 (JavaScript/JSX), React Router 8.5.4 Framework Mode, Vite 8.4.2, Bootstrap 5.3.9, React Bootstrap 2.10.10, Axios, TanStack Query 5, React Hook Form + Zod 4, Motion |
+| **Testing & Quality** | `pytest 9.2.0` + `pytest-django`, Pyrefly, Vitest 5.1.2 + React Testing Library + MSW 3 + jsdom 29, Playwright 1.66.0, ESLint 9, Prettier 3 |
 
-## High-Level System Architecture
+## Local Setup (Windows PowerShell / CMD)
 
-The planned web frontend will communicate with a Django REST Framework backend over HTTP APIs. The backend will use Django ORM to access a PostgreSQL database. The architecture is intended to keep the presentation layer, API/business services, and persistent data layer distinct. This is a high-level plan; no components have been built yet.
+### 1. Clone and Synchronize
 
-## Database Design
+```powershell
+git clone https://github.com/ibrahim-m-kamal/Serco-E-Commerce.git
+cd Serco-E-Commerce
+git pull origin main
+```
 
-The database design is published in `docs/database/`: `ERD.md` with its rendered [ERD.png](docs/database/ERD.png), `database-schema.md` and `data-dictionary.md`. The API contract is in `docs/api/`, and the architecture package is in `docs/architecture/`, starting from `architecture-overview.md`.
+### 2. Environment Variables
+
+Copy `.env.example` to `.env` at the repository root (and `frontend/.env.example` to `frontend/.env` if overriding defaults) and fill in your local PostgreSQL credentials and development secrets. Never commit `.env`.
+
+### 3. Backend Setup & Migrations
+
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements/dev.txt
+.\.venv\Scripts\python.exe manage.py migrate --settings=config.settings.dev
+.\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000 --settings=config.settings.dev
+```
+
+### 4. Frontend Setup & Development Server
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+The Vite dev server runs on `http://localhost:5173` and proxies `/api/*` and `/media/*` to `http://127.0.0.1:8000` (configurable via `VITE_DEV_PROXY_TARGET`).
+
+## Testing & Build Commands
+
+### Backend Validation
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe manage.py check --settings=config.settings.dev
+.\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run --settings=config.settings.dev
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+### Frontend Validation
+
+```powershell
+cd frontend
+npm run lint
+npm test
+npm run build
+npm run test:e2e
+```
+
+> **Production SSR:** Always start `react-router-serve ./build/server/index.js` with `NODE_ENV=production` (handled automatically in `frontend/playwright.config.js`).
+> **Live Django E2E:** Run `E2E_LIVE_BACKEND=1 npm run test:e2e` with Django running on `127.0.0.1:8000` to execute `tests/e2e/django-auth-integration.spec.js`.
 
 ## Documentation Structure
 
 ```text
 docs/
-├── database/            # Data model, schema and data dictionary
+├── database/            # Data model, schema (rev 8) and data dictionary
 ├── api/                 # Approved API contract, data models, errors and traceability
 ├── architecture/        # Architecture package: overview, diagrams, modules, decisions
 ├── use-cases/           # Use cases, permission matrix and the decision register
 ├── ui-ux/               # User experience and interface design
 ├── testing/             # Test planning and results
-├── project-management/  # Planning and project tracking
-└── screenshots/         # Approved project screenshots
+└── project-management/  # Planning, technical spikes, and implementation plans
 ```
 
 ## Team Members
@@ -73,7 +104,3 @@ docs/
 - Ibrahim Mohamed
 - Ahmed Sabry
 - Ahmed Salah
-
-## Project Status
-
-**Planning and database design stage.** The repository currently contains only initial structure, configuration examples, and project documentation. No features have been implemented, and the platform has not been deployed.
