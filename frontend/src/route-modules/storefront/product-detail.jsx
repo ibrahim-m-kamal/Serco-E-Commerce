@@ -1,5 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { Alert } from "react-bootstrap";
 import { Link, data as routerData, useParams } from "react-router";
+import { toast } from "react-toastify";
 
 import { PriceDisplay } from "../../components/common/PriceDisplay.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
@@ -7,7 +10,9 @@ import { EmptyState } from "../../components/feedback/EmptyState.jsx";
 import { ErrorState } from "../../components/feedback/ErrorState.jsx";
 import { PageSkeleton } from "../../components/skeletons/Skeletons.jsx";
 import { ProductImageGallery } from "../../components/storefront/ProductImageGallery.jsx";
+import { AppButton } from "../../components/ui/AppButton.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
+import { useCart } from "../../contexts/CartContext.jsx";
 import { useLocale } from "../../contexts/LocaleContext.jsx";
 import { DEFAULT_LOCALE, isSupportedLocale } from "../../localization/localeConfig.js";
 import {
@@ -102,7 +107,11 @@ export async function loader({ params }) {
 export default function ProductDetailRoute({ loaderData } = {}) {
   const params = useParams();
   const { locale, t } = useLocale();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, role } = useAuth();
+  const { addItem, canUseCart } = useCart();
+  const [quantity, setQuantity] = useState(1);
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState(null);
 
   const sku = decodeSkuSplat(params["*"]) || loaderData?.sku || "";
   const matchesLoader = loaderData?.locale === locale && loaderData?.sku === sku;
@@ -257,6 +266,68 @@ export default function ProductDetailRoute({ loaderData } = {}) {
                 {t("catalog.availableQty")}: {product.available_quantity}
               </p>
             )}
+
+            <div className="mt-3 pt-3 border-top">
+              {canUseCart ? (
+                <div className="d-flex flex-wrap align-items-center gap-2">
+                  <label htmlFor="product-detail-qty" className="visually-hidden">
+                    {t("cart.quantityLabel")}
+                  </label>
+                  <input
+                    id="product-detail-qty"
+                    type="number"
+                    min={1}
+                    max={hasQty && product.available_quantity > 0 ? product.available_quantity : undefined}
+                    value={quantity}
+                    onChange={(e) => {
+                      const val = Number.parseInt(e.target.value, 10);
+                      setQuantity(Number.isInteger(val) && val >= 1 ? val : 1);
+                    }}
+                    className="form-control"
+                    style={{ width: "5.5rem" }}
+                    disabled={adding || product.availability === "OUT_OF_STOCK"}
+                    data-testid="product-detail-qty"
+                  />
+                  <AppButton
+                    type="button"
+                    variant="primary"
+                    disabled={adding || product.availability === "OUT_OF_STOCK"}
+                    data-testid="add-to-cart-button"
+                    onClick={async () => {
+                      setAddError(null);
+                      setAdding(true);
+                      try {
+                        await addItem({
+                          product_id: product.id,
+                          sku: product.sku,
+                          quantity,
+                          name: product.name,
+                          image_url: product.primary_image?.url || null,
+                        });
+                        toast.success(t("cart.addedToast"));
+                      } catch (err) {
+                        setAddError(err?.message || t("cart.loadError"));
+                      } finally {
+                        setAdding(false);
+                      }
+                    }}
+                  >
+                    {adding ? t("cart.adding") : t("cart.addToCart")}
+                  </AppButton>
+                </div>
+              ) : (
+                role === "ADMIN" && (
+                  <p className="small text-muted mb-0" data-testid="admin-cart-disabled">
+                    {t("cart.adminCartDisabled")}
+                  </p>
+                )
+              )}
+              {addError && (
+                <Alert variant="danger" className="mt-2 mb-0 py-2 small" role="alert">
+                  {addError}
+                </Alert>
+              )}
+            </div>
           </div>
 
           <section aria-labelledby="product-description-heading">

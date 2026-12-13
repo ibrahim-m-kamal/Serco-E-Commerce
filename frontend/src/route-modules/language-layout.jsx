@@ -1,6 +1,7 @@
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 
 import { useAuth } from "../contexts/AuthContext.jsx";
+import { useCart } from "../contexts/CartContext.jsx";
 import { useLocale } from "../contexts/LocaleContext.jsx";
 import { isSupportedLocale } from "../localization/localeConfig.js";
 
@@ -14,6 +15,7 @@ export function loader({ params }) {
 export default function LanguageLayout() {
   const { locale, t, otherLocale, switchLocale } = useLocale();
   const { isAuthenticated, logout } = useAuth();
+  const { itemCount, canUseCart } = useCart();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -42,6 +44,18 @@ export default function LanguageLayout() {
             <Link to={`/${locale}/products`} className="text-decoration-none text-secondary">
               {t("nav.catalog")}
             </Link>
+            {canUseCart && (
+              <Link
+                to={`/${locale}/cart`}
+                className="text-decoration-none text-secondary d-inline-flex align-items-center gap-1"
+                data-testid="nav-cart-link"
+              >
+                <span>{t("cart.navLabel")}</span>
+                <span className="badge bg-primary rounded-pill" data-testid="nav-cart-count">
+                  {itemCount}
+                </span>
+              </Link>
+            )}
             {isAuthenticated ? (
               <>
                 <Link

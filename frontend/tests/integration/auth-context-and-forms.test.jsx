@@ -16,7 +16,21 @@ import SignInRoute from "../../src/route-modules/auth/signin.jsx";
 import AccountSecurityRoute from "../../src/route-modules/customer/account-security.jsx";
 import { clearAccessToken, getAccessToken } from "../../src/services/tokenStore.js";
 
-const server = setupServer();
+const DEFAULT_EMPTY_CART = {
+  id: 1,
+  currency: "EGP",
+  item_count: 0,
+  subtotal: "0.00",
+  vat_rate: "0.1400",
+  vat_amount: "0.00",
+  shipping_fee: "0.00",
+  total: "0.00",
+  lines: [],
+};
+
+const server = setupServer(
+  http.get("/api/v1/cart/", () => HttpResponse.json(DEFAULT_EMPTY_CART))
+);
 
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => {
