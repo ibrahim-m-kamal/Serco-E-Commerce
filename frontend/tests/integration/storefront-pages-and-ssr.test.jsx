@@ -315,7 +315,7 @@ describe("WP-F03-3 & WP-F03-4: Storefront Pages, MSW Integration & SSR", () => {
 
   it("exposes price sorting for authenticated users and handles catalog API validation errors and retry", async () => {
     const user = userEvent.setup();
-    let productAttempts = 0;
+    let priceSortAttempts = 0;
 
     server.use(
       http.post("/api/v1/auth/refresh/", () =>
@@ -329,19 +329,21 @@ describe("WP-F03-3 & WP-F03-4: Storefront Pages, MSW Integration & SSR", () => {
       http.get("/api/v1/auth/me/", () => HttpResponse.json(CUSTOMER_ACCOUNT)),
       http.get("/api/v1/categories/", () => HttpResponse.json(CATEGORIES_FIXTURE)),
       http.get("/api/v1/products/", ({ request }) => {
-        productAttempts += 1;
         const url = new URL(request.url);
-        if (productAttempts === 1 && url.searchParams.get("ordering") === "price") {
-          return HttpResponse.json(
-            {
-              error: {
-                code: "VALIDATION_ERROR",
-                message: "Invalid filter combination.",
-                details: {},
+        if (url.searchParams.get("ordering") === "price") {
+          priceSortAttempts += 1;
+          if (priceSortAttempts === 1) {
+            return HttpResponse.json(
+              {
+                error: {
+                  code: "VALIDATION_ERROR",
+                  message: "Invalid filter combination.",
+                  details: {},
+                },
               },
-            },
-            { status: 400 }
-          );
+              { status: 400 }
+            );
+          }
         }
         return HttpResponse.json({
           next: null,
@@ -366,13 +368,15 @@ describe("WP-F03-3 & WP-F03-4: Storefront Pages, MSW Integration & SSR", () => {
         within(sortSelect).getByRole("option", { name: "Price: Low to High" })
       ).toBeInTheDocument();
     });
+    expect(await screen.findByTestId("price-display")).toBeInTheDocument();
 
-    productAttempts = 0;
     await user.selectOptions(sortSelect, "price");
     expect(await screen.findByText("Invalid filter combination.")).toBeInTheDocument();
+    expect(priceSortAttempts).toBe(1);
 
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByTestId("price-display")).toBeInTheDocument();
+    expect(priceSortAttempts).toBe(2);
   });
 
   it("renders Product Details for slash-containing SKU, handles unsafe/missing images, gallery switching, and 404", async () => {
