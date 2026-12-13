@@ -8,6 +8,8 @@ export default [
     route("products/*", "route-modules/storefront/product-detail.jsx"),
     route("cart", "route-modules/storefront/cart.jsx"),
     route("checkout", "route-modules/customer/checkout.jsx"),
+    route("orders", "route-modules/customer/orders.jsx"),
+    route("orders/:orderNumber", "route-modules/customer/order-detail.jsx"),
     route("signin", "route-modules/auth/signin.jsx"),
     route("register", "route-modules/auth/register.jsx"),
     route("forgot-password", "route-modules/auth/forgot-password.jsx"),

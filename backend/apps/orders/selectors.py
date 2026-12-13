@@ -8,7 +8,19 @@ from django.db.models import Prefetch, QuerySet
 
 from apps.orders.models import OrderStatus, SalesOrder, SalesOrderItem
 
-ALLOWED_ORDER_ORDERINGS = frozenset({"placed_at", "-placed_at", "total", "-total", "id", "-id"})
+# Customer cursor-paginated orderings (unique / nearly-unique fields only; excludes non-unique total).
+ALLOWED_ORDER_ORDERINGS = frozenset({"placed_at", "-placed_at", "id", "-id"})
+
+# Admin page-number-paginated orderings preserve full support including total / -total.
+ALLOWED_ADMIN_ORDER_ORDERINGS = frozenset({"placed_at", "-placed_at", "total", "-total", "id", "-id"})
+
+
+def resolve_order_ordering_tuple(ordering: str) -> tuple[str, ...]:
+    """Return a deterministic ordering tuple with matching-direction `id` tie-breaker."""
+    if ordering in ("id", "-id"):
+        return (ordering,)
+    tie_breaker = "-id" if ordering.startswith("-") else "id"
+    return (ordering, tie_breaker)
 
 
 def has_pending_review_orders(profile: Any) -> bool:
@@ -53,7 +65,7 @@ def list_orders(
         qs = qs.filter(placed_at__gte=placed_after)
     if placed_before is not None:
         qs = qs.filter(placed_at__lte=placed_before)
-    return qs.order_by(ordering, "-id") if ordering not in ("id", "-id") else qs.order_by(ordering)
+    return qs.order_by(*resolve_order_ordering_tuple(ordering))
 
 
 def get_order_by_number(*, order_number: str, customer_profile: Any = None) -> SalesOrder | None:

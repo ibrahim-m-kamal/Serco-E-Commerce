@@ -7,9 +7,11 @@ from rest_framework.views import APIView
 from apps.accounts.models import CustomerProfile
 from apps.billing.serializers import InvoiceSummarySerializer
 from apps.orders.selectors import (
+    ALLOWED_ADMIN_ORDER_ORDERINGS,
     ALLOWED_ORDER_ORDERINGS,
     get_order_by_number,
     list_orders,
+    resolve_order_ordering_tuple,
 )
 from apps.orders.serializers import (
     OrderCreateRequestSerializer,
@@ -81,7 +83,8 @@ class OrderListCreateView(APIView):
             )
 
         ordering = (request.query_params.get("ordering") or "-placed_at").strip()
-        if ordering not in ALLOWED_ORDER_ORDERINGS:
+        allowed_orderings = ALLOWED_ADMIN_ORDER_ORDERINGS if is_admin else ALLOWED_ORDER_ORDERINGS
+        if ordering not in allowed_orderings:
             raise ToolHubDomainError("VALIDATION_ERROR", message=f"Invalid ordering '{ordering}'.")
 
         profile = None if is_admin else _get_customer_profile(request.user)
@@ -98,7 +101,7 @@ class OrderListCreateView(APIView):
             serializer = OrderSummarySerializer(page, many=True)
             return paginator.get_paginated_response(serializer.data)
 
-        cursor_paginator = OrderCursorPagination()
+        cursor_paginator = OrderCursorPagination(ordering=resolve_order_ordering_tuple(ordering))
         page = cursor_paginator.paginate_queryset(qs, request, view=self)
         serializer = OrderSummarySerializer(page, many=True)
         return cursor_paginator.get_paginated_response(serializer.data)

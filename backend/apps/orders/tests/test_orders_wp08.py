@@ -294,3 +294,189 @@ class TestOrdersConcurrencyPG:
         t3.start(); t4.start(); t3.join(timeout=15); t4.join(timeout=15)
         assert sorted(confirm_res) == ["OK", "ORDER_STATE_CONFLICT"]
         assert Invoice.objects.filter(sales_order__order_number=target_num).count() == 1
+
+
+@pytest.mark.django_db
+class TestOrdersAPI048OrderingAndCursorPagination:
+    """Backend regression tests for AUD-F05-2-05 (API-048 customer ordering & cursor safety)."""
+
+    def _create_order(self, profile: CustomerProfile, *, order_number: str, placed_at, total: str) -> SalesOrder:
+        subtotal = Decimal(total)
+        return SalesOrder.objects.create(
+            order_number=order_number,
+            customer=profile,
+            status=OrderStatus.PENDING_REVIEW,
+            currency="EGP",
+            subtotal=subtotal,
+            vat_rate=Decimal("0.0000"),
+            vat_amount=Decimal("0.00"),
+            shipping_fee=Decimal("0.00"),
+            total=subtotal,
+            ship_recipient_name="Ahmed Ali",
+            ship_phone="+201001234567",
+            ship_line1="12 Tahrir St",
+            ship_city="Cairo",
+            ship_governorate="Cairo",
+            ship_country="Egypt",
+            placed_at=placed_at,
+        )
+
+    def test_customer_orderings_cursor_traversal_mismatch_rejection_and_isolation(self):
+        from urllib.parse import parse_qs, urlparse
+
+        c1, p1 = _register_customer("ord_sort1@toolhub.test", "+201022220001")
+        c2, p2 = _register_customer("ord_sort2@toolhub.test", "+201022220002")
+        admin_client, _ = _make_admin("ord_sort_adm@toolhub.test")
+
+        base_time = timezone.now() - timedelta(days=5)
+        t1 = base_time
+        t2 = base_time + timedelta(hours=1)  # shared timestamp for o2 & o3 (tie-breaker test)
+        t3 = base_time + timedelta(hours=2)
+
+        o1 = self._create_order(p1, order_number="TH-ORD-2026-000101", placed_at=t1, total="300.00")
+        o2 = self._create_order(p1, order_number="TH-ORD-2026-000102", placed_at=t2, total="100.00")
+        o3 = self._create_order(p1, order_number="TH-ORD-2026-000103", placed_at=t2, total="500.00")
+        o4 = self._create_order(p1, order_number="TH-ORD-2026-000104", placed_at=t3, total="200.00")
+        # Another customer's order — must never appear in c1's results
+        o_other = self._create_order(p2, order_number="TH-ORD-2026-000999", placed_at=t3, total="999.00")
+
+        # 1. All 4 supported customer orderings return actual expected order + deterministic tie-break
+        r_desc = c1.get("/api/v1/orders/?ordering=-placed_at")
+        assert r_desc.status_code == 200
+        assert [r["order_number"] for r in r_desc.json()["results"]] == [
+            o4.order_number,
+            o3.order_number,
+            o2.order_number,
+            o1.order_number,
+        ]
+
+        r_asc = c1.get("/api/v1/orders/?ordering=placed_at")
+        assert r_asc.status_code == 200
+        assert [r["order_number"] for r in r_asc.json()["results"]] == [
+            o1.order_number,
+            o2.order_number,
+            o3.order_number,
+            o4.order_number,
+        ]
+
+        r_id_desc = c1.get("/api/v1/orders/?ordering=-id")
+        assert r_id_desc.status_code == 200
+        assert [r["order_number"] for r in r_id_desc.json()["results"]] == [
+            o4.order_number,
+            o3.order_number,
+            o2.order_number,
+            o1.order_number,
+        ]
+
+        r_id_asc = c1.get("/api/v1/orders/?ordering=id")
+        assert r_id_asc.status_code == 200
+        assert [r["order_number"] for r in r_id_asc.json()["results"]] == [
+            o1.order_number,
+            o2.order_number,
+            o3.order_number,
+            o4.order_number,
+        ]
+
+        # 2. Customer data isolation
+        assert o_other.order_number not in [r["order_number"] for r in r_desc.json()["results"]]
+
+        # 3. Next & Previous cursor traversal across page_size=2 with tied placed_at (no skips/dups)
+        p1_resp = c1.get("/api/v1/orders/?ordering=placed_at&page_size=2")
+        assert p1_resp.status_code == 200
+        p1_data = p1_resp.json()
+        assert [r["order_number"] for r in p1_data["results"]] == [o1.order_number, o2.order_number]
+        assert p1_data["previous"] is None
+        assert p1_data["next"] is not None
+
+        next_cursor = parse_qs(urlparse(p1_data["next"]).query)["cursor"][0]
+        p2_resp = c1.get(f"/api/v1/orders/?ordering=placed_at&page_size=2&cursor={next_cursor}")
+        assert p2_resp.status_code == 200
+        p2_data = p2_resp.json()
+        assert [r["order_number"] for r in p2_data["results"]] == [o3.order_number, o4.order_number]
+        assert p2_data["next"] is None
+        assert p2_data["previous"] is not None
+
+        prev_cursor = parse_qs(urlparse(p2_data["previous"]).query)["cursor"][0]
+        back_resp = c1.get(f"/api/v1/orders/?ordering=placed_at&page_size=2&cursor={prev_cursor}")
+        assert back_resp.status_code == 200
+        assert [r["order_number"] for r in back_resp.json()["results"]] == [
+            o1.order_number,
+            o2.order_number,
+        ]
+
+        # 4. Reusing cursor from `placed_at` with `-placed_at` or `id` is safely rejected (400)
+        mismatch_resp1 = c1.get(f"/api/v1/orders/?ordering=-placed_at&cursor={next_cursor}")
+        assert mismatch_resp1.status_code == 400
+        assert mismatch_resp1.json()["error"]["code"] == "VALIDATION_ERROR"
+
+        mismatch_resp2 = c1.get(f"/api/v1/orders/?ordering=id&cursor={next_cursor}")
+        assert mismatch_resp2.status_code == 400
+        assert mismatch_resp2.json()["error"]["code"] == "VALIDATION_ERROR"
+
+        # 5. Malformed / invalid / out-of-range ID cursors return controlled 400 VALIDATION_ERROR (never 500)
+        from base64 import b64encode
+        from urllib.parse import urlencode
+
+        def _make_cursor(tokens: dict[str, str]) -> str:
+            return b64encode(urlencode(tokens).encode("ascii")).decode("ascii")
+
+        # Valid in-range ID cursor still works for ascending and descending ID ordering
+        id_p1 = c1.get("/api/v1/orders/?ordering=id&page_size=2")
+        assert id_p1.status_code == 200
+        assert [r["order_number"] for r in id_p1.json()["results"]] == [o1.order_number, o2.order_number]
+        id_next_cursor = parse_qs(urlparse(id_p1.json()["next"]).query)["cursor"][0]
+        id_p2 = c1.get(f"/api/v1/orders/?ordering=id&page_size=2&cursor={id_next_cursor}")
+        assert id_p2.status_code == 200
+        assert [r["order_number"] for r in id_p2.json()["results"]] == [o3.order_number, o4.order_number]
+
+        id_desc_p1 = c1.get("/api/v1/orders/?ordering=-id&page_size=2")
+        assert id_desc_p1.status_code == 200
+        id_desc_next = parse_qs(urlparse(id_desc_p1.json()["next"]).query)["cursor"][0]
+        id_desc_p2 = c1.get(f"/api/v1/orders/?ordering=-id&page_size=2&cursor={id_desc_next}")
+        assert id_desc_p2.status_code == 200
+        assert [r["order_number"] for r in id_desc_p2.json()["results"]] == [o2.order_number, o1.order_number]
+
+        # Out-of-range (above BigAutoField max, below min 1, empty, non-canonical) & malformed cursors -> 400
+        invalid_id_cursors = [
+            "not-valid-base64!!!",
+            "cD1ub3QtYW4taW50",
+            _make_cursor({"ord": "id", "p": "not-an-int"}),
+            _make_cursor({"ord": "id", "p": "9223372036854775808"}),  # MAX_BIGAUTO_ID + 1
+            _make_cursor({"ord": "id", "p": "9" * 50}),  # huge arbitrary-precision int
+            _make_cursor({"ord": "id", "p": "0"}),  # below min 1
+            _make_cursor({"ord": "id", "p": "-1"}),  # negative
+            _make_cursor({"ord": "id", "p": ""}),  # empty
+            _make_cursor({"ord": "id", "p": "+1"}),  # non-canonical sign
+            _make_cursor({"ord": "id", "p": "01"}),  # leading zero
+        ]
+        for bad_cursor in invalid_id_cursors:
+            bad_resp = c1.get(f"/api/v1/orders/?ordering=id&cursor={bad_cursor}")
+            assert bad_resp.status_code == 400
+            assert bad_resp.json()["error"]["code"] == "VALIDATION_ERROR"
+
+        # Also verify above-max / below-min on descending `-id`
+        for bad_desc_pos in ("9223372036854775808", "0", "-5"):
+            bad_desc_cursor = _make_cursor({"ord": "-id", "p": bad_desc_pos})
+            bad_desc_resp = c1.get(f"/api/v1/orders/?ordering=-id&cursor={bad_desc_cursor}")
+            assert bad_desc_resp.status_code == 400
+            assert bad_desc_resp.json()["error"]["code"] == "VALIDATION_ERROR"
+
+        # 6. `total` and `-total` are rejected for customers (400 VALIDATION_ERROR)
+        for unsupported in ("total", "-total"):
+            unsup_resp = c1.get(f"/api/v1/orders/?ordering={unsupported}")
+            assert unsup_resp.status_code == 400
+            assert unsup_resp.json()["error"]["code"] == "VALIDATION_ERROR"
+
+        # 7. Admin listing remains intact (page-number pagination + total/-total + status filter)
+        admin_resp = admin_client.get("/api/v1/orders/?ordering=-total&status=PENDING_REVIEW")
+        assert admin_resp.status_code == 200
+        admin_data = admin_resp.json()
+        assert "count" in admin_data
+        admin_nums = [r["order_number"] for r in admin_data["results"]]
+        assert admin_nums == [
+            o_other.order_number,
+            o3.order_number,
+            o1.order_number,
+            o4.order_number,
+            o2.order_number,
+        ]

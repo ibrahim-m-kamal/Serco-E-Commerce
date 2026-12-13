@@ -60,6 +60,10 @@ export function fetchCurrentUser() {
   return apiClient.get("/auth/me/");
 }
 
+export function fetchMyProfile() {
+  return apiClient.get("/me/");
+}
+
 export function changePassword({ current_password, new_password }) {
   return apiClient.post("/auth/password/change/", { current_password, new_password });
 }

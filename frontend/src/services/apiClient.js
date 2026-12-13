@@ -189,9 +189,50 @@ export function performSingleFlightRefresh() {
   return refreshPromise;
 }
 
+function hasHeaderCaseInsensitive(headers, targetName) {
+  if (!headers) return false;
+  if (typeof headers.has === "function") {
+    return headers.has(targetName);
+  }
+  const lower = targetName.toLowerCase();
+  return Object.keys(headers).some(
+    (key) => key.toLowerCase() === lower && headers[key] !== undefined && headers[key] !== null
+  );
+}
+
+async function resolveErrorForNormalization(error) {
+  const data = error?.response?.data;
+  if (!data || typeof data !== "object" || typeof data.text !== "function") {
+    return error;
+  }
+  try {
+    const rawText = await data.text();
+    if (!rawText) return error;
+    const parsed = JSON.parse(rawText);
+    if (parsed && typeof parsed === "object") {
+      return {
+        ...error,
+        response: {
+          ...error.response,
+          data: parsed,
+        },
+      };
+    }
+  } catch {
+    // Non-JSON or malformed Blob error body: fall back safely to standard normalization.
+  }
+  return error;
+}
+
 apiClient.interceptors.request.use((config) => {
   config.headers = config.headers || {};
-  config.headers["Accept-Language"] = currentLocale;
+  if (!hasHeaderCaseInsensitive(config.headers, "Accept-Language")) {
+    if (typeof config.headers.set === "function") {
+      config.headers.set("Accept-Language", currentLocale);
+    } else {
+      config.headers["Accept-Language"] = currentLocale;
+    }
+  }
 
   if (isCookieAuthEndpoint(config.url)) {
     config.headers["X-Requested-With"] = "XMLHttpRequest";
@@ -207,7 +248,8 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response.data,
   async (error) => {
-    const normalized = normalizeApiError(error);
+    const resolvedError = await resolveErrorForNormalization(error);
+    const normalized = normalizeApiError(resolvedError);
     const originalRequest = error && error.config ? error.config : null;
 
     if (

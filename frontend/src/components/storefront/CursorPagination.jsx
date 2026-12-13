@@ -6,6 +6,7 @@ export function CursorPagination({
   onPrevious,
   onNext,
   disabled = false,
+  ariaLabel = "Catalog pagination",
   t,
 }) {
   if (!hasPrevious && !hasNext) {
@@ -14,7 +15,7 @@ export function CursorPagination({
 
   return (
     <nav
-      aria-label="Catalog pagination"
+      aria-label={ariaLabel}
       className="d-flex justify-content-between align-items-center mt-4"
       data-testid="cursor-pagination"
     >

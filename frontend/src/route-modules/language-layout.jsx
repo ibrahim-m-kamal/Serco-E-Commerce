@@ -14,7 +14,7 @@ export function loader({ params }) {
 
 export default function LanguageLayout() {
   const { locale, t, otherLocale, switchLocale } = useLocale();
-  const { isAuthenticated, logout } = useAuth();
+  const { isAuthenticated, role, logout } = useAuth();
   const { itemCount, canUseCart } = useCart();
   const location = useLocation();
   const navigate = useNavigate();
@@ -58,6 +58,15 @@ export default function LanguageLayout() {
             )}
             {isAuthenticated ? (
               <>
+                {role === "CUSTOMER" && (
+                  <Link
+                    to={`/${locale}/orders`}
+                    className="text-decoration-none text-secondary"
+                    data-testid="nav-orders-link"
+                  >
+                    {t("nav.orders")}
+                  </Link>
+                )}
                 <Link
                   to={`/${locale}/account/security`}
                   className="text-decoration-none text-secondary"
