@@ -21,8 +21,12 @@ export default defineConfig({
     : {
         webServer: {
           command: "npm run start",
+          env: {
+            ...process.env,
+            NODE_ENV: "production",
+          },
           url: "http://127.0.0.1:3000/ar/",
-          reuseExistingServer: !process.env.CI,
+          reuseExistingServer: false,
           timeout: 60000,
         },
       }),

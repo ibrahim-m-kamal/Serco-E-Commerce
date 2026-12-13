@@ -465,6 +465,7 @@ class RefreshToken(TimestampedModel):
     )
     if TYPE_CHECKING:
         session_id: int
+        replaced_by_id: int | None
     token_hash = models.CharField(max_length=64)
     issued_at = models.DateTimeField(default=timezone.now)
     expires_at = models.DateTimeField()

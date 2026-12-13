@@ -40,7 +40,7 @@ function AccountSecurityContent({ onAccountClosed }) {
   const [emailLoading, setEmailLoading] = useState(false);
 
   const [sessions, setSessions] = useState([]);
-  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [sessionsLoading, setSessionsLoading] = useState(!mustChangePassword);
   const [sessionsError, setSessionsError] = useState(null);
   const [revokingId, setRevokingId] = useState(null);
   const [revokeError, setRevokeError] = useState(null);
@@ -65,9 +65,28 @@ function AccountSecurityContent({ onAccountClosed }) {
   }, [t]);
 
   useEffect(() => {
-    if (mustChangePassword) return;
-    loadSessions();
-  }, [mustChangePassword, loadSessions]);
+    if (mustChangePassword) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await listActiveSessions();
+        if (cancelled) return;
+        const list = Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : [];
+        setSessions(list);
+        setSessionsError(null);
+      } catch (err) {
+        if (cancelled) return;
+        setSessionsError(err?.message || t("auth.sessionsLoadError"));
+      } finally {
+        if (!cancelled) {
+          setSessionsLoading(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [mustChangePassword, t]);
 
   async function handleChangePassword(e) {
     e.preventDefault();

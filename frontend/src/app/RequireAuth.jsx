@@ -1,7 +1,8 @@
 /**
  * UX route guard (WP-F02). Convenience only — backend enforces all security.
  */
-import { Navigate, useLocation } from "react-router";
+import { useEffect } from "react";
+import { useLocation, useNavigate } from "react-router";
 
 import { PageSkeleton } from "../components/skeletons/Skeletons.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
@@ -16,24 +17,39 @@ export function RequireAuth({
   const { isInitializing, isAuthenticated, role, mustChangePassword } = useAuth();
   const { locale } = useLocale();
   const location = useLocation();
+  const navigate = useNavigate();
 
-  if (isInitializing) {
-    return <PageSkeleton />;
-  }
+  let redirectTo = null;
+  let includeFromState = false;
 
-  if (!isAuthenticated) {
-    if (unauthenticatedRedirect) {
-      return <Navigate to={unauthenticatedRedirect} replace />;
+  if (!isInitializing) {
+    if (!isAuthenticated) {
+      if (unauthenticatedRedirect) {
+        redirectTo = unauthenticatedRedirect;
+      } else {
+        redirectTo = `/${locale}/signin`;
+        includeFromState = true;
+      }
+    } else if (mustChangePassword && !allowMustChangePassword) {
+      redirectTo = `/${locale}/account/security`;
+    } else if (allowedRoles && !allowedRoles.includes(role)) {
+      redirectTo = `/${locale}/forbidden`;
     }
-    return <Navigate to={`/${locale}/signin`} state={{ from: location.pathname }} replace />;
   }
 
-  if (mustChangePassword && !allowMustChangePassword) {
-    return <Navigate to={`/${locale}/account/security`} replace />;
-  }
+  const fromPathname = location.pathname;
 
-  if (allowedRoles && !allowedRoles.includes(role)) {
-    return <Navigate to={`/${locale}/forbidden`} replace />;
+  useEffect(() => {
+    if (redirectTo) {
+      navigate(redirectTo, {
+        replace: true,
+        state: includeFromState ? { from: fromPathname } : undefined,
+      });
+    }
+  }, [navigate, redirectTo, includeFromState, fromPathname]);
+
+  if (isInitializing || redirectTo) {
+    return <PageSkeleton />;
   }
 
   return children;

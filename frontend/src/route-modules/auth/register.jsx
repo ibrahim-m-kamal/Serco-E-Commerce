@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMemo, useState } from "react";
 import { Alert } from "react-bootstrap";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { useNavigate } from "react-router";
 import { z } from "zod";
 
@@ -82,7 +82,7 @@ export default function RegisterRoute() {
   const registerSchema = useMemo(() => createRegisterSchema(t), [t]);
   const {
     register,
-    watch,
+    control,
     setError,
     handleSubmit,
     formState: { errors, isSubmitting },
@@ -104,7 +104,7 @@ export default function RegisterRoute() {
     },
   });
 
-  const customerType = watch("customer_type");
+  const customerType = useWatch({ control, name: "customer_type" });
 
   async function onSubmit(values) {
     setServerError(null);

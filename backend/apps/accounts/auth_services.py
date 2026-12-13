@@ -487,7 +487,7 @@ def _decrypt_replacement_token(
         aesgcm = AESGCM(_derive_aesgcm_key())
         plaintext = aesgcm.decrypt(nonce, ciphertext, aad)
         return plaintext.decode("utf-8")
-    except (InvalidTag, ValueError, RuntimeError, UnicodeDecodeError):
+    except (InvalidTag, ValueError, RuntimeError):
         return None
 
 
