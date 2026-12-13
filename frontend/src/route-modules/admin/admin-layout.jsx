@@ -33,6 +33,24 @@ function AdminShellContent() {
       end: false,
       testId: "admin-nav-inventory",
     },
+    {
+      to: `/${locale}/admin/orders`,
+      label: t("admin.nav.orders"),
+      end: false,
+      testId: "admin-nav-orders",
+    },
+    {
+      to: `/${locale}/admin/quotations`,
+      label: t("admin.nav.quotations"),
+      end: false,
+      testId: "admin-nav-quotations",
+    },
+    {
+      to: `/${locale}/admin/invoices`,
+      label: t("admin.nav.invoices"),
+      end: false,
+      testId: "admin-nav-invoices",
+    },
   ];
 
   return (
