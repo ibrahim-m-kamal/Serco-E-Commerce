@@ -29,6 +29,8 @@ from apps.accounts.models import (
     Account,
     AccountRole,
     AccountStatus,
+    AccountToken,
+    AccountTokenPurpose,
     AdminPermission,
     ApprovalStatus,
     AuditLog,
@@ -166,7 +168,7 @@ class TestWP04Administration:
 
     def test_admin_accounts_create_suspend_self_target_and_last_super_admin(self):
         sa_client, sa_acc = _make_admin_client("sa_gov@serco.test", is_superuser=True)
-        adm_client, _ = _make_admin_client("adm_gov@serco.test", is_superuser=False)
+        adm_client, adm_acc = _make_admin_client("adm_gov@serco.test", is_superuser=False)
 
         # Ordinary Admin cannot access Super Admin endpoints -> 403
         assert adm_client.get("/api/v1/admin/accounts/").status_code == 403
@@ -202,7 +204,31 @@ class TestWP04Administration:
         assert r_create.data["status"] == AccountStatus.PENDING_INVITATION
         assert Account.objects.get(pk=created_id).is_active is False
 
-        # Self-suspend -> 409 SELF_TARGET_FORBIDDEN
+        # API-078 MUST reject PENDING_INVITATION -> ACTIVE and PENDING_INVITATION -> SUSPENDED
+        for forbidden_target in (AccountStatus.ACTIVE, AccountStatus.SUSPENDED):
+            r_bypass = sa_client.patch(
+                f"/api/v1/admin/accounts/{created_id}/",
+                {"status": forbidden_target, "reason": "Bypass attempt"},
+                format="json",
+            )
+            assert r_bypass.status_code == 409
+            assert r_bypass.data["error"]["code"] == "ACCOUNT_STATE_CONFLICT"
+
+        pending_acc = Account.objects.get(pk=created_id)
+        assert pending_acc.status == AccountStatus.PENDING_INVITATION
+        assert (
+            AccountToken.objects.filter(
+                account=pending_acc,
+                purpose=AccountTokenPurpose.ADMIN_INVITATION,
+                consumed_at__isnull=True,
+            ).count()
+            == 1
+        )
+        assert not AuditLog.objects.filter(
+            action="ADMIN_STATUS_CHANGED", target_id=created_id
+        ).exists()
+
+        # Self-suspend -> 409 SELF_TARGET_FORBIDDEN and no SUCCESS audit row
         r_self = sa_client.patch(
             f"/api/v1/admin/accounts/{sa_acc.pk}/",
             {"status": AccountStatus.SUSPENDED, "reason": "Self"},
@@ -210,23 +236,49 @@ class TestWP04Administration:
         )
         assert r_self.status_code == 409
         assert r_self.data["error"]["code"] == "SELF_TARGET_FORBIDDEN"
+        assert not AuditLog.objects.filter(
+            action="ADMIN_STATUS_CHANGED", target_id=sa_acc.pk, outcome=AuditOutcome.SUCCESS
+        ).exists()
 
-        # Suspend target admin -> 200, reinstate -> 200
+        # Suspend active target admin -> 200 + ADMIN_STATUS_CHANGED audit
         r_s = sa_client.patch(
-            f"/api/v1/admin/accounts/{created_id}/",
+            f"/api/v1/admin/accounts/{adm_acc.pk}/",
             {"status": AccountStatus.SUSPENDED, "reason": "Leave"},
             format="json",
         )
         assert r_s.status_code == 200
         assert r_s.data["status"] == AccountStatus.SUSPENDED
+        suspend_audit = (
+            AuditLog.objects.filter(action="ADMIN_STATUS_CHANGED", target_id=adm_acc.pk)
+            .order_by("-created_at")
+            .first()
+        )
+        assert suspend_audit is not None
+        assert suspend_audit.actor_account == sa_acc
+        assert suspend_audit.outcome == AuditOutcome.SUCCESS
+        assert suspend_audit.previous_values == {"status": AccountStatus.ACTIVE}
+        assert suspend_audit.new_values == {"status": AccountStatus.SUSPENDED}
+        assert suspend_audit.reason == "Leave"
 
+        # Reinstate suspended target admin -> 200 + ADMIN_STATUS_CHANGED audit
         r_r = sa_client.patch(
-            f"/api/v1/admin/accounts/{created_id}/",
+            f"/api/v1/admin/accounts/{adm_acc.pk}/",
             {"status": AccountStatus.ACTIVE, "reason": "Returned"},
             format="json",
         )
         assert r_r.status_code == 200
         assert r_r.data["status"] == AccountStatus.ACTIVE
+        reinstate_audit = (
+            AuditLog.objects.filter(action="ADMIN_STATUS_CHANGED", target_id=adm_acc.pk)
+            .order_by("-created_at")
+            .first()
+        )
+        assert reinstate_audit is not None
+        assert reinstate_audit.actor_account == sa_acc
+        assert reinstate_audit.outcome == AuditOutcome.SUCCESS
+        assert reinstate_audit.previous_values == {"status": AccountStatus.SUSPENDED}
+        assert reinstate_audit.new_values == {"status": AccountStatus.ACTIVE}
+        assert reinstate_audit.reason == "Returned"
 
     # --- API-081: Audit Log Query ---
 

@@ -370,6 +370,21 @@ class TestWP02AuthAndSessions:
         assert len(mail.outbox) == 1
         token = _extract_token_from_mail()
 
+        # Verify PASSWORD_RESET_BY_ADMIN AuditLog entry without token/password leakage
+        reset_audit = (
+            AuditLog.objects.filter(
+                action="PASSWORD_RESET_BY_ADMIN",
+                target_id=target_admin.pk,
+            )
+            .order_by("-created_at")
+            .first()
+        )
+        assert reset_audit is not None
+        assert reset_audit.actor_account == super_admin
+        assert reset_audit.outcome == AuditOutcome.SUCCESS
+        assert token not in str(reset_audit.new_values or "")
+        assert token not in str(reset_audit.previous_values or "")
+
         # Weak password does NOT consume token
         weak = c.post(
             "/api/v1/auth/password/reset/confirm/",

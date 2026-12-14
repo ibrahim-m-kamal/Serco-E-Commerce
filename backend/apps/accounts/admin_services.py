@@ -634,6 +634,12 @@ def set_admin_status(
         if target is None:
             raise ToolHubDomainError("NOT_FOUND", message="Administrator account not found.")
 
+        if target.status == AccountStatus.PENDING_INVITATION:
+            raise ToolHubDomainError(
+                "ACCOUNT_STATE_CONFLICT",
+                message="Cannot change status of an administrator account with a pending invitation.",
+            )
+
         if target.status == new_status:
             raise ToolHubDomainError(
                 "ACCOUNT_STATE_CONFLICT",

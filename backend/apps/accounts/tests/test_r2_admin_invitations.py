@@ -274,6 +274,54 @@ class TestR2AdminInvitationLifecycle:
         assert r_exp.status_code == 401
         assert r_exp.data["error"]["code"] == "TOKEN_EXPIRED"
 
+    def test_wrong_purpose_token_rejected_without_consuming_or_activating(self):
+        sa_client, _ = _make_super_admin("r2_purpose_sa@serco.test")
+        mail.outbox.clear()
+
+        r_create = sa_client.post(
+            "/api/v1/admin/accounts/",
+            {"email": "purpose_op@serco.test", "first_name": "Nadia", "last_name": "Adel"},
+            format="json",
+        )
+        assert r_create.status_code == 201
+        acc = Account.objects.get(email="purpose_op@serco.test")
+        valid_invite_token = _extract_token_from_mail()
+
+        # Create a valid PASSWORD_RESET token for the same account
+        raw_reset = "valid-password-reset-token-wrong-purpose"
+        wrong_tok = AccountToken.objects.create(
+            account=acc,
+            token_hash=hashlib.sha256(raw_reset.encode("utf-8")).hexdigest(),
+            purpose=AccountTokenPurpose.PASSWORD_RESET,
+            expires_at=timezone.now() + timedelta(minutes=10),
+        )
+
+        # Wrong-purpose token must be rejected without consuming it or activating the account
+        r_wrong = APIClient().post(
+            "/api/v1/auth/admin/invitations/accept/",
+            {"token": raw_reset, "new_password": "NewStrongPassword123!"},
+            format="json",
+        )
+        assert r_wrong.status_code == 400
+        assert r_wrong.data["error"]["code"] == "TOKEN_INVALID"
+
+        wrong_tok.refresh_from_db()
+        assert wrong_tok.consumed_at is None
+        acc.refresh_from_db()
+        assert acc.status == AccountStatus.PENDING_INVITATION
+        assert acc.has_usable_password() is False
+
+        # Genuine ADMIN_INVITATION token still activates normally
+        r_ok = APIClient().post(
+            "/api/v1/auth/admin/invitations/accept/",
+            {"token": valid_invite_token, "new_password": "NewStrongPassword123!"},
+            format="json",
+        )
+        assert r_ok.status_code == 200
+        acc.refresh_from_db()
+        assert acc.status == AccountStatus.ACTIVE
+        assert acc.has_usable_password() is True
+
     def test_concurrent_acceptance_allows_only_one_postgresql(self):
         """Real 2-connection PostgreSQL race: two concurrent acceptance requests on same token."""
         assert connection.vendor == "postgresql"

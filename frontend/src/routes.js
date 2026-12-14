@@ -39,6 +39,24 @@ export default [
       route("quotations/:quotationNumber", "route-modules/admin/quotation-detail.jsx"),
       route("invoices", "route-modules/admin/invoices.jsx"),
       route("invoices/:invoiceNumber", "route-modules/admin/invoice-detail.jsx"),
+      route("customers", "route-modules/admin/customers.jsx", {
+        id: "admin-customers",
+      }),
+      route("customers/:profileId", "route-modules/admin/customer-detail.jsx", {
+        id: "admin-customer-detail",
+      }),
+      route("applications", "route-modules/admin/applications.jsx", {
+        id: "admin-applications",
+      }),
+      route("accounts", "route-modules/admin/accounts.jsx", {
+        id: "admin-accounts",
+      }),
+      route("audit-log", "route-modules/admin/audit-log.jsx", {
+        id: "admin-audit-log",
+      }),
+      route("settings", "route-modules/admin/settings.jsx", {
+        id: "admin-settings",
+      }),
       route("*", "route-modules/errors/not-found.jsx", { id: "admin-not-found" }),
     ]),
     route("forbidden", "route-modules/errors/forbidden.jsx"),

@@ -51,6 +51,36 @@ function AdminShellContent() {
       end: false,
       testId: "admin-nav-invoices",
     },
+    {
+      to: `/${locale}/admin/customers`,
+      label: t("admin.nav.customers"),
+      end: false,
+      testId: "admin-nav-customers",
+    },
+    {
+      to: `/${locale}/admin/applications`,
+      label: t("admin.nav.applications"),
+      end: false,
+      testId: "admin-nav-applications",
+    },
+    {
+      to: `/${locale}/admin/accounts`,
+      label: t("admin.nav.accounts"),
+      end: false,
+      testId: "admin-nav-accounts",
+    },
+    {
+      to: `/${locale}/admin/audit-log`,
+      label: t("admin.nav.auditLog"),
+      end: false,
+      testId: "admin-nav-audit-log",
+    },
+    {
+      to: `/${locale}/admin/settings`,
+      label: t("admin.nav.settings"),
+      end: false,
+      testId: "admin-nav-settings",
+    },
   ];
 
   return (
