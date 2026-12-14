@@ -183,16 +183,28 @@ class AdminAccountListCreateView(APIView):
         admin = admin_services.create_admin_account(
             caller=request.user,
             email=data["email"],
-            password=data["password"],
             first_name=data["first_name"],
             last_name=data["last_name"],
-            is_superuser=data["is_superuser"],
             phone=data.get("phone") or None,
             ip_address=get_client_ip(request),
             user_agent=get_user_agent(request),
             request_id=getattr(request, "request_id", None),
         )
         return Response(serialize_admin_account(admin), status=status.HTTP_201_CREATED)
+
+
+class AdminAccountResendInvitationView(APIView):
+    permission_classes = [IsSuperAdmin, PasswordChangeRequired]
+
+    def post(self, request, account_id: int):
+        admin = admin_services.resend_admin_invitation(
+            caller=request.user,
+            target_account_id=account_id,
+            ip_address=get_client_ip(request),
+            user_agent=get_user_agent(request),
+            request_id=getattr(request, "request_id", None),
+        )
+        return Response(serialize_admin_account(admin), status=status.HTTP_200_OK)
 
 
 class AdminAccountStatusView(APIView):

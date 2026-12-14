@@ -191,22 +191,22 @@ class ApplicationRejectRequestSerializer(StrictSerializer):
 
 
 class AdminAccountCreateSerializer(StrictSerializer):
-    """DM-73 AdminAccountCreateRequest (role/is_staff -> 400 FIELD_NOT_WRITABLE)."""
+    """DM-73 AdminAccountCreateRequest (R2: invitation-based; password/role/is_staff/is_superuser forbidden)."""
 
     email = serializers.EmailField(max_length=254)
     first_name = serializers.CharField(max_length=100)
     last_name = serializers.CharField(max_length=100)
     phone = serializers.CharField(max_length=20, required=False, allow_null=True, allow_blank=True)
-    password = serializers.CharField(write_only=True, min_length=1, max_length=128)
-    is_superuser = serializers.BooleanField(default=False)
 
     def to_internal_value(self, data: Any) -> Any:
         if isinstance(data, Mapping):
-            forbidden = sorted(str(k) for k in data.keys() if k in ("role", "is_staff"))
+            forbidden = sorted(
+                str(k) for k in data.keys() if k in ("role", "is_staff", "is_superuser", "password")
+            )
             if forbidden:
                 raise ToolHubDomainError(
                     "FIELD_NOT_WRITABLE",
-                    message="role and is_staff cannot be set directly.",
+                    message="role, is_staff, is_superuser, and password cannot be set directly.",
                     details={
                         "field_errors": [
                             {

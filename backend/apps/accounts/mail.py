@@ -30,6 +30,7 @@ ALLOWED_TOKEN_PURPOSES: frozenset[str] = frozenset(
         "PASSWORD_RESET",
         "EMAIL_CHANGE",
         "REACTIVATION",
+        "ADMIN_INVITATION",
     }
 )
 
@@ -37,6 +38,7 @@ _PURPOSE_PATHS: dict[str, str] = {
     "PASSWORD_RESET": "/reset-password",
     "EMAIL_CHANGE": "/confirm-email-change",
     "REACTIVATION": "/reactivate-account",
+    "ADMIN_INVITATION": "/accept-admin-invitation",
 }
 
 _TEMPLATES: dict[str, dict[str, tuple[str, str]]] = {
@@ -70,6 +72,20 @@ _TEMPLATES: dict[str, dict[str, tuple[str, str]]] = {
             "استخدم الرابط التالي لإعادة تفعيل حسابك (صالح لمدة 15 دقيقة):\n\n{url}\n",
         ),
     },
+    "ADMIN_INVITATION": {
+        "en": (
+            "ToolHub — You Have Been Invited as an Administrator",
+            "You have been invited to join ToolHub as an administrator.\n\n"
+            "Use the following link to choose your own password and activate your account "
+            "(valid for 24 hours):\n\n{url}\n",
+        ),
+        "ar": (
+            "ToolHub — تمت دعوتك للانضمام كمسؤول",
+            "تمت دعوتك للانضمام إلى ToolHub كمسؤول.\n\n"
+            "استخدم الرابط التالي لاختيار كلمة المرور الخاصة بك وتفعيل حسابك "
+            "(صالح لمدة 24 ساعة):\n\n{url}\n",
+        ),
+    },
 }
 
 
@@ -92,7 +108,8 @@ def send_account_link(
         frontend_base_url
         or getattr(settings, "FRONTEND_BASE_URL", "http://localhost:5173")
     ).rstrip("/")
-    link_url = f"{base_url}{_PURPOSE_PATHS[purpose]}?{urlencode({'token': raw_token})}"
+    path_prefix = f"/{lang}" if purpose == "ADMIN_INVITATION" else ""
+    link_url = f"{base_url}{path_prefix}{_PURPOSE_PATHS[purpose]}?{urlencode({'token': raw_token})}"
 
     subject, body_template = _TEMPLATES[purpose][lang]
     body = body_template.format(url=link_url)

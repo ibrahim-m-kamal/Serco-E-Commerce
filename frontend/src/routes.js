@@ -19,6 +19,10 @@ export default [
     route("register", "route-modules/auth/register.jsx"),
     route("forgot-password", "route-modules/auth/forgot-password.jsx"),
     route("reset-password/:token", "route-modules/auth/reset-password.jsx"),
+    route("accept-admin-invitation", "route-modules/auth/accept-admin-invitation.jsx"),
+    route("accept-admin-invitation/:token", "route-modules/auth/accept-admin-invitation.jsx", {
+      id: "accept-admin-invitation-param",
+    }),
     route("confirm-email-change/:token", "route-modules/auth/confirm-email-change.jsx"),
     route("reactivate", "route-modules/auth/reactivate.jsx"),
     route("account/security", "route-modules/customer/account-security.jsx"),

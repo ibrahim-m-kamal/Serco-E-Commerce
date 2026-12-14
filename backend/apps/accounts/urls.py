@@ -3,6 +3,7 @@
 from django.urls import path
 
 from apps.accounts.views import (
+    AdminInvitationAcceptView,
     AdminPasswordResetView,
     AuthMeView,
     EmailChangeConfirmView,
@@ -46,6 +47,11 @@ urlpatterns = [
         "admin/<int:account_id>/password-reset/",
         AdminPasswordResetView.as_view(),
         name="auth-admin-password-reset",
+    ),
+    path(
+        "admin/invitations/accept/",
+        AdminInvitationAcceptView.as_view(),
+        name="auth-admin-invitation-accept",
     ),
     path("reactivate/", ReactivateAccountView.as_view(), name="auth-reactivate"),
 ]

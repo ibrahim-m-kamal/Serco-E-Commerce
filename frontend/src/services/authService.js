@@ -79,3 +79,11 @@ export function reactivateAccount(payload) {
 export function closeCustomerAccount({ current_password }) {
   return apiClient.post("/me/close/", { current_password });
 }
+
+export function acceptAdminInvitation({ token, new_password }) {
+  return apiClient.post(
+    "/auth/admin/invitations/accept/",
+    { token, new_password },
+    { _skipAuthHeader: true, _skipAuthRefresh: true }
+  );
+}

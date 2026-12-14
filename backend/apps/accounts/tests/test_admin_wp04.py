@@ -187,21 +187,20 @@ class TestWP04Administration:
         assert r_forb.status_code == 400
         assert r_forb.data["error"]["code"] == "FIELD_NOT_WRITABLE"
 
-        # Valid admin creation leaves password_changed_at=None
+        # Valid admin creation creates PENDING_INVITATION account (R2)
         r_create = sa_client.post(
             "/api/v1/admin/accounts/",
             {
                 "email": "newop@serco.test",
                 "first_name": "Op",
                 "last_name": "One",
-                "password": "TempPassword123!",
-                "is_superuser": False,
             },
             format="json",
         )
         assert r_create.status_code == 201
         created_id = r_create.data["id"]
-        assert Account.objects.get(pk=created_id).must_change_password is True
+        assert r_create.data["status"] == AccountStatus.PENDING_INVITATION
+        assert Account.objects.get(pk=created_id).is_active is False
 
         # Self-suspend -> 409 SELF_TARGET_FORBIDDEN
         r_self = sa_client.patch(
@@ -231,7 +230,7 @@ class TestWP04Administration:
 
     # --- API-081: Audit Log Query ---
 
-    def test_audit_log_query_permission_and_90_day_range(self):
+    def test_audit_log_query_permission_and_historical_access(self):
         sa_client, sa_acc = _make_admin_client("sa_aud@serco.test", is_superuser=True)
         adm_client, adm_acc = _make_admin_client("adm_aud@serco.test", is_superuser=False)
 
@@ -249,17 +248,57 @@ class TestWP04Administration:
         assert r_ok.status_code == 200
         assert AuditLog.objects.filter(action="AUDIT_LOG_READ", actor_account=adm_acc).exists()
 
-        # >90-day range -> 400 AUDIT_RANGE_TOO_LARGE
+        # R1: Historical record older than 90 days is accessible with no date filters and with >90-day range
         now = timezone.now()
-        old = (now - timedelta(days=120)).isoformat()
-        r_big = sa_client.get("/api/v1/admin/audit-log/", {"created_after": old, "created_before": now.isoformat()})
-        assert r_big.status_code == 400
-        assert r_big.data["error"]["code"] == "AUDIT_RANGE_TOO_LARGE"
+        old_ts = now - timedelta(days=180)
+        old_entry = AuditLog.objects.create(
+            action="HISTORICAL_TEST_ACTION",
+            target_type="ACCOUNT",
+            target_id=sa_acc.pk,
+            actor_account=sa_acc,
+            actor_role=sa_acc.role,
+            outcome="SUCCESS",
+        )
+        AuditLog.objects.filter(pk=old_entry.pk).update(created_at=old_ts)
 
-        # F-3: invalid actor, invalid target_id, created_after > created_before -> 400 VALIDATION_ERROR
+        # Unfiltered query returns >90-day-old record
+        r_all = sa_client.get("/api/v1/admin/audit-log/", {"action": "HISTORICAL_TEST_ACTION"})
+        assert r_all.status_code == 200
+        assert any(row["id"] == old_entry.pk for row in r_all.data["results"])
+
+        # Explicit >90-day range returns 200 (no AUDIT_RANGE_TOO_LARGE)
+        r_big = sa_client.get(
+            "/api/v1/admin/audit-log/",
+            {
+                "created_after": (now - timedelta(days=200)).isoformat(),
+                "created_before": now.isoformat(),
+                "action": "HISTORICAL_TEST_ACTION",
+            },
+        )
+        assert r_big.status_code == 200
+        assert any(row["id"] == old_entry.pk for row in r_big.data["results"])
+
+        # Independent created_after and created_before filters work
+        r_after = sa_client.get(
+            "/api/v1/admin/audit-log/",
+            {"created_after": (now - timedelta(days=10)).isoformat(), "action": "HISTORICAL_TEST_ACTION"},
+        )
+        assert r_after.status_code == 200
+        assert r_after.data["results"] == []
+
+        r_before = sa_client.get(
+            "/api/v1/admin/audit-log/",
+            {"created_before": (now - timedelta(days=100)).isoformat(), "action": "HISTORICAL_TEST_ACTION"},
+        )
+        assert r_before.status_code == 200
+        assert [row["id"] for row in r_before.data["results"]] == [old_entry.pk]
+
+        # F-3: invalid actor, invalid target_id, invalid date, created_after > created_before -> 400 VALIDATION_ERROR
         for bad_params in (
             {"actor": "abc"},
             {"target_id": "xyz"},
+            {"created_after": "not-a-date"},
+            {"created_before": "not-a-date"},
             {
                 "created_after": (now + timedelta(days=1)).isoformat(),
                 "created_before": now.isoformat(),
@@ -268,6 +307,97 @@ class TestWP04Administration:
             r_bad = sa_client.get("/api/v1/admin/audit-log/", bad_params)
             assert r_bad.status_code == 400
             assert r_bad.data["error"]["code"] == "VALIDATION_ERROR"
+
+    def test_audit_log_multipage_historical_cursor_pagination(self):
+        from common.pagination import AuditLogCursorPagination
+
+        sa_client, sa_acc = _make_admin_client("sa_aud_pg@serco.test", is_superuser=True)
+        adm_client, adm_acc = _make_admin_client("adm_aud_pg@serco.test", is_superuser=False)
+
+        # Endpoint remains permission-protected
+        assert adm_client.get("/api/v1/admin/audit-log/").status_code == 403
+
+        AdminPermission.objects.create(
+            account=adm_acc,
+            permission_code="audit.read",
+            effect=PermissionEffect.ALLOW,
+            granted_by=sa_acc,
+        )
+
+        page_size = AuditLogCursorPagination.page_size
+        assert page_size is not None
+        total_seeded = page_size * 2 + 5  # Guarantees >= 3 pages with default page_size (20 -> 45 records)
+        now = timezone.now()
+
+        # Deliberately include >90-day-old records and clusters with identical created_at timestamps
+        # to exercise deterministic (-created_at, -id) tie-breaking across page boundaries.
+        shared_mid_ts = now - timedelta(days=110)
+        shared_old_ts = now - timedelta(days=180)
+        seeded_rows: list[tuple[int, object]] = []
+        shared_mid_ids: list[int] = []
+        shared_old_ids: list[int] = []
+
+        for idx in range(total_seeded):
+            entry = AuditLog.objects.create(
+                action=f"HIST_PAGE_ACTION_{idx}",
+                target_type="ACCOUNT",
+                target_id=sa_acc.pk,
+                actor_account=sa_acc,
+                actor_role=sa_acc.role,
+                outcome=AuditOutcome.SUCCESS,
+            )
+            if 18 <= idx <= 22:
+                ts = shared_mid_ts
+                shared_mid_ids.append(entry.pk)
+            elif 38 <= idx <= 42:
+                ts = shared_old_ts
+                shared_old_ids.append(entry.pk)
+            else:
+                ts = now - timedelta(days=idx + 1)
+            AuditLog.objects.filter(pk=entry.pk).update(created_at=ts)
+            seeded_rows.append((entry.pk, ts))
+
+        # Traverse the unfiltered endpoint by following each returned `next` cursor URL
+        url: str | None = "/api/v1/admin/audit-log/"
+        pages: list[list[dict]] = []
+        traversed_rows: list[dict] = []
+
+        while url is not None:
+            resp = adm_client.get(url)
+            assert resp.status_code == 200
+            results = resp.data["results"]
+            pages.append(results)
+            traversed_rows.extend(results)
+            url = resp.data["next"]
+            assert len(pages) <= 10, "Pagination did not terminate"
+
+        # At least 3 pages; first page has exact configured page_size; final page has next=None (loop exited)
+        assert len(pages) >= 3
+        assert len(pages[0]) == page_size
+        assert len(pages[1]) == page_size
+        assert len(pages[-1]) > 0
+
+        # No duplicates across page boundaries
+        traversed_ids = [row["id"] for row in traversed_rows]
+        assert len(traversed_ids) == len(set(traversed_ids))
+
+        # Every seeded record (including >90-day-old records) is reachable and returned exactly once
+        seeded_id_set = {pk for pk, _ in seeded_rows}
+        assert seeded_id_set.issubset(set(traversed_ids))
+
+        # Ordering is strictly deterministic (-created_at, -id) across all pages
+        from django.utils.dateparse import parse_datetime
+
+        sort_keys = [(parse_datetime(row["created_at"]), row["id"]) for row in traversed_rows]
+        assert all(ts is not None for ts, _ in sort_keys)
+        for prev_key, curr_key in zip(sort_keys, sort_keys[1:]):
+            assert prev_key > curr_key
+
+        # Identical-timestamp clusters appear in exact descending -id order
+        mid_positions = [row["id"] for row in traversed_rows if row["id"] in shared_mid_ids]
+        old_positions = [row["id"] for row in traversed_rows if row["id"] in shared_old_ids]
+        assert mid_positions == sorted(shared_mid_ids, reverse=True)
+        assert old_positions == sorted(shared_old_ids, reverse=True)
 
     # --- F-1 & F-4: API-075 Rejection (Registration vs Upgrade) & API-074 Inactive Account ---
 

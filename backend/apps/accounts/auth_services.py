@@ -1266,3 +1266,83 @@ def reactivate_customer_account(
             request_id=request_id,
         )
         return locked
+
+
+def accept_admin_invitation(
+    *,
+    raw_token: str,
+    new_password: str,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+    request_id: UUID | str | None = None,
+) -> Account:
+    """
+    Validate and atomically consume a single-use 24h ADMIN_INVITATION token,
+    set the invited Admin's password, and transition the account from
+    PENDING_INVITATION to ACTIVE. Never auto-logs in or creates a session.
+    """
+    _validate_password_policy(new_password)
+    if not raw_token or not raw_token.strip():
+        raise ToolHubDomainError("TOKEN_INVALID")
+
+    token_hash = _hash_token(raw_token.strip())
+    now = timezone.now()
+
+    with transaction.atomic():
+        token_row = (
+            AccountToken.objects.select_for_update()
+            .select_related("account")
+            .filter(
+                token_hash=token_hash,
+                purpose=AccountTokenPurpose.ADMIN_INVITATION,
+            )
+            .first()
+        )
+        if token_row is None or token_row.consumed_at is not None:
+            raise ToolHubDomainError("TOKEN_INVALID")
+        if token_row.expires_at <= now:
+            raise ToolHubDomainError("TOKEN_EXPIRED")
+
+        locked = Account.objects.select_for_update().get(pk=token_row.account_id)
+        if locked.role != AccountRole.ADMIN or locked.status != AccountStatus.PENDING_INVITATION:
+            raise ToolHubDomainError(
+                "ACCOUNT_STATE_CONFLICT",
+                message="Invitation cannot be accepted for this account state.",
+            )
+
+        updated = AccountToken.objects.filter(
+            pk=token_row.pk,
+            consumed_at__isnull=True,
+        ).update(consumed_at=now, updated_at=now)
+        if updated != 1:
+            raise ToolHubDomainError("TOKEN_INVALID")
+
+        previous_status = locked.status
+        locked.set_password(new_password)
+        locked.status = AccountStatus.ACTIVE
+        locked.password_changed_at = now
+        locked.token_version = locked.token_version + 1
+        locked.save(
+            update_fields=[
+                "password",
+                "status",
+                "password_changed_at",
+                "token_version",
+                "updated_at",
+            ]
+        )
+
+        record_audit(
+            action="ADMIN_INVITATION_ACCEPTED",
+            target_type=AuditTargetType.ACCOUNT,
+            target_id=locked.pk,
+            actor_account=locked,
+            actor_role=locked.role,
+            outcome=AuditOutcome.SUCCESS,
+            previous_values={"status": previous_status},
+            new_values={"status": AccountStatus.ACTIVE},
+            ip_address=ip_address,
+            user_agent=user_agent,
+            request_id=request_id,
+        )
+        return locked

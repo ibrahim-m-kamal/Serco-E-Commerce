@@ -33,6 +33,7 @@ class AccountStatus(models.TextChoices):
     ACTIVE = "ACTIVE", "Active"
     SUSPENDED = "SUSPENDED", "Suspended"
     DEACTIVATED = "DEACTIVATED", "Deactivated"
+    PENDING_INVITATION = "PENDING_INVITATION", "Pending Invitation"
 
 
 class CustomerType(models.TextChoices):
@@ -111,6 +112,7 @@ class AccountTokenPurpose(models.TextChoices):
     PASSWORD_RESET = "PASSWORD_RESET", "Password Reset"
     EMAIL_CHANGE = "EMAIL_CHANGE", "Email Change"
     REACTIVATION = "REACTIVATION", "Reactivation"
+    ADMIN_INVITATION = "ADMIN_INVITATION", "Admin Invitation"
 
 
 class Account(AbstractBaseUser, TimestampedModel):
@@ -132,7 +134,7 @@ class Account(AbstractBaseUser, TimestampedModel):
     is_staff = models.BooleanField(default=False)
     is_superuser = models.BooleanField(default=False)
     status = models.CharField(
-        max_length=12,
+        max_length=20,
         choices=AccountStatus.choices,
         default=AccountStatus.ACTIVE,
     )
@@ -683,7 +685,16 @@ class AccountToken(TimestampedModel):
                 name="ck_account_token_expiry",
             ),
             models.CheckConstraint(
-                condition=Q(expires_at__lte=F("created_at") + timedelta(minutes=15)),
+                condition=(
+                    Q(
+                        purpose=AccountTokenPurpose.ADMIN_INVITATION,
+                        expires_at__lte=F("created_at") + timedelta(hours=24),
+                    )
+                    | (
+                        ~Q(purpose=AccountTokenPurpose.ADMIN_INVITATION)
+                        & Q(expires_at__lte=F("created_at") + timedelta(minutes=15))
+                    )
+                ),
                 name="ck_account_token_short_lived",
             ),
             models.CheckConstraint(
@@ -708,3 +719,91 @@ class AccountToken(TimestampedModel):
 
     def __str__(self) -> str:
         return f"AccountToken(account={self.account_id}, purpose={self.purpose})"
+
+
+class NotificationEventType(models.TextChoices):
+    BUSINESS_APPLICATION_APPROVED = (
+        "BUSINESS_APPLICATION_APPROVED",
+        "Business Application Approved",
+    )
+    BUSINESS_APPLICATION_REJECTED = (
+        "BUSINESS_APPLICATION_REJECTED",
+        "Business Application Rejected",
+    )
+
+
+class NotificationOutboxStatus(models.TextChoices):
+    PENDING = "PENDING", "Pending"
+    PROCESSING = "PROCESSING", "Processing"
+    SENT = "SENT", "Sent"
+    FAILED = "FAILED", "Failed"
+
+
+class NotificationOutbox(TimestampedModel):
+    """Durable database-backed Outbox for transactional customer notifications (WP-F08 R3)."""
+
+    event_type = models.CharField(
+        max_length=50,
+        choices=NotificationEventType.choices,
+    )
+    dedupe_key = models.CharField(max_length=128)
+    target_type = models.CharField(max_length=40, default=AuditTargetType.CUSTOMER_PROFILE)
+    target_id = models.BigIntegerField()
+    recipient_email = models.EmailField(max_length=254)
+    language = models.CharField(max_length=10, default="en")
+    payload = models.JSONField(default=dict)
+    status = models.CharField(
+        max_length=16,
+        choices=NotificationOutboxStatus.choices,
+        default=NotificationOutboxStatus.PENDING,
+    )
+    attempt_count = models.PositiveSmallIntegerField(default=0)
+    max_attempts = models.PositiveSmallIntegerField(default=5)
+    next_attempt_at = models.DateTimeField(default=timezone.now)
+    lease_expires_at = models.DateTimeField(null=True, blank=True)
+    claimed_by = models.CharField(max_length=120, null=True, blank=True)
+    claim_token = models.UUIDField(null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=500, null=True, blank=True)
+
+    class Meta:
+        db_table = "notification_outbox"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["dedupe_key"],
+                name="uq_notification_outbox_dedupe_key",
+            ),
+            models.CheckConstraint(
+                condition=Q(event_type__in=NotificationEventType.values),
+                name="ck_notif_outbox_event_type",
+            ),
+            models.CheckConstraint(
+                condition=Q(status__in=NotificationOutboxStatus.values),
+                name="ck_notif_outbox_status",
+            ),
+            models.CheckConstraint(
+                condition=Q(attempt_count__gte=0),
+                name="ck_notif_outbox_attempts",
+            ),
+            models.CheckConstraint(
+                condition=Q(max_attempts__gte=1),
+                name="ck_notif_outbox_max_attempts",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["status", "next_attempt_at"],
+                name="ix_notif_outbox_due",
+            ),
+            models.Index(
+                fields=["status", "lease_expires_at"],
+                name="ix_notif_outbox_lease",
+            ),
+            models.Index(
+                fields=["target_type", "target_id"],
+                name="ix_notif_outbox_target",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"NotificationOutbox(id={self.id}, event={self.event_type}, status={self.status})"

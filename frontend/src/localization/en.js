@@ -74,6 +74,14 @@ export const en = {
     closeConfirmTitle: "Confirm Account Closure",
     closeConfirmMessage:
       "Are you sure you want to close your account? You will be signed out of all devices.",
+    acceptAdminInvitationTitle: "Activate Administrator Account",
+    acceptAdminInvitationSubtitle:
+      "Choose your own password to activate your ToolHub administrator account. Invitation links expire after 24 hours.",
+    acceptAdminInvitationSubmit: "Activate Account",
+    acceptAdminInvitationSuccess:
+      "Your administrator account is now active. You may sign in with your email and new password.",
+    acceptAdminInvitationMissingToken:
+      "This invitation link is missing a valid token. Please request a new invitation from a Super Admin.",
     validation: {
       invalidEmail: "Please enter a valid email address.",
       passwordRequired: "Password is required.",

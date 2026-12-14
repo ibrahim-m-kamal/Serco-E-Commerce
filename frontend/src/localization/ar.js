@@ -71,6 +71,14 @@ export const ar = {
     revokeError: "تعذر إنهاء الجلسة. يرجى المحاولة مرة أخرى.",
     closeConfirmTitle: "تأكيد إغلاق الحساب",
     closeConfirmMessage: "هل أنت متأكد من رغبتك في إغلاق حسابك؟ سيتم تسجيل خروجك من جميع الأجهزة.",
+    acceptAdminInvitationTitle: "تفعيل حساب المسؤول",
+    acceptAdminInvitationSubtitle:
+      "اختر كلمة المرور الخاصة بك لتفعيل حساب المسؤول على ToolHub. تنتهي صلاحية رابط الدعوة بعد 24 ساعة.",
+    acceptAdminInvitationSubmit: "تفعيل الحساب",
+    acceptAdminInvitationSuccess:
+      "تم تفعيل حساب المسؤول بنجاح. يمكنك الآن تسجيل الدخول باستخدام بريدك الإلكتروني وكلمة المرور الجديدة.",
+    acceptAdminInvitationMissingToken:
+      "رابط الدعوة غير مكتمل أو يفتقد رمز التفعيل. يرجى طلب دعوة جديدة من المسؤول العام.",
     validation: {
       invalidEmail: "يرجى إدخال بريد إلكتروني صحيح.",
       passwordRequired: "كلمة المرور مطلوبة.",

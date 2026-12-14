@@ -311,6 +311,29 @@ class PasswordResetConfirmView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+class AdminInvitationAcceptView(APIView):
+    """Public endpoint: POST /api/v1/auth/admin/invitations/accept/ (WP-F08 R2)."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    allow_must_change_password = True
+
+    def post(self, request):
+        serializer = PasswordResetConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        auth_services.accept_admin_invitation(
+            raw_token=serializer.validated_data["token"],
+            new_password=serializer.validated_data["new_password"],
+            ip_address=get_client_ip(request),
+            user_agent=get_user_agent(request),
+            request_id=getattr(request, "request_id", None),
+        )
+        return Response(
+            {"message": "Admin account activated. You may now sign in."},
+            status=status.HTTP_200_OK,
+        )
+
+
 # ---------------------------------------------------------------------------
 # API-010: POST /api/v1/auth/email/change/
 # ---------------------------------------------------------------------------

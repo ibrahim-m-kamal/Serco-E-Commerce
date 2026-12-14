@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import datetime, timedelta
+import secrets
 from typing import Any
 from uuid import UUID
 
@@ -19,6 +20,8 @@ from apps.accounts.models import (
     Account,
     AccountRole,
     AccountStatus,
+    AccountToken,
+    AccountTokenPurpose,
     AdminPermission,
     ApprovalStatus,
     AuditLog,
@@ -26,10 +29,13 @@ from apps.accounts.models import (
     AuditTargetType,
     CustomerProfile,
     CustomerType,
+    NotificationEventType,
     PermissionEffect,
     RefreshTokenRevokedReason,
     SessionRevokedReason,
 )
+from apps.accounts.mail import send_account_link
+from apps.accounts.notification_outbox import enqueue_business_application_notification
 from apps.accounts.services import (
     ADMIN_BASELINE_PERMISSIONS,
     GRANTABLE_PERMISSIONS,
@@ -40,8 +46,6 @@ from apps.store_settings import services as settings_services
 from apps.store_settings.models import StoreSetting
 from common.audit import record_audit
 from common.exceptions import ToolHubDomainError
-
-MAX_AUDIT_QUERY_DAYS = 90
 
 
 # ---------------------------------------------------------------------------
@@ -211,6 +215,9 @@ def approve_business_application(
                 message="Cannot approve a business application for an inactive account.",
             )
 
+        is_upgrade = _is_individual_upgrade(profile)
+        captured_company_name = profile.company_name
+
         previous_values = {"approval_status": profile.approval_status}
         profile.approval_status = ApprovalStatus.APPROVED
         profile.reviewed_by = caller
@@ -236,6 +243,18 @@ def approve_business_application(
             reason=reason,
             previous_values=previous_values,
             new_values={"approval_status": ApprovalStatus.APPROVED},
+            ip_address=ip_address,
+            user_agent=user_agent,
+            request_id=request_id,
+        )
+        enqueue_business_application_notification(
+            profile=profile,
+            event_type=NotificationEventType.BUSINESS_APPLICATION_APPROVED,
+            is_upgrade=is_upgrade,
+            company_name=captured_company_name,
+            rejection_reason=None,
+            reviewed_at=now,
+            actor=caller,
             ip_address=ip_address,
             user_agent=user_agent,
             request_id=request_id,
@@ -316,6 +335,7 @@ def reject_business_application(
             "approval_status": profile.approval_status,
         }
         is_upgrade = _is_individual_upgrade(profile)
+        captured_company_name = profile.company_name
 
         profile.reviewed_by = caller
         profile.reviewed_at = now
@@ -377,6 +397,18 @@ def reject_business_application(
             user_agent=user_agent,
             request_id=request_id,
         )
+        enqueue_business_application_notification(
+            profile=profile,
+            event_type=NotificationEventType.BUSINESS_APPLICATION_REJECTED,
+            is_upgrade=is_upgrade,
+            company_name=captured_company_name,
+            rejection_reason=reason,
+            reviewed_at=now,
+            actor=caller,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            request_id=request_id,
+        )
         return profile
 
 
@@ -394,21 +426,48 @@ def list_admin_accounts(*, status_filter: str | None = None, is_superuser: bool 
     return qs
 
 
+ADMIN_INVITATION_TTL_HOURS = 24
+
+
+def _issue_admin_invitation_token(
+    *,
+    account: Account,
+    requested_by: Account,
+    requested_ip: str | None = None,
+) -> str:
+    """Create a 24-hour single-use hashed ADMIN_INVITATION AccountToken and return the raw token."""
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    now = timezone.now()
+    AccountToken.objects.create(
+        account=account,
+        token_hash=token_hash,
+        purpose=AccountTokenPurpose.ADMIN_INVITATION,
+        expires_at=now + timedelta(hours=ADMIN_INVITATION_TTL_HOURS),
+        requested_by=requested_by,
+        requested_ip=requested_ip,
+    )
+    return raw_token
+
+
+def _resolve_invitation_language() -> str:
+    lang = StoreSetting.objects.values_list("default_language_id", flat=True).first()
+    return lang if lang in ("en", "ar") else "en"
+
+
 def create_admin_account(
     *,
     caller: Account,
     email: str,
-    password: str,
     first_name: str,
     last_name: str,
-    is_superuser: bool,
     phone: str | None = None,
     ip_address: str | None = None,
     user_agent: str | None = None,
     request_id: UUID | str | None = None,
 ) -> Account:
+    """API-077 (R2): Create a PENDING_INVITATION Admin account and dispatch a 24h invitation link."""
     normalized_email = email.strip().lower()
-    _validate_password_policy(password)
 
     if Account.objects.filter(email__iexact=normalized_email).exists():
         raise ToolHubDomainError("EMAIL_ALREADY_REGISTERED")
@@ -417,34 +476,116 @@ def create_admin_account(
         try:
             admin = Account.objects.create_user(
                 email=normalized_email,
-                password=password,
+                password=None,
                 first_name=first_name,
                 last_name=last_name,
                 phone=phone or None,
                 role=AccountRole.ADMIN,
                 is_staff=True,
-                is_superuser=is_superuser,
-                status=AccountStatus.ACTIVE,
-                password_changed_at=None,  # Forces first-sign-in password change (A-16, AQ-05)
+                is_superuser=False,
+                status=AccountStatus.PENDING_INVITATION,
+                password_changed_at=None,
             )
         except IntegrityError as exc:
             if Account.objects.filter(email__iexact=normalized_email).exists():
                 raise ToolHubDomainError("EMAIL_ALREADY_REGISTERED") from exc
             raise ToolHubDomainError("VALIDATION_ERROR", message="Phone number is already registered.") from exc
 
+        raw_token = _issue_admin_invitation_token(
+            account=admin,
+            requested_by=caller,
+            requested_ip=ip_address,
+        )
+
         record_audit(
-            action="ADMIN_ACCOUNT_CREATED",
+            action="ADMIN_INVITATION_CREATED",
             target_type=AuditTargetType.ACCOUNT,
             target_id=admin.pk,
             actor_account=caller,
             actor_role=caller.role,
             outcome=AuditOutcome.SUCCESS,
-            new_values={"email": admin.email, "is_superuser": admin.is_superuser},
+            new_values={
+                "email": admin.email,
+                "status": AccountStatus.PENDING_INVITATION,
+                "is_superuser": False,
+            },
             ip_address=ip_address,
             user_agent=user_agent,
             request_id=request_id,
         )
+
+        send_account_link(
+            purpose=AccountTokenPurpose.ADMIN_INVITATION,
+            recipient_email=admin.email,
+            raw_token=raw_token,
+            language=_resolve_invitation_language(),
+        )
         return admin
+
+
+def resend_admin_invitation(
+    *,
+    caller: Account,
+    target_account_id: int,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+    request_id: UUID | str | None = None,
+) -> Account:
+    """
+    Revoke all prior unconsumed ADMIN_INVITATION tokens for a PENDING_INVITATION Admin
+    account, issue a fresh 24-hour token, and dispatch a new invitation email.
+    """
+    now = timezone.now()
+    with transaction.atomic():
+        target = (
+            Account.objects.select_for_update()
+            .filter(pk=target_account_id, role=AccountRole.ADMIN)
+            .first()
+        )
+        if target is None:
+            raise ToolHubDomainError("NOT_FOUND", message="Administrator account not found.")
+
+        if target.status != AccountStatus.PENDING_INVITATION:
+            raise ToolHubDomainError(
+                "ACCOUNT_STATE_CONFLICT",
+                message="Invitations can only be resent for accounts in PENDING_INVITATION status.",
+            )
+
+        AccountToken.objects.select_for_update().filter(
+            account=target,
+            purpose=AccountTokenPurpose.ADMIN_INVITATION,
+            consumed_at__isnull=True,
+        ).update(consumed_at=now)
+
+        raw_token = _issue_admin_invitation_token(
+            account=target,
+            requested_by=caller,
+            requested_ip=ip_address,
+        )
+
+        record_audit(
+            action="ADMIN_INVITATION_RESENT",
+            target_type=AuditTargetType.ACCOUNT,
+            target_id=target.pk,
+            actor_account=caller,
+            actor_role=caller.role,
+            outcome=AuditOutcome.SUCCESS,
+            new_values={
+                "email": target.email,
+                "status": target.status,
+            },
+            ip_address=ip_address,
+            user_agent=user_agent,
+            request_id=request_id,
+        )
+
+        send_account_link(
+            purpose=AccountTokenPurpose.ADMIN_INVITATION,
+            recipient_email=target.email,
+            raw_token=raw_token,
+            language=_resolve_invitation_language(),
+        )
+        return target
 
 
 def set_admin_status(
@@ -747,26 +888,17 @@ def query_audit_log(
     user_agent: str | None = None,
     request_id: UUID | str | None = None,
 ):
-    now = timezone.now()
-    end = created_before or now
-    start = created_after or (end - timedelta(days=MAX_AUDIT_QUERY_DAYS))
-
-    if start > end:
+    if created_after is not None and created_before is not None and created_after > created_before:
         raise ToolHubDomainError(
             "VALIDATION_ERROR",
             message="created_after cannot be later than created_before.",
         )
 
-    if (end - start) > timedelta(days=MAX_AUDIT_QUERY_DAYS):
-        raise ToolHubDomainError(
-            "AUDIT_RANGE_TOO_LARGE",
-            message=f"Audit log query range cannot exceed {MAX_AUDIT_QUERY_DAYS} days.",
-        )
-
-    qs = AuditLog.objects.select_related("actor_account").filter(
-        created_at__gte=start,
-        created_at__lte=end,
-    )
+    qs = AuditLog.objects.select_related("actor_account").all()
+    if created_after is not None:
+        qs = qs.filter(created_at__gte=created_after)
+    if created_before is not None:
+        qs = qs.filter(created_at__lte=created_before)
     if actor_id is not None:
         qs = qs.filter(actor_account_id=actor_id)
     if action:

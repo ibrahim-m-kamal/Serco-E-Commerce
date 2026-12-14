@@ -4,6 +4,7 @@ from django.urls import path
 
 from apps.accounts.admin_views import (
     AdminAccountListCreateView,
+    AdminAccountResendInvitationView,
     AdminAccountStatusView,
     AdminPermissionsView,
     AdminStoreSettingsView,
@@ -28,6 +29,11 @@ urlpatterns = [
     ),
     path("accounts/", AdminAccountListCreateView.as_view(), name="admin-accounts"),
     path("accounts/<int:account_id>/", AdminAccountStatusView.as_view(), name="admin-account-status"),
+    path(
+        "accounts/<int:account_id>/resend-invitation/",
+        AdminAccountResendInvitationView.as_view(),
+        name="admin-account-resend-invitation",
+    ),
     path(
         "accounts/<int:account_id>/permissions/",
         AdminPermissionsView.as_view(),
