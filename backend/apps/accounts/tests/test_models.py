@@ -90,7 +90,7 @@ class AccountModelAndManagerTests(SimpleTestCase):
         self.assertEqual(AccountToken._meta.db_table, "account_token")
         self.assertEqual(
             set(AccountTokenPurpose.values),
-            {"PASSWORD_RESET", "EMAIL_CHANGE", "REACTIVATION"},
+            {"PASSWORD_RESET", "EMAIL_CHANGE", "REACTIVATION", "ADMIN_INVITATION"},
         )
         # AuditLog is append-only (no updated_at field)
         audit_fields = {f.name for f in AuditLog._meta.get_fields()}

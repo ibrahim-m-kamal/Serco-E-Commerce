@@ -62,7 +62,7 @@ def _make_admin(email: str = "ord_adm@toolhub.test") -> tuple[APIClient, Account
 def _seed_product(sku: str, price: str = "100.00", stock: int = 10) -> Product:
     cat = Category.objects.create(is_active=True)
     prod = Product.objects.create(
-        sku=sku, category=cat, price=Decimal(price), currency="EGP", is_active=True
+        sku=sku, category=cat, price=Decimal(price), currency="USD", is_active=True
     )
     ProductTranslation.objects.create(product=prod, language_id="ar", name=f"مفتاح {sku}")
     ProductTranslation.objects.create(product=prod, language_id="en", name=f"Wrench {sku}")
@@ -306,7 +306,7 @@ class TestOrdersAPI048OrderingAndCursorPagination:
             order_number=order_number,
             customer=profile,
             status=OrderStatus.PENDING_REVIEW,
-            currency="EGP",
+            currency="USD",
             subtotal=subtotal,
             vat_rate=Decimal("0.0000"),
             vat_amount=Decimal("0.00"),

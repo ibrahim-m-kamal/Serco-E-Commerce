@@ -1,20 +1,24 @@
-import { index, route } from "@react-router/dev/routes";
+import { index, layout, route } from "@react-router/dev/routes";
 
 export default [
   index("route-modules/root-redirect.jsx"),
   route(":lang", "route-modules/language-layout.jsx", [
     index("route-modules/storefront/home.jsx"),
-    route("products", "route-modules/storefront/products.jsx"),
-    route("products/*", "route-modules/storefront/product-detail.jsx"),
-    route("cart", "route-modules/storefront/cart.jsx"),
     route("checkout", "route-modules/customer/checkout.jsx"),
-    route("orders", "route-modules/customer/orders.jsx"),
-    route("orders/:orderNumber", "route-modules/customer/order-detail.jsx"),
-    route("invoices", "route-modules/customer/invoices.jsx"),
-    route("invoices/:invoiceNumber", "route-modules/customer/invoice-detail.jsx"),
-    route("quotations", "route-modules/customer/quotations.jsx"),
-    route("quotations/new", "route-modules/customer/quotation-new.jsx"),
-    route("quotations/:quotationNumber", "route-modules/customer/quotation-detail.jsx"),
+    layout("route-modules/customer/customer-layout.jsx", [
+      route("account", "route-modules/customer/account-overview.jsx"),
+      route("products", "route-modules/storefront/products.jsx"),
+      route("products/*", "route-modules/storefront/product-detail.jsx"),
+      route("cart", "route-modules/storefront/cart.jsx"),
+      route("orders", "route-modules/customer/orders.jsx"),
+      route("orders/:orderNumber", "route-modules/customer/order-detail.jsx"),
+      route("invoices", "route-modules/customer/invoices.jsx"),
+      route("invoices/:invoiceNumber", "route-modules/customer/invoice-detail.jsx"),
+      route("quotations", "route-modules/customer/quotations.jsx"),
+      route("quotations/new", "route-modules/customer/quotation-new.jsx"),
+      route("quotations/:quotationNumber", "route-modules/customer/quotation-detail.jsx"),
+      route("account/security", "route-modules/customer/account-security.jsx"),
+    ]),
     route("signin", "route-modules/auth/signin.jsx"),
     route("register", "route-modules/auth/register.jsx"),
     route("forgot-password", "route-modules/auth/forgot-password.jsx"),
@@ -25,7 +29,6 @@ export default [
     }),
     route("confirm-email-change/:token", "route-modules/auth/confirm-email-change.jsx"),
     route("reactivate", "route-modules/auth/reactivate.jsx"),
-    route("account/security", "route-modules/customer/account-security.jsx"),
     route("admin", "route-modules/admin/admin-layout.jsx", [
       index("route-modules/admin/dashboard.jsx"),
       route("products", "route-modules/admin/products.jsx"),

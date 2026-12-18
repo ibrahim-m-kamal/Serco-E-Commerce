@@ -7,11 +7,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { AppProviders } from "../../src/app/providers.jsx";
 import { createQueryClient } from "../../src/app/queryClient.js";
+import CustomerLayout from "../../src/route-modules/customer/customer-layout.jsx";
 import InvoiceDetailRoute, {
   PDF_OBJECT_URL_REVOKE_DELAY_MS,
 } from "../../src/route-modules/customer/invoice-detail.jsx";
 import InvoicesListRoute from "../../src/route-modules/customer/invoices.jsx";
-import LanguageLayout from "../../src/route-modules/language-layout.jsx";
 import { clearAccessToken } from "../../src/services/tokenStore.js";
 
 const server = setupServer(
@@ -134,19 +134,24 @@ function renderInvoicesApp({
         <AppProviders locale={locale} queryClient={client}>
           <Routes>
             {withLayout ? (
-              <Route path="/:lang" element={<LanguageLayout />}>
-                <Route path="invoices" element={<InvoicesListRoute />} />
-                <Route path="invoices/:invoiceNumber" element={<InvoiceDetailRoute />} />
+              <>
+                <Route path="/:lang" element={<CustomerLayout />}>
+                  <Route path="invoices" element={<InvoicesListRoute />} />
+                  <Route path="invoices/:invoiceNumber" element={<InvoiceDetailRoute />} />
+                  <Route
+                    path="orders/:orderNumber"
+                    element={<div data-testid="order-detail-stub">Order Detail Page</div>}
+                  />
+                </Route>
                 <Route
-                  path="orders/:orderNumber"
-                  element={<div data-testid="order-detail-stub">Order Detail Page</div>}
+                  path="/:lang/signin"
+                  element={<div data-testid="signin-page">Sign In</div>}
                 />
-                <Route path="signin" element={<div data-testid="signin-page">Sign In</div>} />
                 <Route
-                  path="forbidden"
+                  path="/:lang/forbidden"
                   element={<div data-testid="forbidden-page">Forbidden</div>}
                 />
-              </Route>
+              </>
             ) : (
               <>
                 <Route path="/:lang/invoices" element={<InvoicesListRoute />} />
@@ -292,7 +297,7 @@ describe("WP-F05-3: Customer Invoices List (/:lang/invoices)", () => {
     setupAnonymousAuthHandlers();
     const guestList = renderInvoicesApp({ initialEntries: ["/en/invoices"], withLayout: true });
     expect(await screen.findByTestId("signin-page")).toBeInTheDocument();
-    expect(screen.queryByTestId("nav-invoices-link")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("customer-nav-invoices")).not.toBeInTheDocument();
     guestList.unmount();
 
     // 2. Guest visiting /en/invoices/:invoiceNumber -> redirect to /en/signin
@@ -305,7 +310,7 @@ describe("WP-F05-3: Customer Invoices List (/:lang/invoices)", () => {
     setupAuthHandlers(ADMIN_ACCOUNT);
     const adminList = renderInvoicesApp({ initialEntries: ["/en/invoices"], withLayout: true });
     expect(await screen.findByTestId("forbidden-page")).toBeInTheDocument();
-    expect(screen.queryByTestId("nav-invoices-link")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("customer-nav-invoices")).not.toBeInTheDocument();
     adminList.unmount();
 
     // 4. ADMIN visiting /en/invoices/:invoiceNumber -> redirect to /en/forbidden
@@ -313,7 +318,7 @@ describe("WP-F05-3: Customer Invoices List (/:lang/invoices)", () => {
     expect(await screen.findByTestId("forbidden-page")).toBeInTheDocument();
     adminDetail.unmount();
 
-    // 5. CUSTOMER sees nav-invoices-link in LanguageLayout
+    // 5. CUSTOMER sees customer-nav-invoices in CustomerLayout Sidebar
     server.resetHandlers();
     setupAuthHandlers(CUSTOMER_ACCOUNT);
     server.use(
@@ -323,7 +328,9 @@ describe("WP-F05-3: Customer Invoices List (/:lang/invoices)", () => {
     );
     const customerView = renderInvoicesApp({ initialEntries: ["/en/invoices"], withLayout: true });
     expect(await screen.findByTestId("invoice-row-TH-INV-2026-000001")).toBeInTheDocument();
-    expect(screen.getByTestId("nav-invoices-link")).toHaveAttribute("href", "/en/invoices");
+    expect(screen.getByTestId("customer-layout")).toBeInTheDocument();
+    expect(screen.getByTestId("customer-sidebar")).toBeInTheDocument();
+    expect(screen.getByTestId("customer-nav-invoices")).toHaveAttribute("href", "/en/invoices");
     customerView.unmount();
   });
 

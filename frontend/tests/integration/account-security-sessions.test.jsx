@@ -20,9 +20,7 @@ const DEFAULT_EMPTY_CART = {
   lines: [],
 };
 
-const server = setupServer(
-  http.get("/api/v1/cart/", () => HttpResponse.json(DEFAULT_EMPTY_CART))
-);
+const server = setupServer(http.get("/api/v1/cart/", () => HttpResponse.json(DEFAULT_EMPTY_CART)));
 
 const AUTH_ACCOUNT = {
   id: "u-100",
@@ -109,11 +107,12 @@ describe("WP-F02 FE-01: Account Security Session Management", () => {
       await waitFor(() => {
         expect(sessionsStarted).toBe(true);
       });
-      expect(await screen.findByText("Loading...")).toBeInTheDocument();
+      expect(await screen.findByLabelText("Loading table")).toBeInTheDocument();
       expect(typeof resolveSessions).toBe("function");
       resolveSessions();
 
       expect(await screen.findByText("Chrome on Windows")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Loading table")).not.toBeInTheDocument();
       expect(screen.getByText("Current device")).toBeInTheDocument();
       expect(screen.getByText("Safari on iPhone")).toBeInTheDocument();
       expect(screen.getAllByRole("button", { name: "Revoke" })).toHaveLength(1);

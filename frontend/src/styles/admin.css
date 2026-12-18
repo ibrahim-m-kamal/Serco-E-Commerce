@@ -1,27 +1,28 @@
-/* Admin dashboard layout & component styles (WP-F06..WP-F08) */
+/* Admin dashboard layout & component styles (WP-F06..WP-F08 + Phase 4.2 tokens) */
 .th-admin-shell {
   display: grid;
   grid-template-columns: 240px minmax(0, 1fr);
-  gap: 1.5rem;
+  gap: var(--th-space-6);
   align-items: start;
 }
 
 .th-admin-sidebar {
-  background-color: var(--th-surface, #ffffff);
-  border: 1px solid var(--th-border, #dee2e6);
-  border-radius: 0.75rem;
-  padding: 1rem;
+  background-color: var(--th-color-surface);
+  border: 1px solid var(--th-color-border);
+  border-radius: var(--th-radius-lg);
+  box-shadow: var(--th-shadow-sm);
+  padding: var(--th-space-4);
   position: sticky;
-  top: 1rem;
+  top: var(--th-space-4);
 }
 
 .th-admin-nav-link {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--th-space-2);
   padding: 0.55rem 0.75rem;
-  border-radius: 0.5rem;
-  color: var(--th-text-secondary, #495057);
+  border-radius: var(--th-radius-md);
+  color: var(--th-color-text-muted);
   text-decoration: none;
   font-weight: 500;
   transition:
@@ -30,25 +31,27 @@
 }
 
 .th-admin-nav-link:hover {
-  background-color: rgba(13, 110, 253, 0.08);
-  color: var(--th-color-primary, #0d6efd);
+  background-color: var(--th-blue-50);
+  color: var(--th-color-primary);
 }
 
 .th-admin-nav-link.active {
-  background-color: var(--th-color-primary, #0d6efd);
-  color: #ffffff;
+  background-color: var(--th-color-primary);
+  color: var(--th-neutral-0);
+  border-inline-start: 3px solid var(--th-brand-yellow);
 }
 
 .th-admin-panel {
-  border-inline-start: 3px solid var(--th-color-primary, #0d6efd);
-  padding-inline-start: 1rem;
+  border-inline-start: 3px solid var(--th-color-primary);
+  padding-inline-start: var(--th-space-4);
 }
 
 .th-admin-kpi-card {
-  border: 1px solid var(--th-border, #dee2e6);
-  border-radius: 0.75rem;
-  background-color: var(--th-surface, #ffffff);
-  padding: 1.25rem;
+  border: 1px solid var(--th-color-border);
+  border-radius: var(--th-radius-lg);
+  background-color: var(--th-color-surface);
+  box-shadow: var(--th-shadow-sm);
+  padding: var(--th-space-5);
   height: 100%;
 }
 
@@ -56,8 +59,8 @@
   width: 72px;
   height: 72px;
   object-fit: cover;
-  border-radius: 0.5rem;
-  border: 1px solid var(--th-border, #dee2e6);
+  border-radius: var(--th-radius-md);
+  border: 1px solid var(--th-color-border);
 }
 
 @media (max-width: 991.98px) {

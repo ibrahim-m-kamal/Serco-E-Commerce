@@ -13,6 +13,19 @@ export function useFieldDescriptionIds({ hasHelp = false, hasError = false } = {
   };
 }
 
+export function RequiredFieldAsterisk({ title }) {
+  return (
+    <span
+      className="th-required-mark"
+      title={title || undefined}
+      aria-hidden="true"
+      data-testid="required-field-asterisk"
+    >
+      *
+    </span>
+  );
+}
+
 export function FormField({
   id,
   label,
@@ -21,18 +34,15 @@ export function FormField({
   helpId,
   errorId,
   required = false,
+  requiredTooltipText,
   children,
 }) {
   return (
-    <Form.Group className="mb-3" controlId={id}>
+    <Form.Group className="th-form-field" controlId={id}>
       {label && (
         <Form.Label className="th-field-label">
-          {label}
-          {required && (
-            <span className="text-danger ms-1" aria-hidden="true">
-              *
-            </span>
-          )}
+          <span>{label}</span>
+          {required && <RequiredFieldAsterisk title={requiredTooltipText} />}
         </Form.Label>
       )}
       {children}

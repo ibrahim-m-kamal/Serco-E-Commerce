@@ -46,7 +46,7 @@ def _seed_store_and_product(sku: str = "HZ-WP10-01", stock: int = 20) -> tuple[P
         StoreSetting.objects.create(
             vat_rate=Decimal("0.1400"),
             shipping_fee=Decimal("50.00"),
-            currency="EGP",
+            currency="USD",
             default_language_code="ar",
             reservation_window_hours=48,
             seller_legal_name="Serco Trading LLC",
@@ -60,7 +60,7 @@ def _seed_store_and_product(sku: str = "HZ-WP10-01", stock: int = 20) -> tuple[P
         defaults={
             "category": cat,
             "price": Decimal("100.00"),
-            "currency": "EGP",
+            "currency": "USD",
             "is_active": True,
         },
     )
@@ -176,7 +176,7 @@ def test_payment_and_refund_db_check_constraints():
                 method=PaymentMethod.SIMULATED_CARD,
                 status=PaymentAttemptStatus.COMPLETED,
                 amount=Decimal("0.00"),
-                currency="EGP",
+                currency="USD",
                 paid_at=datetime.now(dt_timezone.utc),
             )
 
@@ -187,7 +187,7 @@ def test_payment_and_refund_db_check_constraints():
                 method=PaymentMethod.SIMULATED_CARD,
                 status=PaymentAttemptStatus.COMPLETED,
                 amount=Decimal("100.00"),
-                currency="EGP",
+                currency="USD",
                 paid_at=None,
             )
 
@@ -205,7 +205,7 @@ def test_payment_and_refund_db_check_constraints():
                 refund_number="TH-RFD-2026-999001",
                 payment=pay,
                 amount=Decimal("10.00"),
-                currency="EGP",
+                currency="USD",
                 status=RefundStatus.FAILED,
                 failure_reason=None,
             )
@@ -216,7 +216,7 @@ def test_payment_and_refund_db_check_constraints():
                 refund_number="TH-RFD-2026-999002",
                 payment=pay,
                 amount=Decimal("10.00"),
-                currency="EGP",
+                currency="USD",
                 status=RefundStatus.COMPLETED,
                 completed_at=None,
                 processed_by=None,
@@ -482,7 +482,7 @@ def test_admin_dashboard_summary_api_069_cairo_month_boundaries():
     assert resp.status_code == 200
     body = resp.json()
     assert body["low_stock_products"] >= 1
-    assert body["revenue_current_month"]["currency"] == "EGP"
+    assert body["revenue_current_month"]["currency"] == "USD"
     assert body["revenue_current_month"]["gross_paid"] == f"{order.total:.2f}"
     assert body["revenue_current_month"]["refunded"] == "78.00"
     assert body["revenue_current_month"]["net"] == f"{(order.total - Decimal('78.00')):.2f}"
@@ -553,29 +553,21 @@ def test_pg_concurrent_refund_completions_respect_balance():
         actor=admin,
         is_admin=True,
     )
-    rfd_a, _ = request_refund(
-        payment_id=payment.pk,
-        amount=Decimal("200.00"),
-        reason="A",
-        idempotency_key="race-a",
-        actor=admin,
-    )
-    rfd_b, _ = request_refund(
-        payment_id=payment.pk,
-        amount=Decimal("200.00"),
-        reason="B",
-        idempotency_key="race-b",
-        actor=admin,
-    )
-
     barrier = threading.Barrier(2)
     results: list[Any] = []
     lock = threading.Lock()
 
-    def worker(rfd_num: str) -> None:
+    def worker(idem_key: str, reason: str) -> None:
         try:
             barrier.wait(timeout=10)
-            r = process_refund(refund_number=rfd_num, decision="COMPLETE", actor=admin)
+            r, _ = request_refund(
+                payment_id=payment.pk,
+                amount=Decimal("200.00"),
+                reason=reason,
+                idempotency_key=idem_key,
+                actor=admin,
+            )
+            r = process_refund(refund_number=r.refund_number, decision="COMPLETE", actor=admin)
             with lock:
                 results.append(("OK", r.refund_number))
         except ToolHubDomainError as exc:
@@ -584,8 +576,8 @@ def test_pg_concurrent_refund_completions_respect_balance():
         finally:
             connections.close_all()
 
-    t1 = threading.Thread(target=worker, args=(rfd_a.refund_number,))
-    t2 = threading.Thread(target=worker, args=(rfd_b.refund_number,))
+    t1 = threading.Thread(target=worker, args=("race-a", "A"))
+    t2 = threading.Thread(target=worker, args=("race-b", "B"))
     t1.start()
     t2.start()
     t1.join(timeout=15)

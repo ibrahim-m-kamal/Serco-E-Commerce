@@ -1,7 +1,8 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMemo, useState } from "react";
 import { Alert } from "react-bootstrap";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
+import { Link } from "react-router";
 import { z } from "zod";
 
 import { AppButton } from "../../components/ui/AppButton.jsx";
@@ -12,7 +13,7 @@ import { buildPageMeta } from "../../utils/seo.js";
 
 function createForgotSchema(t) {
   return z.object({
-    email: z.string().email(t("auth.validation.invalidEmail")),
+    email: z.string().trim().min(1, "").email(t("auth.validation.invalidEmail")),
   });
 }
 
@@ -21,7 +22,7 @@ export function meta({ params }) {
 }
 
 export default function ForgotPasswordRoute() {
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
   const [submitted, setSubmitted] = useState(false);
   const [serverError, setServerError] = useState(null);
 
@@ -29,8 +30,16 @@ export default function ForgotPasswordRoute() {
   const {
     register,
     handleSubmit,
-    formState: { errors, isSubmitting },
-  } = useForm({ resolver: zodResolver(forgotSchema), defaultValues: { email: "" } });
+    control,
+    formState: { errors, isSubmitting, isValid },
+  } = useForm({
+    resolver: zodResolver(forgotSchema),
+    mode: "onChange",
+    defaultValues: { email: "" },
+  });
+
+  const emailValue = useWatch({ control, name: "email" });
+  const isEmailEmpty = !emailValue?.trim();
 
   async function onSubmit({ email }) {
     setServerError(null);
@@ -43,9 +52,23 @@ export default function ForgotPasswordRoute() {
   }
 
   return (
-    <section className="mx-auto" style={{ maxWidth: 460 }}>
-      <div className="th-card">
-        <h1 className="h4 mb-4">{t("auth.forgotPasswordTitle")}</h1>
+    <section className="th-auth-shell" aria-labelledby="forgot-heading">
+      <div className="th-auth-card">
+        <div className="th-auth-header">
+          <img
+            src="/images/Hazet-Logo.png"
+            alt={t("brand.name")}
+            className="th-brand-logo-img mb-3"
+          />
+          <div>
+            <span className="th-auth-eyebrow">{t("brand.name")}</span>
+          </div>
+          <h1 id="forgot-heading" className="th-auth-title">
+            {t("auth.forgotPasswordTitle")}
+          </h1>
+          <p className="th-auth-subtitle">{t("auth.forgotPasswordSubtitle")}</p>
+        </div>
+
         {submitted ? (
           <Alert variant="info" role="status">
             {t("auth.forgotNeutralSuccess")}
@@ -62,16 +85,31 @@ export default function ForgotPasswordRoute() {
                 id="forgot-email"
                 type="email"
                 label={t("auth.email")}
-                error={errors.email?.message}
+                autoComplete="email"
+                error={!isEmailEmpty ? errors.email?.message : undefined}
                 required
+                showRequiredTooltip={isEmailEmpty}
+                requiredTooltipText={t("common.fieldRequiredTooltip")}
                 {...register("email")}
               />
-              <AppButton type="submit" className="w-100" loading={isSubmitting}>
+              <AppButton
+                type="submit"
+                className="w-100"
+                loading={isSubmitting}
+                disabled={!isValid || isSubmitting}
+                loadingLabel={t("common.loading")}
+              >
                 {t("auth.forgotPasswordTitle")}
               </AppButton>
             </form>
           </>
         )}
+
+        <div className="th-auth-footer text-center">
+          <Link to={`/${locale}/signin`} className="th-auth-link small">
+            {t("auth.backToSignIn")}
+          </Link>
+        </div>
       </div>
     </section>
   );

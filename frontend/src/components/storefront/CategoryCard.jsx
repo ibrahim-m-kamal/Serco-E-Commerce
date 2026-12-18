@@ -1,3 +1,4 @@
+import { FiArrowRight } from "react-icons/fi";
 import { Link } from "react-router";
 
 export function CategoryCard({ category, locale = "ar", active = false }) {
@@ -8,16 +9,21 @@ export function CategoryCard({ category, locale = "ar", active = false }) {
   return (
     <Link
       to={href}
-      className={`th-card d-block h-100 text-decoration-none p-3 ${
-        active ? "border-primary border-2" : ""
+      className={`th-category-card d-flex flex-column justify-content-between h-100 text-decoration-none ${
+        active ? "th-category-card--active" : ""
       }`}
       aria-current={active ? "page" : undefined}
       data-testid="category-card"
     >
-      <h3 className="h6 text-dark mb-1 text-break">{category.name}</h3>
-      {category.description && (
-        <p className="small text-muted mb-0 text-break">{category.description}</p>
-      )}
+      <div>
+        <h3 className="th-category-card__title text-break">{category.name}</h3>
+        {category.description && (
+          <p className="th-category-card__desc text-break mb-0">{category.description}</p>
+        )}
+      </div>
+      <span className="th-category-card__arrow" aria-hidden="true">
+        <FiArrowRight size={15} />
+      </span>
     </Link>
   );
 }

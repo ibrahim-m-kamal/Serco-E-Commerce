@@ -26,7 +26,7 @@ describe("Localization, SEO, and formatting utilities", () => {
   });
 
   it("translates keys with English fallback", () => {
-    expect(translate("ar", "brand.name")).toBe("ToolHub");
+    expect(translate("ar", "brand.name")).toBe("HAZET");
     expect(translate("en", "nav.home")).toBe("Home");
     expect(translate("ar", "missing.key")).toBe("missing.key");
   });

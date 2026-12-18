@@ -1,5 +1,347 @@
-/* Customer account & checkout layout tokens (populated in WP-F04/WP-F05) */
+/* ============================================================================
+ * HAZET Customer Portal — Enterprise SaaS Dashboard Shell & Refined Typography
+ * Logical CSS properties throughout for automatic LTR/RTL support.
+ * ============================================================================ */
+
+.th-portal-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--th-color-bg);
+  color: var(--th-color-text);
+}
+
+/* Dedicated Customer Portal Top Navbar */
+.th-portal-topbar {
+  position: sticky;
+  top: 0;
+  z-index: var(--th-z-sticky);
+  background-color: var(--th-color-surface);
+  border-block-start: 3px solid var(--th-brand-blue);
+  border-block-end: 1px solid var(--th-color-border);
+}
+
+.th-portal-topbar__inner {
+  min-height: 54px;
+  padding-inline: clamp(0.9rem, 2.2vw, 1.5rem);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.th-portal-topbar__title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--th-color-text);
+  border-inline-start: 2px solid var(--th-brand-yellow);
+  padding-inline-start: 0.6rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Body Grid: Permanent Desktop Sidebar + Main Content Column (No Footer) */
+.th-portal-body {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  min-height: calc(100vh - 58px);
+}
+
+.th-portal-sidebar {
+  background-color: var(--th-color-surface);
+  border-inline-end: 1px solid var(--th-color-border);
+  padding: 1rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 58px;
+  height: calc(100vh - 58px);
+  overflow-y: auto;
+}
+
+.th-portal-content-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.th-customer-main {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 1180px;
+  margin-inline: auto;
+  padding: clamp(1rem, 2.4vw, 1.65rem);
+  min-width: 0;
+  font-size: 0.875rem;
+}
+
+/* Restrained Enterprise Typography inside Customer Portal */
+.th-customer-main h1,
+.th-customer-main .h1,
+.th-customer-main .h2,
+.th-customer-main .h3 {
+  font-size: 1.4rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.th-customer-main h2,
+.th-customer-main .h4,
+.th-customer-main .h5 {
+  font-size: 1.02rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+/* Sidebar Identity, Groups & Utility Controls */
+.th-customer-identity {
+  padding-block-end: 0.75rem;
+  margin-block-end: 0.75rem;
+  border-block-end: 1px solid var(--th-color-border);
+}
+
+.th-customer-identity__name {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--th-color-text);
+  margin-block-end: 0.1rem;
+  overflow-wrap: anywhere;
+}
+
+.th-customer-identity__email {
+  font-size: 0.75rem;
+  color: var(--th-color-text-muted);
+  margin-block-end: 0;
+  overflow-wrap: anywhere;
+}
+
+.th-customer-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.th-customer-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.th-customer-nav-group__label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--th-color-text-muted);
+  padding-inline: 0.65rem;
+  margin-block-end: 0.15rem;
+}
+
+.th-customer-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.48rem 0.65rem;
+  border-radius: var(--th-radius-sm);
+  border-inline-start: 3px solid transparent;
+  color: var(--th-color-text-muted);
+  text-decoration: none;
+  font-size: 0.84rem;
+  font-weight: 600;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.th-customer-nav-link:hover,
+.th-customer-nav-link:focus-visible {
+  background-color: var(--th-blue-50);
+  color: var(--th-color-primary);
+}
+
+.th-customer-nav-link.active {
+  background-color: var(--th-blue-50);
+  color: var(--th-color-primary);
+  border-inline-start-color: var(--th-brand-blue);
+}
+
+[data-theme="dark"] .th-customer-nav-link:hover,
+[data-theme="dark"] .th-customer-nav-link.active {
+  background-color: rgba(255, 204, 0, 0.1);
+  color: #ffffff;
+  border-inline-start-color: var(--th-brand-yellow);
+}
+
+.th-customer-nav-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background-color: var(--th-brand-blue);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .th-customer-nav-badge {
+  background-color: var(--th-brand-yellow);
+  color: var(--th-charcoal);
+}
+
+.th-customer-sidebar__utilities {
+  margin-block-start: auto;
+  padding-block-start: 0.9rem;
+  border-block-start: 1px solid var(--th-color-border);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* Hybrid Dashboard Content Panels */
 .th-customer-panel {
-  padding-inline: 1rem;
-  padding-block: 1rem;
+  background-color: var(--th-color-surface);
+  border: 1px solid var(--th-color-border);
+  border-radius: var(--th-radius-sm);
+  padding: clamp(0.95rem, 2vw, 1.25rem);
+  margin-block-end: 1rem;
+}
+
+.th-customer-panel--accent {
+  border-block-start: 3px solid var(--th-brand-blue);
+}
+
+[data-theme="dark"] .th-customer-panel--accent {
+  border-block-start-color: var(--th-brand-yellow);
+}
+
+.th-customer-section-title {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--th-color-text);
+  margin-block-end: 0.65rem;
+}
+
+.th-customer-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.9rem;
+  margin-block-end: 1rem;
+}
+
+.th-customer-summary-card {
+  background-color: var(--th-color-surface);
+  border: 1px solid var(--th-color-border);
+  border-inline-start: 3px solid var(--th-brand-blue);
+  border-radius: var(--th-radius-sm);
+  padding: 0.85rem 1rem;
+}
+
+[data-theme="dark"] .th-customer-summary-card {
+  border-inline-start-color: var(--th-brand-yellow);
+}
+
+.th-customer-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Clear, Distinguishable Filter & Form Controls (Phase 4) */
+.th-customer-main .form-select,
+.th-customer-main .form-control {
+  background-color: var(--th-color-surface);
+  color: var(--th-color-text);
+  border: 1px solid var(--th-color-border-strong, #cbd5e1);
+  font-size: 0.85rem;
+  min-height: 38px;
+}
+
+[data-theme="dark"] .th-customer-main .form-select,
+[data-theme="dark"] .th-customer-main .form-control {
+  background-color: #162235;
+  border-color: rgba(148, 163, 184, 0.35);
+  color: #f8fafc;
+}
+
+.th-customer-main .form-select:focus,
+.th-customer-main .form-control:focus {
+  border-color: var(--th-brand-blue);
+  box-shadow: var(--th-focus-ring);
+}
+
+/* Unified HAZET Table & Card Styling */
+.th-customer-main .th-card {
+  border: 1px solid var(--th-color-border);
+  border-block-start: 3px solid var(--th-brand-blue);
+  border-radius: var(--th-radius-sm);
+  background-color: var(--th-color-surface);
+  padding: clamp(0.95rem, 2vw, 1.35rem);
+}
+
+[data-theme="dark"] .th-customer-main .th-card {
+  border-block-start-color: var(--th-brand-yellow);
+}
+
+.th-customer-main .table {
+  --bs-table-bg: transparent;
+  --bs-table-color: var(--th-color-text);
+  --bs-table-border-color: var(--th-color-border);
+  font-size: 0.84rem;
+}
+
+.th-customer-main .table thead th {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--th-color-text-muted);
+  border-block-end-width: 2px;
+}
+
+/* Centered Account Security & Sessions Layout (Phase 6) */
+.th-security-shell {
+  max-width: 700px;
+  margin-inline: auto;
+}
+
+.th-security-card {
+  background-color: var(--th-color-surface);
+  border: 1px solid var(--th-color-border);
+  border-block-start: 3px solid var(--th-brand-blue);
+  border-radius: var(--th-radius-sm);
+  overflow: hidden;
+}
+
+[data-theme="dark"] .th-security-card {
+  border-block-start-color: var(--th-brand-yellow);
+}
+
+.th-security-section {
+  padding: clamp(1rem, 2.5vw, 1.5rem);
+}
+
+.th-security-section + .th-security-section {
+  border-block-start: 1px solid var(--th-color-border);
+}
+
+@media (max-width: 991.98px) {
+  .th-portal-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .th-portal-sidebar {
+    display: none;
+  }
+
+  .th-portal-topbar__title {
+    font-size: 0.82rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .th-customer-nav-link {
+    transition: none;
+  }
 }

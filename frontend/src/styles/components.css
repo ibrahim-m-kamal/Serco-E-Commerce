@@ -2,13 +2,14 @@
   background-color: var(--th-color-surface);
   border: 1px solid var(--th-color-border);
   border-radius: var(--th-radius-md);
-  padding-inline: 1rem;
-  padding-block: 1rem;
+  box-shadow: var(--th-shadow-sm);
+  padding-inline: var(--th-space-4);
+  padding-block: var(--th-space-4);
 }
 
 .th-empty-state,
 .th-error-state {
-  padding-inline: 1.5rem;
+  padding-inline: var(--th-space-6);
   padding-block: 2.5rem;
   text-align: center;
   border: 1px dashed var(--th-color-border);
@@ -23,5 +24,148 @@
 }
 
 .th-inline-gap {
-  margin-inline-end: 0.5rem;
+  margin-inline-end: var(--th-space-2);
+}
+
+/* HAZET-Derived Semantic Status Badges (WCAG 2.2 AA) */
+.th-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: var(--th-text-xs);
+  font-weight: 600;
+  padding-inline: 0.55rem;
+  padding-block: 0.25rem;
+  border-radius: var(--th-radius-sm);
+  border: 1px solid transparent;
+  line-height: 1.2;
+}
+
+.th-status-badge--success {
+  background-color: var(--th-color-success-bg);
+  color: var(--th-color-success);
+  border-color: var(--th-color-success-border);
+}
+
+.th-status-badge--warning {
+  background-color: var(--th-color-warning-bg);
+  color: var(--th-color-warning);
+  border-color: var(--th-color-warning-border);
+}
+
+.th-status-badge--danger {
+  background-color: var(--th-color-danger-bg);
+  color: var(--th-color-danger);
+  border-color: var(--th-color-danger-border);
+}
+
+.th-status-badge--info {
+  background-color: var(--th-color-info-bg);
+  color: var(--th-color-info);
+  border-color: var(--th-color-info-border);
+}
+
+.th-status-badge--neutral {
+  background-color: var(--th-neutral-100);
+  color: var(--th-neutral-700);
+  border-color: var(--th-neutral-300);
+}
+
+/* Shared Phase 4.2 Components: PageHeader, StatCard, FilterBar */
+.th-page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--th-space-4);
+  padding-block-end: var(--th-space-4);
+  border-block-end: 1px solid var(--th-color-border);
+}
+
+.th-page-header__title {
+  color: var(--th-brand-blue);
+  font-size: var(--th-text-2xl);
+  font-weight: 700;
+  line-height: var(--th-leading-tight);
+  margin: 0;
+}
+
+.th-page-header__description {
+  color: var(--th-color-text-muted);
+  font-size: var(--th-text-sm);
+  margin-block: var(--th-space-1) 0;
+}
+
+.th-stat-card {
+  background-color: var(--th-color-surface);
+  border: 1px solid var(--th-color-border);
+  border-inline-start: 4px solid var(--th-brand-blue);
+  border-radius: var(--th-radius-md);
+  box-shadow: var(--th-shadow-sm);
+  padding: var(--th-space-5);
+  height: 100%;
+}
+
+.th-stat-card--accent {
+  border-inline-start-color: var(--th-brand-yellow);
+}
+
+.th-stat-card__label {
+  color: var(--th-color-text-muted);
+  font-size: var(--th-text-sm);
+  font-weight: 500;
+  margin-block-end: var(--th-space-2);
+}
+
+.th-stat-card__value {
+  color: var(--th-brand-blue);
+  font-size: var(--th-text-2xl);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: var(--th-leading-tight);
+}
+
+.th-filter-bar {
+  background-color: var(--th-color-surface);
+  border: 1px solid var(--th-color-border);
+  border-radius: var(--th-radius-md);
+  box-shadow: var(--th-shadow-sm);
+  padding: var(--th-space-4);
+}
+
+/* Reusable Navigation Drawer Foundation (Customer & Admin) */
+.th-nav-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(0, 31, 63, 0.45);
+  z-index: var(--th-z-drawer-backdrop);
+}
+
+.th-nav-drawer {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: min(320px, 85vw);
+  background-color: var(--th-color-surface);
+  border-inline-end: 1px solid var(--th-color-border);
+  box-shadow: var(--th-shadow-md);
+  z-index: var(--th-z-drawer);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.th-nav-drawer__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--th-space-4);
+  background-color: var(--th-brand-blue);
+  color: var(--th-neutral-0);
+  border-block-end: 3px solid var(--th-brand-yellow);
+}
+
+.th-nav-drawer__body {
+  padding: var(--th-space-4);
+  flex: 1 1 auto;
 }

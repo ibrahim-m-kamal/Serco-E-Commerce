@@ -10,7 +10,7 @@ import { createQueryClient } from "../../src/app/queryClient.js";
 import QuotationDetailRoute from "../../src/route-modules/customer/quotation-detail.jsx";
 import QuotationNewRoute from "../../src/route-modules/customer/quotation-new.jsx";
 import QuotationsListRoute from "../../src/route-modules/customer/quotations.jsx";
-import LanguageLayout from "../../src/route-modules/language-layout.jsx";
+import CustomerLayout from "../../src/route-modules/customer/customer-layout.jsx";
 import { clearAccessToken } from "../../src/services/tokenStore.js";
 
 const DEFAULT_EMPTY_CART = {
@@ -132,7 +132,7 @@ function renderApp(
     <MemoryRouter initialEntries={[initialEntry]}>
       <AppProviders locale={locale} queryClient={queryClient}>
         <Routes>
-          <Route path="/:lang" element={<LanguageLayout />}>
+          <Route path="/:lang" element={<CustomerLayout />}>
             <Route path="quotations" element={<QuotationsListRoute />} />
             <Route path="quotations/new" element={<QuotationNewRoute />} />
             <Route path="quotations/:quotationNumber" element={<QuotationDetailRoute />} />
@@ -140,9 +140,12 @@ function renderApp(
               path="orders/:orderNumber"
               element={<div data-testid="order-detail-stub">Order Detail Stub</div>}
             />
-            <Route path="signin" element={<div data-testid="signin-stub">Sign In</div>} />
-            <Route path="forbidden" element={<div data-testid="forbidden-stub">Forbidden</div>} />
           </Route>
+          <Route path="/:lang/signin" element={<div data-testid="signin-stub">Sign In</div>} />
+          <Route
+            path="/:lang/forbidden"
+            element={<div data-testid="forbidden-stub">Forbidden</div>}
+          />
         </Routes>
       </AppProviders>
     </MemoryRouter>
@@ -188,7 +191,7 @@ describe("WP-F05-4: Authorization, Eligibility & Navigation Visibility", () => {
       ],
     });
     const { unmount } = renderApp("/en/quotations");
-    expect(await screen.findByTestId("nav-quotations-link")).toBeInTheDocument();
+    expect(await screen.findByTestId("customer-nav-quotations")).toBeInTheDocument();
     expect(await screen.findByTestId("new-quotation-button")).toBeInTheDocument();
     unmount();
 
@@ -202,7 +205,7 @@ describe("WP-F05-4: Authorization, Eligibility & Navigation Visibility", () => {
     });
     const { unmount: unmount2 } = renderApp("/en/quotations");
     expect(await screen.findByTestId("quotations-eligibility-alert")).toBeInTheDocument();
-    expect(screen.queryByTestId("nav-quotations-link")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("customer-nav-quotations")).not.toBeInTheDocument();
     expect(screen.queryByTestId("new-quotation-button")).not.toBeInTheDocument();
     unmount2();
 
@@ -210,7 +213,7 @@ describe("WP-F05-4: Authorization, Eligibility & Navigation Visibility", () => {
     renderApp("/en/quotations/new");
     expect(await screen.findByTestId("quotation-new-ineligible")).toBeInTheDocument();
     expect(screen.queryByTestId("quotation-create-form")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("nav-quotations-link")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("customer-nav-quotations")).not.toBeInTheDocument();
   });
 
   it("does not prematurely render New Quotation or Convert actions while eligibility is loading", async () => {
@@ -315,7 +318,7 @@ describe("WP-F05-4: Quotations List (/:lang/quotations)", () => {
     renderApp("/ar/quotations", "ar");
     expect(await screen.findByText("عروض أسعار الشركات (RFQ)")).toBeInTheDocument();
     expect(await screen.findByTestId("quotation-row-TH-RFQ-2026-000001")).toBeInTheDocument();
-    expect(await screen.findByTestId("nav-quotations-link")).toBeInTheDocument();
+    expect(await screen.findByTestId("customer-nav-quotations")).toBeInTheDocument();
     expect(document.documentElement.getAttribute("dir")).toBe("rtl");
   });
 });
@@ -572,7 +575,7 @@ describe("WP-F05-4: Quotation Detail, Convert & Cancel (/:lang/quotations/:quota
       ],
     });
     const { unmount } = renderApp("/en/quotations", "en", sharedClient);
-    expect(await screen.findByTestId("nav-quotations-link")).toBeInTheDocument();
+    expect(await screen.findByTestId("customer-nav-quotations")).toBeInTheDocument();
     unmount();
 
     // Switch to a different user (INDIVIDUAL) sharing the same QueryClient
@@ -588,7 +591,7 @@ describe("WP-F05-4: Quotation Detail, Convert & Cancel (/:lang/quotations/:quota
     });
     const { unmount: unmount2 } = renderApp("/en/quotations", "en", sharedClient);
     expect(await screen.findByTestId("quotations-eligibility-alert")).toBeInTheDocument();
-    expect(screen.queryByTestId("nav-quotations-link")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("customer-nav-quotations")).not.toBeInTheDocument();
     unmount2();
 
     // BUSINESS + REJECTED is also ineligible
@@ -599,7 +602,7 @@ describe("WP-F05-4: Quotation Detail, Convert & Cancel (/:lang/quotations/:quota
     });
     renderApp("/en/quotations/new", "en", sharedClient);
     expect(await screen.findByTestId("quotation-new-ineligible")).toBeInTheDocument();
-    expect(screen.queryByTestId("nav-quotations-link")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("customer-nav-quotations")).not.toBeInTheDocument();
   });
 
   it("does not flash stale debounced search results when input changes from HAZ -> HA -> HAB", async () => {

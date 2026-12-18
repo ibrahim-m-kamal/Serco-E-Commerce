@@ -52,7 +52,7 @@ def _setup_confirmed_invoice():
 
     cat = Category.objects.create(is_active=True)
     prod = Product.objects.create(
-        sku="HAZET-600N/10", category=cat, price=Decimal("150.00"), currency="EGP", is_active=True
+        sku="HAZET-600N/10", category=cat, price=Decimal("150.00"), currency="USD", is_active=True
     )
     ProductTranslation.objects.create(product=prod, language_id="ar", name="مفتاح ربط هازت 10 مم")
     ProductTranslation.objects.create(product=prod, language_id="en", name="HAZET Combination Wrench 10mm")

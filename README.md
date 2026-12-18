@@ -5,7 +5,7 @@ ToolHub is a bilingual (Arabic RTL default / English LTR) B2B/B2C e-commerce and
 ## Current Implementation Status
 
 - **Backend (Phase 1 + Phase 2 WP-01 through WP-10):** Complete — 9 Django modular-monolith apps (`localization`, `accounts`, `store_settings`, `products`, `inventory`, `cart`, `orders`, `quotations`, `billing`), 27/27 PostgreSQL 16 tables, 84/84 API endpoints under `/api/v1/`.
-- **Frontend (WP-F01, WP-F02, WP-F03):** Complete — React 19 + React Router 8 Framework Mode (SSR + CSR) + Vite 8 + Bootstrap 5, including bilingual RTL/LTR foundation, authentication/session/recovery/account-security flows, and public storefront/catalog/product-detail pages.
+- **Frontend (WP-F01 through WP-F08 + UI/UX Phases 4.2, 4.4–4.6 & 5):** Complete — React 19 + React Router 8 Framework Mode (SSR + CSR) + Vite 8 + Bootstrap 5, including bilingual RTL/LTR foundation, HAZET Design System & Light/Dark/System Theme Architecture (Phase 4.2), Authentication/Register UX & Global Toast Notifications (Phases 4.4–4.6), Public Storefront & Catalog, Cart/Checkout/Orders/Invoices/Quotations, dedicated Customer Portal (Phase 5), and full Admin Operations & Governance Dashboard (WP-F06 through WP-F08).
 
 ## Standardized Runtime Versions
 

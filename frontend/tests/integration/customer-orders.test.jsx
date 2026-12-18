@@ -7,9 +7,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 import { AppProviders } from "../../src/app/providers.jsx";
 import { createQueryClient } from "../../src/app/queryClient.js";
+import CustomerLayout from "../../src/route-modules/customer/customer-layout.jsx";
 import OrderDetailRoute from "../../src/route-modules/customer/order-detail.jsx";
 import OrdersListRoute from "../../src/route-modules/customer/orders.jsx";
-import LanguageLayout from "../../src/route-modules/language-layout.jsx";
 import { clearAccessToken } from "../../src/services/tokenStore.js";
 
 const server = setupServer(
@@ -142,15 +142,20 @@ function renderOrdersApp({
         <AppProviders locale={locale} queryClient={client}>
           <Routes>
             {withLayout ? (
-              <Route path="/:lang" element={<LanguageLayout />}>
-                <Route path="orders" element={<OrdersListRoute />} />
-                <Route path="orders/:orderNumber" element={<OrderDetailRoute />} />
-                <Route path="signin" element={<div data-testid="signin-page">Sign In</div>} />
+              <>
+                <Route path="/:lang" element={<CustomerLayout />}>
+                  <Route path="orders" element={<OrdersListRoute />} />
+                  <Route path="orders/:orderNumber" element={<OrderDetailRoute />} />
+                </Route>
                 <Route
-                  path="forbidden"
+                  path="/:lang/signin"
+                  element={<div data-testid="signin-page">Sign In</div>}
+                />
+                <Route
+                  path="/:lang/forbidden"
                   element={<div data-testid="forbidden-page">Forbidden</div>}
                 />
-              </Route>
+              </>
             ) : (
               <>
                 <Route path="/:lang/orders" element={<OrdersListRoute />} />
@@ -319,7 +324,7 @@ describe("WP-F05-2: Customer Orders List (/:lang/orders)", () => {
     setupAnonymousAuthHandlers();
     const guestListView = renderOrdersApp({ initialEntries: ["/en/orders"], withLayout: true });
     expect(await screen.findByTestId("signin-page")).toBeInTheDocument();
-    expect(screen.queryByTestId("nav-orders-link")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("customer-nav-orders")).not.toBeInTheDocument();
     guestListView.unmount();
 
     // 2. Unauthenticated visiting /en/orders/:orderNumber -> redirects to /en/signin
@@ -334,7 +339,7 @@ describe("WP-F05-2: Customer Orders List (/:lang/orders)", () => {
     setupAuthHandlers(ADMIN_ACCOUNT);
     const adminListView = renderOrdersApp({ initialEntries: ["/en/orders"], withLayout: true });
     expect(await screen.findByTestId("forbidden-page")).toBeInTheDocument();
-    expect(screen.queryByTestId("nav-orders-link")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("customer-nav-orders")).not.toBeInTheDocument();
     adminListView.unmount();
 
     // 4. Authenticated ADMIN visiting /en/orders/:orderNumber -> redirects to /en/forbidden
@@ -344,7 +349,7 @@ describe("WP-F05-2: Customer Orders List (/:lang/orders)", () => {
     expect(await screen.findByTestId("forbidden-page")).toBeInTheDocument();
     adminDetailView.unmount();
 
-    // 5. Authenticated CUSTOMER sees nav-orders-link in LanguageLayout
+    // 5. Authenticated CUSTOMER sees customer-nav-orders in CustomerLayout Sidebar
     server.resetHandlers();
     setupAuthHandlers(CUSTOMER_ACCOUNT);
     server.use(
@@ -354,7 +359,9 @@ describe("WP-F05-2: Customer Orders List (/:lang/orders)", () => {
     );
     const customerView = renderOrdersApp({ initialEntries: ["/en/orders"], withLayout: true });
     expect(await screen.findByTestId("order-row-TH-ORD-2026-000001")).toBeInTheDocument();
-    expect(screen.getByTestId("nav-orders-link")).toHaveAttribute("href", "/en/orders");
+    expect(screen.getByTestId("customer-layout")).toBeInTheDocument();
+    expect(screen.getByTestId("customer-sidebar")).toBeInTheDocument();
+    expect(screen.getByTestId("customer-nav-orders")).toHaveAttribute("href", "/en/orders");
     customerView.unmount();
   });
 

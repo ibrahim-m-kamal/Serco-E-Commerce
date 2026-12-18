@@ -12,6 +12,7 @@ import {
 import "bootstrap/dist/css/bootstrap.min.css";
 import "react-loading-skeleton/dist/skeleton.css";
 import "react-toastify/dist/ReactToastify.css";
+import "./styles/fonts.css";
 import "./styles/variables.css";
 import "./styles/global.css";
 import "./styles/components.css";
@@ -25,17 +26,20 @@ import { AppProviders } from "./app/providers.jsx";
 import { DEFAULT_LOCALE, getLocaleDir, isSupportedLocale } from "./localization/localeConfig.js";
 import { translate } from "./localization/translations.js";
 
+const EARLY_THEME_SCRIPT = `(function(){try{var p=localStorage.getItem("toolhub.theme");var t=(p==="light"||p==="dark")?p:(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");var r=document.documentElement;r.setAttribute("data-theme",t);r.setAttribute("data-bs-theme",t);r.style.colorScheme=t;}catch(e){}})();`;
+
 export function Layout({ children }) {
   const params = useParams();
   const locale = isSupportedLocale(params.lang) ? params.lang : DEFAULT_LOCALE;
   const dir = getLocaleDir(locale);
 
   return (
-    <html lang={locale} dir={dir}>
+    <html lang={locale} dir={dir} suppressHydrationWarning>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+        <script dangerouslySetInnerHTML={{ __html: EARLY_THEME_SCRIPT }} />
         <Meta />
         <Links />
       </head>

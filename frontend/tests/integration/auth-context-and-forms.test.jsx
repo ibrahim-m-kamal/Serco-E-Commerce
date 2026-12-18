@@ -14,6 +14,7 @@ import RegisterRoute from "../../src/route-modules/auth/register.jsx";
 import ResetPasswordRoute from "../../src/route-modules/auth/reset-password.jsx";
 import SignInRoute from "../../src/route-modules/auth/signin.jsx";
 import AccountSecurityRoute from "../../src/route-modules/customer/account-security.jsx";
+import CustomerLayout from "../../src/route-modules/customer/customer-layout.jsx";
 import { clearAccessToken, getAccessToken } from "../../src/services/tokenStore.js";
 
 const DEFAULT_EMPTY_CART = {
@@ -28,9 +29,7 @@ const DEFAULT_EMPTY_CART = {
   lines: [],
 };
 
-const server = setupServer(
-  http.get("/api/v1/cart/", () => HttpResponse.json(DEFAULT_EMPTY_CART))
-);
+const server = setupServer(http.get("/api/v1/cart/", () => HttpResponse.json(DEFAULT_EMPTY_CART)));
 
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => {
@@ -140,7 +139,26 @@ describe("WP-F02 AuthContext Lifecycle, Route Guards & Auth Forms", () => {
           access: "login-jwt",
           account: { id: "u-2", email: body.email, role: "CUSTOMER", must_change_password: false },
         });
-      })
+      }),
+      http.get("/api/v1/cart/", () =>
+        HttpResponse.json({
+          id: 1,
+          currency: "USD",
+          item_count: 0,
+          subtotal: "0.00",
+          vat_rate: "0.1400",
+          vat_amount: "0.00",
+          shipping_fee: "0.00",
+          total: "0.00",
+          lines: [],
+        })
+      ),
+      http.get("/api/v1/me/", () =>
+        HttpResponse.json({
+          customer_type: "INDIVIDUAL",
+          approval_status: null,
+        })
+      )
     );
 
     render(
@@ -148,7 +166,12 @@ describe("WP-F02 AuthContext Lifecycle, Route Guards & Auth Forms", () => {
         <AppProviders locale="en" skipInitialRestore>
           <Routes>
             <Route path="/en/signin" element={<SignInRoute />} />
-            <Route path="/en" element={<div data-testid="home-page">Home</div>} />
+            <Route path="/:lang" element={<CustomerLayout />}>
+              <Route
+                path="account"
+                element={<div data-testid="customer-overview-target">Account Overview</div>}
+              />
+            </Route>
           </Routes>
         </AppProviders>
       </MemoryRouter>
@@ -164,7 +187,9 @@ describe("WP-F02 AuthContext Lifecycle, Route Guards & Auth Forms", () => {
     await user.type(screen.getByLabelText(/password/i), "CorrectPass123!");
     await user.click(screen.getByRole("button", { name: /sign in/i }));
 
-    expect(await screen.findByTestId("home-page")).toBeInTheDocument();
+    expect(await screen.findByTestId("customer-layout")).toBeInTheDocument();
+    expect(screen.getByTestId("customer-sidebar")).toBeInTheDocument();
+    expect(screen.getByTestId("customer-overview-target")).toBeInTheDocument();
     expect(getAccessToken()).toBe("login-jwt");
   });
 
@@ -189,8 +214,10 @@ describe("WP-F02 AuthContext Lifecycle, Route Guards & Auth Forms", () => {
     );
 
     expect(document.documentElement.dir).toBe("rtl");
-    await user.click(screen.getByRole("button", { name: /نسيت كلمة المرور/i }));
+    expect(screen.getByRole("button", { name: /نسيت كلمة المرور/i })).toBeDisabled();
+    await user.type(screen.getByLabelText(/البريد الإلكتروني/i), "not-an-email");
     expect(await screen.findByText(/يرجى إدخال بريد إلكتروني صحيح/i)).toBeInTheDocument();
+    await user.clear(screen.getByLabelText(/البريد الإلكتروني/i));
 
     await user.type(screen.getByLabelText(/البريد الإلكتروني/i), "someone@serco.eg");
     await user.click(screen.getByRole("button", { name: /نسيت كلمة المرور/i }));
@@ -319,7 +346,8 @@ describe("WP-F02 AuthContext Lifecycle, Route Guards & Auth Forms", () => {
     await user.type(screen.getByLabelText(/first name/i), "Ali");
     await user.type(screen.getByLabelText(/last name/i), "Hassan");
     await user.type(screen.getByLabelText(/email/i), "taken@serco.eg");
-    await user.type(screen.getByLabelText(/password/i), "Password123!");
+    await user.type(screen.getByLabelText(/^password/i), "Password123!");
+    await user.type(screen.getByLabelText(/confirm password/i), "Password123!");
     await user.click(screen.getByRole("button", { name: /create account/i }));
     expect(await screen.findByText("Email taken")).toBeInTheDocument();
     unmount();
@@ -364,7 +392,7 @@ describe("WP-F02 AuthContext Lifecycle, Route Guards & Auth Forms", () => {
       </MemoryRouter>
     );
     await user.type(screen.getByLabelText(/email/i), "closed@serco.eg");
-    await user.type(screen.getByLabelText(/password/i), "Password123!");
+    await user.type(screen.getByLabelText(/^password/i), "Password123!");
     await user.click(screen.getByRole("button", { name: /send reactivation token/i }));
     await user.type(await screen.findByLabelText(/verification token/i), "react-tok-1");
     await user.click(screen.getByRole("button", { name: /confirm reactivation/i }));

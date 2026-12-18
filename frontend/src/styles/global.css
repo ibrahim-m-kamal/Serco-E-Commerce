@@ -8,8 +8,10 @@ body {
   margin: 0;
   background-color: var(--th-color-bg);
   color: var(--th-color-text);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  line-height: 1.5;
+  font-family: var(--th-font-sans);
+  font-size: var(--th-text-base);
+  line-height: var(--th-leading-normal);
+  -webkit-font-smoothing: antialiased;
 }
 
 :focus-visible {
@@ -26,4 +28,44 @@ body {
 
 .th-main {
   flex: 1 1 auto;
+}
+
+.th-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-primary {
+  --bs-btn-bg: var(--th-brand-blue);
+  --bs-btn-border-color: var(--th-brand-blue);
+  --bs-btn-hover-bg: var(--th-blue-600);
+  --bs-btn-hover-border-color: var(--th-blue-600);
+  --bs-btn-active-bg: var(--th-blue-900);
+  --bs-btn-active-border-color: var(--th-blue-900);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.12s ease;
+}
+
+.th-btn-accent {
+  background-color: var(--th-brand-yellow);
+  border-color: var(--th-brand-yellow);
+  color: var(--th-brand-blue);
+  font-weight: 600;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.12s ease;
+}
+
+.th-btn-accent:hover,
+.th-btn-accent:focus-visible {
+  background-color: #e6b800;
+  border-color: #e6b800;
+  color: var(--th-blue-900);
+}
+
+.th-btn-accent:active {
+  background-color: #cca300;
+  border-color: #cca300;
 }

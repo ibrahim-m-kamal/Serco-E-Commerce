@@ -49,7 +49,7 @@ def _ensure_baseline_rows():
         defaults={
             "vat_rate": Decimal("0.1400"),
             "shipping_fee": Decimal("0.00"),
-            "currency": "EGP",
+            "currency": "USD",
             "default_language_id": "ar",
             "reservation_window_hours": 48,
             "seller_legal_name": "Serco — الشركة المصرية المتحدة للتجارة",
@@ -73,7 +73,7 @@ class TestPhase1PostgresIntegration:
         setting = StoreSetting.objects.get(pk=1)
         assert setting.default_language_id == "ar"
         assert setting.vat_rate == Decimal("0.1400")
-        assert setting.currency == "EGP"
+        assert setting.currency == "USD"
 
     def test_default_language_sync_and_active_guards(self):
         _ensure_baseline_rows()

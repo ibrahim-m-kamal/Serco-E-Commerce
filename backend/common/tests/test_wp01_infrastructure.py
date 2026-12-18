@@ -97,7 +97,9 @@ from common.serializers import StrictModelSerializer, StrictSerializer
 
 class TestErrorHandling:
     def test_error_status_map_contains_all_48_codes(self):
-        assert len(ERROR_STATUS_MAP) == 48
+        # R1-A intentionally removed obsolete AUDIT_RANGE_TOO_LARGE, leaving 47 active codes.
+        assert len(ERROR_STATUS_MAP) == 47
+        assert "AUDIT_RANGE_TOO_LARGE" not in ERROR_STATUS_MAP
         rf = RequestFactory()
         request = rf.get("/api/v1/test/", HTTP_ACCEPT_LANGUAGE="en")
         setattr(request, "request_id", uuid.uuid4())

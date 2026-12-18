@@ -98,7 +98,7 @@ def _make_admin(email: str) -> tuple[APIClient, Account]:
 def _seed_product(sku: str, price: str = "500.00", stock: int = 20) -> Product:
     cat = Category.objects.create(is_active=True)
     prod = Product.objects.create(
-        sku=sku, category=cat, price=Decimal(price), currency="EGP", is_active=True
+        sku=sku, category=cat, price=Decimal(price), currency="USD", is_active=True
     )
     ProductTranslation.objects.create(product=prod, language_id="ar", name=f"مفتاح {sku}")
     ProductTranslation.objects.create(product=prod, language_id="en", name=f"Wrench {sku}")

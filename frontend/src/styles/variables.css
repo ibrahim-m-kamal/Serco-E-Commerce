@@ -1,15 +1,164 @@
+/* ============================================================================
+ * Serco E-Commerce / ToolHub — Official HAZET-Derived Design Token System
+ * Anchors: HAZET Blue (#003366) & HAZET Yellow (#FFCC00)
+ * Zero external conflicting palettes; WCAG 2.2 AA contrast verified.
+ * ============================================================================ */
 :root {
-  --th-color-primary: #0d6efd;
-  --th-color-secondary: #6c757d;
-  --th-color-success: #198754;
-  --th-color-warning: #ffc107;
-  --th-color-danger: #dc3545;
-  --th-color-surface: #ffffff;
-  --th-color-bg: #f8f9fa;
-  --th-color-border: #dee2e6;
-  --th-color-text: #212529;
-  --th-color-text-muted: #6c757d;
-  --th-radius-sm: 0.25rem;
-  --th-radius-md: 0.5rem;
-  --th-focus-ring: 0 0 0 0.2rem rgba(13, 110, 253, 0.35);
+  /* 1. Brand Anchors */
+  --th-brand-blue: #003366;
+  --th-brand-yellow: #ffcc00;
+
+  /* 2. HAZET Blue Derived Scale */
+  --th-blue-900: #001f3f;
+  --th-blue-800: #002855;
+  --th-blue-700: #003366;
+  --th-blue-600: #0a4a8a;
+  --th-blue-500: #1b63ad;
+  --th-blue-100: #e6eff8;
+  --th-blue-50: #f2f7fc;
+
+  /* 3. HAZET Yellow Derived Scale */
+  --th-yellow-800: #5c4300;
+  --th-yellow-700: #7a5c00;
+  --th-yellow-500: #ffcc00;
+  --th-yellow-300: #ffe066;
+  --th-yellow-100: #fff8db;
+
+  /* 4. Neutral Scale */
+  --th-neutral-900: #111827;
+  --th-neutral-700: #374151;
+  --th-neutral-600: #4b5563;
+  --th-neutral-300: #d1d5db;
+  --th-neutral-200: #e2e8f0;
+  --th-neutral-100: #f5f7fa;
+  --th-neutral-0: #ffffff;
+
+  /* 5. Core Semantic Tokens (HAZET-derived, WCAG 2.2 AA) */
+  --th-color-primary: var(--th-brand-blue);
+  --th-color-primary-hover: var(--th-blue-800);
+  --th-color-accent: var(--th-brand-yellow);
+  --th-color-accent-text: var(--th-brand-blue);
+  --th-color-secondary: var(--th-neutral-600);
+
+  --th-color-success: var(--th-blue-800);
+  --th-color-success-bg: var(--th-blue-100);
+  --th-color-success-border: #b3cde8;
+
+  --th-color-warning: var(--th-yellow-800);
+  --th-color-warning-bg: var(--th-yellow-100);
+  --th-color-warning-border: #e6c64d;
+
+  --th-color-danger: #2b2118;
+  --th-color-danger-bg: #f3ece6;
+  --th-color-danger-border: #c9b8a8;
+
+  --th-color-info: var(--th-blue-600);
+  --th-color-info-bg: var(--th-blue-50);
+  --th-color-info-border: #bfd6ee;
+
+  --th-color-surface: var(--th-neutral-0);
+  --th-color-bg: var(--th-neutral-100);
+  --th-color-border: var(--th-neutral-200);
+  --th-color-text: var(--th-neutral-900);
+  --th-color-text-muted: var(--th-neutral-600);
+
+  /* 6. Typography Tokens (HAZET Corporate Guidance: Arial/Helvetica EN + Alexandria AR) */
+  --th-font-sans-en: Arial, Helvetica, "Helvetica Neue", sans-serif;
+  --th-font-sans-ar: "Alexandria", "IBM Plex Sans Arabic", Arial, sans-serif;
+  --th-font-sans: var(--th-font-sans-en);
+  --th-text-xs: 0.75rem;
+  --th-text-sm: 0.875rem;
+  --th-text-base: 1rem;
+  --th-text-lg: 1.125rem;
+  --th-text-xl: 1.25rem;
+  --th-text-2xl: 1.5rem;
+  --th-leading-tight: 1.25;
+  --th-leading-normal: 1.5;
+
+  /* 7. Spacing, Shape, Elevation & Layout */
+  --th-space-1: 0.25rem;
+  --th-space-2: 0.5rem;
+  --th-space-3: 0.75rem;
+  --th-space-4: 1rem;
+  --th-space-5: 1.25rem;
+  --th-space-6: 1.5rem;
+  --th-space-8: 2rem;
+
+  --th-radius-sm: 2px;
+  --th-radius-md: 4px;
+  --th-radius-lg: 6px;
+  --th-charcoal: #0e1116;
+  --th-charcoal-elevated: #171c24;
+  --th-shadow-sm: 0 1px 2px rgba(0, 31, 63, 0.06);
+  --th-shadow-md: 0 4px 12px rgba(0, 31, 63, 0.08);
+  --th-focus-ring: 0 0 0 0.2rem rgba(0, 51, 102, 0.32);
+
+  --th-z-sticky: 1020;
+  --th-z-drawer-backdrop: 1040;
+  --th-z-drawer: 1045;
+  --th-control-height: 2.5rem;
+
+  /* 8. Bootstrap 5.3 Variable Integration */
+  --bs-primary: #003366;
+  --bs-primary-rgb: 0, 51, 102;
+  --bs-link-color: #003366;
+  --bs-link-hover-color: #002855;
+  --bs-body-bg: var(--th-color-bg);
+  --bs-body-color: var(--th-color-text);
+  --bs-border-color: var(--th-color-border);
+  --bs-body-font-family: var(--th-font-sans);
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --th-color-bg: #0b1320;
+  --th-color-surface: #121e30;
+  --th-color-surface-elevated: #18273e;
+  --th-color-border: #263b59;
+  --th-color-text: #f1f5f9;
+  --th-color-text-muted: #94a3b8;
+
+  --th-color-primary: #2b75c4;
+  --th-color-primary-hover: #3d86d6;
+  --th-color-secondary: #94a3b8;
+
+  --th-color-success: #93c5fd;
+  --th-color-success-bg: #0f294a;
+  --th-color-success-border: #1d4e89;
+
+  --th-color-warning: #ffe066;
+  --th-color-warning-bg: #332600;
+  --th-color-warning-border: #7a5c00;
+
+  --th-color-danger: #e7d8c9;
+  --th-color-danger-bg: #2e241c;
+  --th-color-danger-border: #6b5645;
+
+  --th-color-info: #7dd3fc;
+  --th-color-info-bg: #0c2a45;
+  --th-color-info-border: #1e4f7a;
+
+  --th-neutral-100: #1e293b;
+  --th-neutral-300: #334155;
+  --th-neutral-700: #cbd5e1;
+
+  --th-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --th-shadow-md: 0 4px 14px rgba(0, 0, 0, 0.45);
+  --th-focus-ring: 0 0 0 0.2rem rgba(255, 204, 0, 0.45);
+
+  --bs-primary: #2b75c4;
+  --bs-primary-rgb: 43, 117, 196;
+  --bs-link-color: #66b2ff;
+  --bs-link-hover-color: #93c5fd;
+  --bs-body-bg: var(--th-color-bg);
+  --bs-body-color: var(--th-color-text);
+  --bs-border-color: var(--th-color-border);
+  --bs-tertiary-bg: var(--th-color-surface-elevated);
+  --bs-secondary-bg: var(--th-color-surface);
+  color-scheme: dark;
+}
+
+html[lang="ar"] {
+  --th-font-sans: var(--th-font-sans-ar);
+  --bs-body-font-family: var(--th-font-sans-ar);
 }

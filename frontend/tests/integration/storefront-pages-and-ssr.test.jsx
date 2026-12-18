@@ -382,15 +382,15 @@ describe("WP-F03-3 & WP-F03-4: Storefront Pages, MSW Integration & SSR", () => {
 
     renderStorefrontRoute("/en/products", { locale: "en", skipInitialRestore: false });
 
-    const sortSelect = await screen.findByLabelText("Sort by");
     await waitFor(() => {
+      const sortSelect = screen.getByLabelText("Sort by");
       expect(
         within(sortSelect).getByRole("option", { name: "Price: Low to High" })
       ).toBeInTheDocument();
     });
     expect(await screen.findByTestId("price-display")).toBeInTheDocument();
 
-    await user.selectOptions(sortSelect, "price");
+    await user.selectOptions(screen.getByLabelText("Sort by"), "price");
     expect(await screen.findByText("Invalid filter combination.")).toBeInTheDocument();
     expect(priceSortAttempts).toBe(1);
 

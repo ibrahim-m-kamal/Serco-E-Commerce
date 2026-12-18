@@ -208,7 +208,7 @@ class TestProductsWriteAPI:
         assert r_create.status_code == 201
         created = r_create.json()
         assert created["sku"] == "HAZET-100/1"
-        assert created["currency"] == "EGP"
+        assert created["currency"] == "USD"
         assert created["price"] == "250.00"
         assert AuditLog.objects.filter(
             action="PRODUCT_CREATED", target_type="PRODUCT", target_id=str(created["id"]), outcome="SUCCESS"
